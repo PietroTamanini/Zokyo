@@ -3,10 +3,24 @@
 import re
 from datetime import datetime, timezone
 
-from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
 from sqlalchemy import func
 
 from app.admin.dashboard import admin_dashboard_context
+from app.admin.operations import operations_context
 from app.admin.organizations import (
     create_organization_from_form,
     create_tenant_admin_from_form,
@@ -22,14 +36,26 @@ from app.admin.plans import (
     plan_json,
     update_plan_from_form,
 )
-from app.admin.operations import operations_context
-from app.admin.security import global_admin_required
+from app.admin.security import can_manage_platform, global_admin_required
 from app.extensions import db
-from app.models import Cliente, Configuracao, ConsentRecord, DataSubjectRequest, EventoLog, Organization, OrganizationSubscription, Plan, PlatformSetting, PrivacyIncident, Usuario, registrar
+from app.models import (
+    Cliente,
+    Configuracao,
+    ConsentRecord,
+    DataSubjectRequest,
+    EventoLog,
+    Organization,
+    OrganizationSubscription,
+    Plan,
+    PlatformSetting,
+    PrivacyIncident,
+    Usuario,
+    registrar,
+)
 from app.services.billing import process_asaas_event, process_sandbox_event
-from app.services.tenant_site_service import TenantSiteError, verify_custom_domain
-from app.services.tenant_site_bundle import SiteBundleError, publish_bundle, unpublish_bundle
 from app.services.privacy import anonymize_client, export_subject_data
+from app.services.tenant_site_bundle import SiteBundleError, publish_bundle, unpublish_bundle
+from app.services.tenant_site_service import TenantSiteError, verify_custom_domain
 
 platform_bp = Blueprint("platform", __name__, url_prefix="/platform")
 
@@ -39,7 +65,11 @@ _AUDITED_READS = {
     "platform.companies": "Lista de empresas",
     "platform.subscriptions": "Assinaturas",
     "platform.company_settings": "Configurações da empresa",
+    "platform.company_site_settings": "Site da empresa",
+    "platform.company_site_preview": "Prévia do site da empresa",
     "platform.company_settings_importacao": "Importação da empresa",
+    "platform.company_notifications": "Notificações da empresa",
+    "platform.company_permissions": "Permissões da empresa",
     "platform.company_privacy_clients": "Lista de clientes para privacidade",
     "platform.company_client_privacy": "Privacidade de cliente",
     "platform.audit": "Auditoria global",
@@ -53,7 +83,7 @@ def audit_privileged_read(response):
     label = _AUDITED_READS.get(request.endpoint)
     user = getattr(g, "current_user", None)
     if (request.method != "GET" or response.status_code != 200 or not label
-            or not user or not user.is_platform_admin or user.organization_id):
+            or not can_manage_platform(user)):
         return response
     organization_id = (request.view_args or {}).get("organization_id")
     if request.endpoint == "platform.index" and request.args.get("view") == "company":
@@ -145,6 +175,33 @@ def company_settings(organization_id):
     )
 
 
+def _platform_company_site_action(organization_id, handler_name):
+    organization = get_organization_or_404(organization_id)
+    g.organization_id = organization.id
+    g.platform_settings_organization_id = organization.id
+    g.cfg = Configuracao.get(organization.id)
+    from app.routes import site_config as site_routes
+    return getattr(site_routes, handler_name)()
+
+
+@platform_bp.route("/companies/<int:organization_id>/settings/site", methods=["GET", "POST"])
+@global_admin_required
+def company_site_settings(organization_id):
+    return _platform_company_site_action(organization_id, "salvar" if request.method == "POST" else "index")
+
+
+@platform_bp.route("/companies/<int:organization_id>/settings/site/<any(upload,unpublish,toggle,subdomain,verify):action>", methods=["POST"])
+@global_admin_required
+def company_site_action(organization_id, action):
+    return _platform_company_site_action(organization_id, action)
+
+
+@platform_bp.route("/companies/<int:organization_id>/settings/site/preview")
+@global_admin_required
+def company_site_preview(organization_id):
+    return _platform_company_site_action(organization_id, "preview")
+
+
 def _platform_company_settings_action(organization_id, handler_name):
     organization = get_organization_or_404(organization_id)
     g.organization_id = organization.id
@@ -170,6 +227,42 @@ def company_settings_dashboard(organization_id):
 @global_admin_required
 def company_settings_os_options(organization_id):
     return _platform_company_settings_action(organization_id, "salvar_os_opcoes")
+
+
+@platform_bp.route("/companies/<int:organization_id>/settings/notifications")
+@global_admin_required
+def company_notifications(organization_id):
+    return _platform_company_settings_action(organization_id, "notificacoes")
+
+
+@platform_bp.route("/companies/<int:organization_id>/settings/notifications/<int:notification_id>/retry", methods=["POST"])
+@global_admin_required
+def company_notification_retry(organization_id, notification_id):
+    organization = get_organization_or_404(organization_id)
+    g.organization_id = organization.id
+    g.platform_settings_organization_id = organization.id
+    from app.routes.configuracoes import notificacao_retry
+    return notificacao_retry(notification_id)
+
+
+@platform_bp.route("/companies/<int:organization_id>/settings/permissions")
+@global_admin_required
+def company_permissions(organization_id):
+    organization = get_organization_or_404(organization_id)
+    g.organization_id = organization.id
+    g.platform_settings_organization_id = organization.id
+    from app.routes.pages import zokyo_permissoes
+    return zokyo_permissoes()
+
+
+@platform_bp.route("/companies/<int:organization_id>/settings/permissions/<int:user_id>", methods=["POST"])
+@global_admin_required
+def company_permission_update(organization_id, user_id):
+    organization = get_organization_or_404(organization_id)
+    g.organization_id = organization.id
+    g.platform_settings_organization_id = organization.id
+    from app.routes.pages import zokyo_permissoes_editar
+    return zokyo_permissoes_editar(user_id)
 
 
 @platform_bp.route("/companies/<int:organization_id>/settings/importacao")
@@ -340,7 +433,9 @@ def audit():
     ).paginate(page=page, per_page=50, error_out=False)
     usuarios = Usuario.query.execution_options(include_all_tenants=True).order_by(Usuario.nome).all()
     organizations = Organization.query.execution_options(include_all_tenants=True).order_by(Organization.nome).all()
-    modulos = [row[0] for row in db.session.query(EventoLog.modulo).distinct().all() if row[0]]
+    modulos = [row[0] for row in db.session.query(EventoLog.modulo).execution_options(
+        include_all_tenants=True
+    ).distinct().all() if row[0]]
     return render_template(
         "pages/logs.html",
         active="logs",

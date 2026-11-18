@@ -1,8 +1,13 @@
 from datetime import datetime
 
+import pytest
+from flask import g, session
+from werkzeug.exceptions import Forbidden
+from zokyo_test_support import platform_client
+
 from app import create_app
 from app.extensions import db
-from app.models import Cliente, EventoLog, Fornecedor, OrdemServico, Organization, Peca, Plan, Usuario
+from app.models import Cliente, EventoLog, Fornecedor, OrdemServico, Organization, Peca, Plan, RetentionPolicy, Usuario
 from app.services.external_database_importer import ExternalImportError
 
 
@@ -52,6 +57,58 @@ def _json(browser, method, path, payload=None):
 
 def _form(browser, path, data):
     return browser.post(path, data={**data, "_csrf_token": "route-csrf"}, headers={"X-CSRFToken": "route-csrf"})
+
+
+def test_orphan_user_cannot_access_platform_controlled_tenant_data():
+    app, browser, _ids = _make_client()
+    with app.app_context(), app.test_request_context("/seed-orphan"):
+        g.organization_id = None
+        orphan = Usuario(
+            organization_id=None, nome="Conta sem privilégio", email="orphan@routes.test",
+            nivel="admin", ativo=True, is_platform_admin=False,
+        )
+        orphan.set_senha("Senha!123")
+        db.session.add(orphan)
+        db.session.flush()
+        orphan.organization_id = None
+        db.session.commit()
+        orphan_id = orphan.id
+
+    from app.utils.auth import platform_controlled_api_required, platform_controlled_page_required
+
+    @platform_controlled_page_required
+    def protected_page():
+        return "exposed"
+
+    @platform_controlled_api_required
+    def protected_api():
+        return "exposed", 200
+
+    with app.app_context():
+        orphan = db.session.get(Usuario, orphan_id)
+        with app.test_request_context("/privacidade/retencao"):
+            g.current_user = orphan
+            session["usuario_id"] = orphan_id
+            session["nivel"] = "admin"
+            from app.admin.security import can_manage_platform
+            assert g.current_user.id == orphan_id
+            assert g.current_user.organization_id is None
+            assert not can_manage_platform(orphan)
+            assert "usuario_id" in session
+            with pytest.raises(Forbidden):
+                protected_page()
+            _payload, status = protected_api()
+            assert status == 403
+
+    with browser.session_transaction() as state:
+        state["usuario_id"] = orphan_id
+        state["nivel"] = "admin"
+        state["perfil"] = "admin"
+        state["usuario_nome"] = "Conta sem privilégio"
+    assert browser.get("/privacidade/retencao?organization_id=1").status_code == 302
+
+    with app.app_context():
+        assert RetentionPolicy.query.count() == 0
 
 
 def test_rotas_crud_json_cobrem_validacoes_e_bordas(monkeypatch):
@@ -312,7 +369,17 @@ def test_rotas_usuarios_importacao_platform_privacidade_e_portal(monkeypatch):
 
     monkeypatch.setattr("app.utils.email_delivery.send_email", lambda *args, **kwargs: {"sent": True})
     assert _json(browser, "POST", "/api/usuarios/convites", {"email": "ruim", "nivel": "bad"}).status_code == 400
-    assert _json(browser, "POST", "/api/usuarios/convites", {"email": "admin@routes.test", "nivel": "admin"}).status_code == 409
+    duplicate_invite = _json(browser, "POST", "/api/usuarios/convites", {"email": "admin@routes.test", "nivel": "admin"})
+    assert duplicate_invite.status_code == 409
+    assert duplicate_invite.get_json() == {"erro": "Não foi possível criar o convite com os dados informados."}
+    duplicate_user = _json(browser, "POST", "/api/usuarios", {
+        "nome": "Admin duplicado", "email": "admin@routes.test", "nivel": "admin",
+    })
+    assert duplicate_user.status_code == 409
+    assert duplicate_user.get_json() == {
+        "success": False,
+        "erro": "Não foi possível cadastrar esta conta com os dados informados.",
+    }
     monkeypatch.setattr("app.routes.usuarios.assert_write_allowed", lambda _organization_id: (_ for _ in ()).throw(PermissionError("bloqueado")))
     assert _json(browser, "POST", "/api/usuarios/convites", {"email": "blocked@routes.test", "nivel": "admin"}).status_code == 403
     monkeypatch.setattr("app.routes.usuarios.assert_write_allowed", lambda _organization_id: None)
@@ -329,6 +396,9 @@ def test_rotas_usuarios_importacao_platform_privacidade_e_portal(monkeypatch):
         _duplicate_invite, duplicate_token = create_invite(1, "admin@routes.test", "admin", ids["admin"])
         db.session.commit()
     assert _form(browser, f"/convite/{duplicate_token}", {"nome": "Admin Dup", "senha": "Senha!123"}).status_code == 409
+
+    tenant_browser = browser
+    browser = platform_client(app, "route-csrf")
 
     class FakeImporter:
         def __init__(self, creds):
@@ -366,10 +436,10 @@ def test_rotas_usuarios_importacao_platform_privacidade_e_portal(monkeypatch):
     import app.routes.importacao as importacao_routes
 
     monkeypatch.setattr(importacao_routes, "ExternalFirebirdImporter", FakeImporter)
-    assert _json(browser, "POST", "/api/importacao/bancos/test", {"database_path": "bad"}).status_code == 400
-    assert _json(browser, "POST", "/api/importacao/bancos/test", {"database_path": "ok.fdb"}).status_code == 200
-    assert _json(browser, "POST", "/api/importacao/bancos/schema", {"database_path": "bad"}).status_code == 400
-    schema = _json(browser, "POST", "/api/importacao/bancos/schema", {"database_path": "ok.fdb"})
+    assert _json(browser, "POST", "/api/importacao/bancos/test", {"organization_id": 1, "database_path": "bad"}).status_code == 400
+    assert _json(browser, "POST", "/api/importacao/bancos/test", {"organization_id": 1, "database_path": "ok.fdb"}).status_code == 200
+    assert _json(browser, "POST", "/api/importacao/bancos/schema", {"organization_id": 1, "database_path": "bad"}).status_code == 400
+    schema = _json(browser, "POST", "/api/importacao/bancos/schema", {"organization_id": 1, "database_path": "ok.fdb"})
     assert schema.status_code == 200
     assert schema.get_json()["schema"]["detected_entities"]["clientes"] == ["CLIENTES"]
     mapping = browser.get("/api/importacao/bancos/mapping")
@@ -379,14 +449,14 @@ def test_rotas_usuarios_importacao_platform_privacidade_e_portal(monkeypatch):
     assert logs.status_code == 200
     for log in logs.get_json()["logs"]:
         assert "database_path" not in log["payload"]
-    assert _json(browser, "POST", "/api/importacao/bancos/preview", {"database_path": "bad"}).status_code == 400
-    assert _json(browser, "POST", "/api/importacao/bancos/commit", {"database_path": "ok.fdb", "confirm": True}).status_code == 400
-    assert _json(browser, "POST", "/api/importacao/bancos/preview", {"database_path": "ok.fdb"}).status_code == 200
-    assert _json(browser, "POST", "/api/importacao/bancos/commit", {"database_path": "other.fdb", "confirm": True}).status_code == 400
-    assert _json(browser, "POST", "/api/importacao/bancos/preview", {"database_path": "commit-bad.fdb"}).status_code == 200
-    assert _json(browser, "POST", "/api/importacao/bancos/commit", {"database_path": "commit-bad.fdb", "confirm": True}).status_code == 400
-    assert _json(browser, "POST", "/api/importacao/bancos/preview", {"database_path": "ok.fdb"}).status_code == 200
-    assert _json(browser, "POST", "/api/importacao/bancos/commit", {"database_path": "ok.fdb", "confirm": True}).status_code == 200
+    assert _json(browser, "POST", "/api/importacao/bancos/preview", {"organization_id": 1, "database_path": "bad"}).status_code == 400
+    assert _json(browser, "POST", "/api/importacao/bancos/commit", {"organization_id": 1, "database_path": "ok.fdb", "confirm": True}).status_code == 400
+    assert _json(browser, "POST", "/api/importacao/bancos/preview", {"organization_id": 1, "database_path": "ok.fdb"}).status_code == 200
+    assert _json(browser, "POST", "/api/importacao/bancos/commit", {"organization_id": 1, "database_path": "other.fdb", "confirm": True}).status_code == 400
+    assert _json(browser, "POST", "/api/importacao/bancos/preview", {"organization_id": 1, "database_path": "commit-bad.fdb"}).status_code == 200
+    assert _json(browser, "POST", "/api/importacao/bancos/commit", {"organization_id": 1, "database_path": "commit-bad.fdb", "confirm": True}).status_code == 400
+    assert _json(browser, "POST", "/api/importacao/bancos/preview", {"organization_id": 1, "database_path": "ok.fdb"}).status_code == 200
+    assert _json(browser, "POST", "/api/importacao/bancos/commit", {"organization_id": 1, "database_path": "ok.fdb", "confirm": True}).status_code == 200
 
     monkeypatch.setenv("PLATFORM_ADMIN_EMAILS", "admin@routes.test")
     assert _form(browser, "/platform/plans", {"code": "", "nome": ""}).status_code == 400
@@ -403,10 +473,8 @@ def test_rotas_usuarios_importacao_platform_privacidade_e_portal(monkeypatch):
     assert _form(browser, "/privacidade/retencao", {"legal_approval": "yes", "days_notifications": "abc"}).status_code == 302
     assert _form(browser, "/privacidade/retencao", {"legal_approval": "yes", "days_notifications": "1"}).status_code == 302
     assert _form(browser, "/privacidade/retencao", {"legal_approval": "yes", "days_notifications": "90"}).status_code == 302
-    assert browser.get(f"/privacidade/clientes/{ids['client']}").status_code == 200
-    assert _form(browser, f"/privacidade/clientes/{ids['client']}/consent", {"purpose": "bad", "granted": "true"}).status_code == 302
-    assert _form(browser, f"/privacidade/clientes/{ids['client']}/consent", {"purpose": "marketing", "granted": "true"}).status_code == 302
-    export = browser.get(f"/privacidade/clientes/{ids['client']}/export")
+    assert browser.get(f"/platform/companies/1/settings/privacy/clients/{ids['client']}").status_code == 200
+    export = _form(browser, f"/platform/companies/1/settings/privacy/clients/{ids['client']}/export", {"reason": "support_request", "protocol": "SUPPORT-001"})
     assert export.status_code == 200
     assert export.headers["Cache-Control"] == "no-store, private"
     with app.app_context():
@@ -414,9 +482,10 @@ def test_rotas_usuarios_importacao_platform_privacidade_e_portal(monkeypatch):
         db.session.add(anon)
         db.session.commit()
         anon_id = anon.id
-    assert _form(browser, f"/privacidade/clientes/{anon_id}/anonymize", {}).status_code == 302
-    assert _form(browser, f"/privacidade/clientes/{ids['client']}/anonymize", {}).status_code == 302
+    assert _form(browser, f"/platform/companies/1/settings/privacy/clients/{anon_id}/remove-registration", {"reason": "data_minimization", "protocol": "PRIV-001"}).status_code == 302
+    assert _form(browser, f"/platform/companies/1/settings/privacy/clients/{ids['client']}/remove-registration", {"reason": "data_minimization", "protocol": "PRIV-001"}).status_code == 302
 
+    browser = tenant_browser
     assert _form(browser, f"/os/{ids['order']}/portal-link", {"purpose": "bad"}).status_code == 400
     assert _form(browser, f"/os/{ids['order']}/portal-link", {"purpose": "tracking"}).status_code == 200
     assert browser.get("/portal/os/token-invalido").status_code == 404

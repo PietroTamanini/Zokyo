@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 from flask import Flask
 
-from app.utils.field_crypto import FieldDecryptionError, decrypt_value, encrypt_value
 from app.utils.blind_index import blind_index_key
+from app.utils.field_crypto import FieldDecryptionError, decrypt_value, encrypt_value
 
 
 class FieldCryptoFailClosedTests(unittest.TestCase):

@@ -16,8 +16,22 @@ import warnings
 from datetime import timedelta
 
 from dotenv import load_dotenv
+from sqlalchemy.engine import make_url
 
 load_dotenv()
+
+
+def validate_database_backend(database_url: str, *, allow_test_sqlite: bool = False) -> str:
+    """O runtime aceita MariaDB/MySQL; SQLite é uma opção explícita só para testes."""
+    try:
+        backend = make_url(database_url).get_backend_name()
+    except Exception as exc:
+        raise RuntimeError("DATABASE_URL inválida.") from exc
+    if backend in {"mysql", "mariadb"}:
+        return backend
+    if backend == "sqlite" and allow_test_sqlite:
+        return backend
+    raise RuntimeError("O banco do Zokyo deve ser MySQL ou MariaDB; SQLite só é permitido em testes.")
 
 
 class Config:
@@ -73,6 +87,7 @@ class Config:
     # O schema da aplicacao e gerenciado exclusivamente pelo Alembic.
     DISABLE_CREATE_ALL = True
     CSRF_EXEMPT_ENDPOINTS = {
+        "whatsapp.webhook",
         "platform.sandbox_webhook",
         "platform.asaas_webhook",
         "auth.api_v1_login",
@@ -186,6 +201,9 @@ class ProductionConfig(Config):
                 "[FATAL] ENCRYPTION_SALT inválido. "
                 "Defina um valor Base64 aleatório de 32 bytes no ambiente de produção."
             )
+        validate_database_backend(db_url)
+        if app is not None:
+            app.config["SQLALCHEMY_DATABASE_URI"] = db_url
 
     # H02: HSTS — só faz sentido com HTTPS
     HSTS_MAX_AGE        = 31_536_000  # 1 ano em segundos

@@ -367,12 +367,12 @@ def test_password_reset_token_expirado_usuario_inativo_e_envio_smtp(monkeypatch)
             SMTP_PASSWORD="password",
             MAIL_FROM="noreply@example.test",
         )
-        monkeypatch.setattr(password_reset.smtplib, "SMTP", FakeSMTP)
+        monkeypatch.setattr("app.utils.email_delivery.smtplib.SMTP", FakeSMTP)
         password_reset.enviar_link(user, "raw")
     assert ("connect", "smtp.example.test", 2525, 15) in sent
     assert ("starttls",) in sent
     assert ("login", "mailer", "password") in sent
-    assert ("send", "contracts@example.com", "noreply@example.test") in sent
+    assert ("send", "contracts@example.com", "Zokyo <noreply@example.test>") in sent
 
 
 def test_portal_privacy_finance_retention_e_modelos_de_borda():

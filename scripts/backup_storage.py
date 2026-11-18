@@ -80,7 +80,7 @@ def restore_backup(archive_path: Path, destination: Path, verify_only: bool = Fa
         if not manifest_member:
             raise ValueError("Manifesto ausente no backup.")
         extracted = archive.extractfile(manifest_member)
-        if not extracted:  # pragma: no cover - tarfile returns None only for malformed members.
+        if not extracted:
             raise ValueError("Manifesto invalido.")
         manifest = json.loads(extracted.read().decode("utf-8"))
         member_map = {item.name: item for item in members}
@@ -95,9 +95,7 @@ def restore_backup(archive_path: Path, destination: Path, verify_only: bool = Fa
         if set(member_map) != expected | {MANIFEST_NAME}:
             raise ValueError("Arquivos do backup divergem do manifesto.")
         for entry in manifest.get("files", []):
-            member = member_map.get(entry["path"])
-            if not member:
-                raise ValueError(f"Arquivo ausente no backup: {entry['path']}")
+            member = member_map[entry["path"]]
             stream = archive.extractfile(member)
             digest = hashlib.sha256()
             if stream:
@@ -134,5 +132,5 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":
     raise SystemExit(main())

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -131,6 +133,22 @@ def check_production_readiness(
     )
     if any(meta_values) and not all(meta_values):
         add("error", "WHATSAPP_CLOUD", "Preencha token, phone number id e versao da Meta Cloud API juntos.")
+    if all(meta_values):
+        if not meta_values[1].isdigit() or not re.fullmatch(r"v\d+\.\d+", meta_values[2]):
+            add("error", "WHATSAPP_CLOUD", "Phone number ID ou versão Graph inválidos.")
+        if not _get(env, "WHATSAPP_APP_SECRET") or not _get(env, "WHATSAPP_WEBHOOK_VERIFY_TOKEN"):
+            integration("WHATSAPP_WEBHOOK", "Configure app secret e verify token para confirmar entregas via webhook.")
+        try:
+            mappings = json.loads(_get(env, "WHATSAPP_CLOUD_TEMPLATES") or "{}")
+            valid = isinstance(mappings, dict) and bool(mappings)
+            if valid:
+                valid = all(isinstance(item, dict) and isinstance(item.get("name"), str)
+                            and re.fullmatch(r"[a-z0-9_]{1,512}", item["name"])
+                            for item in mappings.values())
+        except ValueError:
+            valid = False
+        if not valid:
+            integration("WHATSAPP_TEMPLATES", "Mapeie os templates Meta aprovados em WHATSAPP_CLOUD_TEMPLATES e execute whatsapp-check.")
     if not any(meta_values):
         integration("WHATSAPP", "WhatsApp automatico nao configurado; o sistema ficara no fallback manual.")
 

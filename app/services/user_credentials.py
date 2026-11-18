@@ -14,6 +14,6 @@ def send_initial_credentials(user, organization_name: str, password: str) -> dic
         f"Use este e-mail para entrar: {user.email}\n"
         f"Senha temporária: {password}\n\n"
         f"Acesse: {login_url}\n\n"
-        "Por segurança, não compartilhe esta mensagem e altere a senha depois do primeiro acesso."
+        "Por segurança, o Zokyo exigirá a troca desta senha temporária no primeiro acesso."
     )
     return send_email(user.email, "Acesso inicial ao Zokyo", body)

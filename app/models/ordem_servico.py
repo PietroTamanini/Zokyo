@@ -6,9 +6,11 @@ Ordem de Serviço (OS) — coração do sistema.
 
 from datetime import datetime, timezone
 
-from sqlalchemy import text
+from sqlalchemy import case, event, text, update
 
 from app.extensions import db
+
+from .empresa import Organization
 
 os_pecas = db.Table(
     "os_pecas",
@@ -63,19 +65,18 @@ def status_visual(status) -> dict:
 
 
 def proximo_numero_os(organization_id: int = 1) -> int:
-    ultimo = (
-        db.session.query(db.func.max(OrdemServico.numero))
-        .filter(OrdemServico.organization_id == organization_id)
-        .scalar()
+    result = db.session.execute(
+        update(Organization)
+        .where(Organization.id == organization_id)
+        .values(next_os_number=Organization.next_os_number + 1)
     )
-    if ultimo:
-        return int(ultimo) + 1
-    ultimo_id = (
-        db.session.query(db.func.max(OrdemServico.id))
-        .filter(OrdemServico.organization_id == organization_id)
+    if result.rowcount != 1:
+        raise LookupError(f"Empresa {organization_id} não encontrada para reservar número de OS")
+    return int(
+        db.session.query(Organization.next_os_number)
+        .filter(Organization.id == organization_id)
         .scalar()
-    )
-    return int(ultimo_id or 0) + 1
+    ) - 1
 
 
 class OrdemServico(db.Model):
@@ -90,6 +91,7 @@ class OrdemServico(db.Model):
         db.Index("ix_os_org_open_prio_data", "organization_id", "deletado_em", "baixada_em", "prio", "data_entrada"),
         db.Index("ix_os_org_open_atendimento_data", "organization_id", "deletado_em", "baixada_em", "tipo_atendimento", "data_entrada"),
         db.Index("ix_os_org_open_tecnico_prev", "organization_id", "deletado_em", "baixada_em", "tecnico_nome", "data_prev"),
+        db.Index("ix_os_org_tecnico_open", "organization_id", "tecnico_id", "deletado_em", "baixada_em"),
         db.Index("ix_os_org_deleted_atualizado", "organization_id", "deletado_em", "atualizado_em"),
     )
 
@@ -98,6 +100,12 @@ class OrdemServico(db.Model):
     organization_id = db.Column(db.Integer, db.ForeignKey("organizations.id"), nullable=False, default=1, index=True)
     cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"),  nullable=False)
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"),  nullable=False)
+    tecnico_id = db.Column(
+        db.Integer, db.ForeignKey("usuarios.id", name="fk_os_tecnico", ondelete="SET NULL"), nullable=True,
+    )
+
+    equipamento_id = db.Column(db.Integer, db.ForeignKey("equipamentos.id", name="fk_os_equipamento"), index=True)
+    equipamento = db.relationship("Equipamento", backref=db.backref("ordens", lazy=True))
 
     # Aparelho
     tipo_aparelho  = db.Column(db.String(100))
@@ -153,6 +161,7 @@ class OrdemServico(db.Model):
     # Relacionamentos
     pecas   = db.relationship("Peca", secondary=os_pecas, backref=db.backref("ordens", lazy=True))
     usuario = db.relationship("Usuario", foreign_keys=[usuario_id], backref=db.backref("ordens", lazy=True))
+    tecnico = db.relationship("Usuario", foreign_keys=[tecnico_id], backref=db.backref("ordens_atribuidas", lazy=True))
     baixada_por = db.relationship("Usuario", foreign_keys=[baixada_por_id])
     checklist_template = db.relationship("ServiceChecklistTemplate")
     warranty_origin = db.relationship("OrdemServico", remote_side=[id], backref=db.backref("warranty_returns", lazy=True))
@@ -213,8 +222,10 @@ class OrdemServico(db.Model):
             "baixada_em":          self.baixada_em.isoformat() if self.baixada_em else None,
             "baixa_observacao":    self.baixa_observacao,
             "cliente_id":          self.cliente_id,
+            "equipamento_id":      self.equipamento_id,
             "cliente_nome":        self.cliente.nome if self.cliente else None,
             "tecnico_nome":        self.tecnico_nome or "",
+            "tecnico_id":          self.tecnico_id,
             "usuario_id":          self.usuario_id,
             "tipo_aparelho":       self.tipo_aparelho,
             "marca":               self.marca,
@@ -280,6 +291,7 @@ class OrdemServico(db.Model):
             "cliente_id": self.cliente_id,
             "cliente_nome": self.cliente.nome if self.cliente else None,
             "tecnico_nome": self.tecnico_nome or "",
+            "tecnico_id": self.tecnico_id,
             "usuario_id": self.usuario_id,
             "tipo_aparelho": self.tipo_aparelho,
             "marca": self.marca,
@@ -297,3 +309,18 @@ class OrdemServico(db.Model):
             "data_saida": self.data_saida.isoformat() if self.data_saida else None,
             "data_prev": self.data_prev.isoformat() if self.data_prev else None,
         }
+
+
+@event.listens_for(OrdemServico, "after_insert")
+def _sincronizar_sequencia_os(mapper, connection, order):
+    """Keep imports and direct inserts from leaving the tenant sequence behind."""
+    if not isinstance(order.numero, int):
+        return
+    connection.execute(
+        update(Organization.__table__)
+        .where(Organization.id == order.organization_id)
+        .values(next_os_number=case(
+            (Organization.next_os_number <= order.numero, order.numero + 1),
+            else_=Organization.next_os_number,
+        ))
+    )

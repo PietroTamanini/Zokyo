@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pyotp
 from werkzeug.datastructures import MultiDict
+from zokyo_test_support import platform_client
 
 from app import create_app
 from app.extensions import db
@@ -201,8 +202,7 @@ def test_auth_fluxos_de_erro_2fa_sessoes_reset_e_primeiro_acesso(monkeypatch):
 
 def test_configuracoes_rotas_e_whatsapp_utils(monkeypatch):
     app, admin_id, _user_id = _app_with_users()
-    client = app.test_client()
-    _admin_session(client, admin_id)
+    client = platform_client(app, "edge-csrf")
     original_enviar_whatsapp = whatsapp.enviar_whatsapp
     original_status_wpp = whatsapp.status_wpp
 
@@ -220,13 +220,13 @@ def test_configuracoes_rotas_e_whatsapp_utils(monkeypatch):
         db.session.commit()
         notification_id = notification.id
 
-    assert client.get("/configuracoes/notificacoes?status=failed&page=-1").status_code == 200
+    assert client.get("/platform/companies/1/settings/notifications?status=failed&page=-1").status_code == 200
     monkeypatch.setattr("app.services.notifications.retry_notification", lambda notification_id, organization_id: (_ for _ in ()).throw(LookupError()))
-    assert _form(client, f"/configuracoes/notificacoes/{notification_id}/retry").status_code == 404
+    assert _form(client, f"/platform/companies/1/settings/notifications/{notification_id}/retry").status_code == 404
     monkeypatch.setattr("app.services.notifications.retry_notification", lambda notification_id, organization_id: (_ for _ in ()).throw(ValueError("estado invalido")))
-    assert _form(client, f"/configuracoes/notificacoes/{notification_id}/retry").status_code == 302
+    assert _form(client, f"/platform/companies/1/settings/notifications/{notification_id}/retry").status_code == 302
     monkeypatch.setattr("app.services.notifications.retry_notification", lambda notification_id, organization_id: None)
-    assert _form(client, f"/configuracoes/notificacoes/{notification_id}/retry").status_code == 302
+    assert _form(client, f"/platform/companies/1/settings/notifications/{notification_id}/retry").status_code == 302
 
     for payload in (
         {"nome_empresa": ""},
@@ -235,8 +235,8 @@ def test_configuracoes_rotas_e_whatsapp_utils(monkeypatch):
         {"nome_empresa": "Empresa", "telefone": "123"},
         {"nome_empresa": "Empresa", "primary_color": "blue"},
     ):
-        assert _form(client, "/configuracoes/salvar", payload).status_code == 302
-    assert _form(client, "/configuracoes/salvar", {
+        assert _form(client, "/platform/companies/1/settings/save", payload).status_code == 302
+    assert _form(client, "/platform/companies/1/settings/save", {
         "nome_empresa": "Empresa Edge",
         "cnpj": "04.252.011/0001-10",
         "email": "empresa@example.test",
@@ -248,7 +248,7 @@ def test_configuracoes_rotas_e_whatsapp_utils(monkeypatch):
     with app.app_context():
         cfg = Configuracao.get()
         assert cfg.nome_empresa != "Empresa Edge"
-    assert _form(client, "/configuracoes/os-opcoes", MultiDict([
+    assert _form(client, "/platform/companies/1/settings/os-options", MultiDict([
         ("status_key[]", "recepcao"),
         ("status_label[]", "Recepção"),
         ("status_key[]", "aguardando_peca"),
@@ -274,7 +274,7 @@ def test_configuracoes_rotas_e_whatsapp_utils(monkeypatch):
         assert cfg.get_os_priority_map()["alta"] == "Alta"
         assert cfg.get_attendance_type_map()["coleta"] == "Coleta"
         assert cfg.get_entry_checklist_options()[1]["label"] == "Tela"
-    assert _form(client, "/configuracoes/dashboard", {
+    assert _form(client, "/platform/companies/1/settings/dashboard", {
         "meta_receita_mensal": "x",
         "alerta_caixa_minimo": "x",
         "alerta_estoque_minimo": "x",
@@ -283,7 +283,7 @@ def test_configuracoes_rotas_e_whatsapp_utils(monkeypatch):
     with app.app_context():
         cfg = Configuracao.get()
         assert cfg.meta_receita_mensal != "x"
-    assert _form(client, "/configuracoes/dashboard", {
+    assert _form(client, "/platform/companies/1/settings/dashboard", {
         "meta_receita_mensal": "100",
         "alerta_caixa_minimo": "50",
         "alerta_estoque_minimo": "2",

@@ -14,7 +14,7 @@ from app import _run_with_context, create_app
 from app.extensions import db
 from app.models import Configuracao, Organization, Usuario
 from app.utils.exceptions import ValidationError
-from config import DevelopmentConfig
+from config import DevelopmentConfig, ProductionConfig, validate_database_backend
 
 
 def _factory_app():
@@ -346,3 +346,40 @@ def test_run_with_context_registra_sucesso_e_falha(monkeypatch):
 
     monkeypatch.setattr("app.services.operational_alerts.run_job", raising_run_job)
     _run_with_context(app, "erro", lambda: None)
+
+
+def test_banco_da_aplicacao_exige_mysql_ou_mariadb(monkeypatch):
+    assert validate_database_backend("mysql+pymysql://user:pass@localhost/app") == "mysql"
+    assert validate_database_backend("mariadb+pymysql://user:pass@localhost/app") == "mariadb"
+    assert validate_database_backend("sqlite:///:memory:", allow_test_sqlite=True) == "sqlite"
+    with pytest.raises(RuntimeError, match="MySQL ou MariaDB"):
+        validate_database_backend("sqlite:///:memory:")
+    with pytest.raises(RuntimeError, match="DATABASE_URL inválida"):
+        validate_database_backend("nao-e-uma-url")
+
+    monkeypatch.setattr(DevelopmentConfig, "SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
+    monkeypatch.delenv("ZOKYO_TEST_MODE", raising=False)
+    with pytest.raises(RuntimeError, match="MySQL ou MariaDB"):
+        create_app("development")
+
+    monkeypatch.setattr(ProductionConfig, "SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
+    monkeypatch.setenv("ZOKYO_TEST_MODE", "1")
+    monkeypatch.setenv("SECRET_KEY", "strong-test-production-secret-0123456789abcdef")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setenv("ENCRYPTION_SALT", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
+    with pytest.raises(RuntimeError, match="MySQL ou MariaDB"):
+        create_app("production")
+
+
+def test_production_config_accepts_app_or_validation_only(monkeypatch):
+    import base64
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("SECRET_KEY", "valid-production-key-for-config-test-123456")
+    monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://user:pass@localhost/app")
+    monkeypatch.setenv("ENCRYPTION_SALT", base64.b64encode(b"0" * 32).decode("ascii"))
+    app = SimpleNamespace(config={})
+
+    ProductionConfig.init_app(app)
+    assert app.config["SQLALCHEMY_DATABASE_URI"].endswith("/app")
+    ProductionConfig.init_app(None)

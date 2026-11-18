@@ -1,9 +1,7 @@
 """Criacao, envio e consumo seguro de recuperacao de senha."""
 import hashlib
 import secrets
-import smtplib
 from datetime import datetime, timedelta, timezone
-from email.message import EmailMessage
 
 from flask import current_app, g, url_for
 
@@ -66,6 +64,7 @@ def consumir_token(token: PasswordResetToken, nova_senha: str):
     g.organization_id = usuario.organization_id
     g.current_organization = usuario.organization
     usuario.set_senha(nova_senha)
+    usuario.must_change_password = False
     usuario.security_version += 1
     from app.services.user_sessions import revoke_all
     revoke_all(token.usuario_id, "redefinicao de senha")
@@ -85,21 +84,13 @@ def enviar_link(usuario: Usuario, raw_token: str):
     if current_app.testing:
         current_app.extensions.setdefault("password_reset_outbox", []).append({"to": usuario.email, "link": link})
         return
-    host = current_app.config.get("SMTP_HOST")
-    sender = current_app.config.get("MAIL_FROM")
-    if not host or not sender:
+    if not current_app.config.get("SMTP_HOST") or not current_app.config.get("MAIL_FROM"):
         current_app.logger.error("Recuperação solicitada, mas SMTP_HOST/MAIL_FROM não estão configurados.")
         return
-    message = EmailMessage()
-    message["Subject"] = "Redefinicao de senha - Zokyo"
-    message["From"] = sender
-    message["To"] = usuario.email
-    message.set_content(f"Use o link abaixo para redefinir sua senha. Ele expira em breve e pode ser usado uma vez.\n\n{link}")
-    port = current_app.config.get("SMTP_PORT", 587)
-    with smtplib.SMTP(host, port, timeout=15) as smtp:
-        if current_app.config.get("SMTP_STARTTLS", True):
-            smtp.starttls()
-        username = current_app.config.get("SMTP_USERNAME")
-        if username:
-            smtp.login(username, current_app.config.get("SMTP_PASSWORD", ""))
-        smtp.send_message(message)
+    from app.utils.email_delivery import send_email
+
+    send_email(
+        usuario.email,
+        "Redefinição de senha - Zokyo",
+        f"Olá, {usuario.nome}.\n\nRecebemos uma solicitação para redefinir a senha da sua conta Zokyo.\n\nUse este link para escolher uma nova senha. Ele expira em breve e só pode ser usado uma vez:\n{link}\n\nSe você não solicitou esta alteração, ignore esta mensagem.",
+    )

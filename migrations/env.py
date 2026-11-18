@@ -4,6 +4,8 @@ from logging.config import fileConfig
 from alembic import context
 from flask import current_app
 
+from config import validate_database_backend
+
 config = context.config
 fileConfig(config.config_file_name)
 
@@ -21,10 +23,7 @@ def include_object(obj, name, type_, reflected, compare_to):
 
 
 def get_engine():
-    try:
-        return target_db.get_engine()
-    except TypeError:
-        return target_db.engine
+    return target_db.engine
 
 
 def get_url():
@@ -32,6 +31,9 @@ def get_url():
 
 
 config.set_main_option("sqlalchemy.url", get_url())
+validate_database_backend(
+    get_url(), allow_test_sqlite=os.environ.get("ZOKYO_TEST_MODE") == "1",
+)
 
 
 def run_migrations_offline():

@@ -10,14 +10,14 @@ def _env_map(lines):
 def test_generate_production_env_cria_segredos_fortes(capsys):
     lines = generate_lines(
         "https://zokyo.example.com",
-        "mysql+pymysql://user:pass@db:3306/zokyo?charset=utf8mb4",
+        "mysql+pymysql://user:pass@db:3306/zokyo?charset=utf8mb4",  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
         "redis://redis:6379/0",
     )
     env = _env_map(lines)
 
     assert env["FLASK_ENV"] == "production"
     assert env["PUBLIC_BASE_URL"] == "https://zokyo.example.com"
-    assert env["DATABASE_URL"] == "mysql+pymysql://user:pass@db:3306/zokyo?charset=utf8mb4"
+    assert env["DATABASE_URL"] == "mysql+pymysql://user:pass@db:3306/zokyo?charset=utf8mb4"  # pragma: allowlist secret — credencial fictícia de teste
     assert env["REDIS_URL"] == "redis://redis:6379/0"
     assert len(env["SECRET_KEY"]) == 64
     assert len(env["METRICS_TOKEN"]) == 64

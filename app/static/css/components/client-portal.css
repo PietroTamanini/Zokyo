@@ -1,0 +1,33 @@
+.client-area-shell { max-width: 960px; }
+.client-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 0 0 20px; }
+.client-nav a, .client-link, .client-pagination a, .public-notice a { color: var(--public-blue); }
+.client-nav form { margin: 0; }
+.client-link { border: 0; background: transparent; font: inherit; cursor: pointer; text-decoration: underline; }
+.client-list { display: grid; gap: 12px; margin-top: 20px; }
+.client-order, .client-payment { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--public-border); border-radius: 8px; color: var(--public-text); overflow-wrap: anywhere; }
+.client-order { text-decoration: none; }
+.client-order:hover { border-color: var(--public-blue); }
+.client-order .public-status { justify-self: start; }
+.client-pagination { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 24px; }
+.client-footer { margin-top: 20px; color: var(--public-muted); font-size: 13px; }
+.client-form { display: grid; gap: 12px; margin-top: 20px; }
+.client-form input, .client-form textarea { width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--public-border); border-radius: 6px; color: var(--public-text); background: var(--public-surface); font: inherit; }
+.client-form textarea { resize: vertical; }
+.client-form label { font-weight: 700; }
+.client-details { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr; gap: 12px 20px; }
+.client-details dt { color: var(--public-muted); }
+.client-details dd { margin: 0; overflow-wrap: anywhere; }
+.client-text { white-space: pre-wrap; }
+.client-skip { position: absolute; left: -9999px; }
+.client-skip:focus { left: 12px; top: 8px; background: var(--public-surface); padding: 12px; z-index: 1; }
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--public-blue); outline-offset: 3px; }
+@media (max-width: 600px) {
+  .client-nav, .client-footer { padding: 0 20px; }
+  .client-details { grid-template-columns: 1fr; gap: 4px; }
+  .client-details dd { margin-bottom: 12px; }
+}
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --public-bg: #111827; --public-surface: #1f2937; --public-text: #f3f4f6; --public-muted: #cbd5e1; --public-border: #4b5563; --public-blue: #93c5fd; }
+  .public-button { background: #1d4ed8; border-color: #93c5fd; color: #fff; }
+  .public-status { background: #172554; color: #bfdbfe; }
+}

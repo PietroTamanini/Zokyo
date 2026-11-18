@@ -109,7 +109,7 @@
           <div class="topbar-dropdown">
             {% if can_permission('usuarios.manage') %}<a href="{{ url_for('usuarios.usuarios_page') }}">Usuários</a>{% endif %}
             {% if can_permission('usuarios.manage') %}<a href="{{ url_for('pages.zokyo_permissoes') }}">Permissões</a>{% endif %}
-            {% if can_permission('logs.view') %}<a href="{{ url_for('pages.zokyo_auditoria') }}">Auditoria</a>{% endif %}
+            {% if can_permission('logs.view') %}<a href="{{ url_for('platform.audit') if current_user and not current_user.organization_id else url_for('logs.index') }}">Auditoria</a>{% endif %}
             {% if can_permission('mensagens.manage') and not (current_user and current_user.organization_id) %}<a href="{{ url_for('configuracoes.notificacoes') }}">E-mails</a>{% endif %}
             {% if can_permission('backup.manage') %}<a href="{{ url_for('pages.zokyo_backup') }}">Backup</a>{% endif %}
           </div>

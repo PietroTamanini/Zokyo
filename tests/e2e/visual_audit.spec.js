@@ -28,10 +28,6 @@ const pages = [
   ['relatorios', '/relatorios'],
   ['usuarios', '/usuarios'],
   ['logs', '/logs'],
-  ['configuracoes', '/configuracoes'],
-  ['notificacoes', '/configuracoes/notificacoes'],
-  ['retencao', '/privacidade/retencao'],
-  ['importacao', '/importacao/bancos'],
   ['seguranca', '/seguranca/2fa'],
   ['sessoes', '/seguranca/sessoes'],
   ['ajuda', '/ajuda'],
@@ -203,4 +199,12 @@ test('navegacao rola dentro da gaveta com todos os modulos abertos', async ({ pa
   const nav = page.locator('#sidebar > nav');
   await nav.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(moduleButtons.last()).toBeInViewport();
+});
+
+
+test('assistencia nao recebe acesso as configuracoes globais', async ({ page }) => {
+  for (const path of ['/configuracoes', '/configuracoes/notificacoes', '/privacidade/retencao', '/importacao/bancos']) {
+    const response = await page.request.get(path, { maxRedirects: 0 });
+    expect([302, 403], path).toContain(response.status());
+  }
 });

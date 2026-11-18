@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Editar' if equipment else 'Cadastrar' }} equipamento — Zokyo{% endblock %}
+{% block breadcrumb %}Equipamentos / Cadastro{% endblock %}
+{% block content %}
+<div class="page-header"><h1 class="page-title">{{ 'Editar' if equipment else 'Cadastrar' }} equipamento</h1><a class="btn btn-ghost" href="{{ url_for('equipment.index') }}">Voltar</a></div>
+{% if error %}<div class="alert a-red" role="alert">{{ error }}</div>{% endif %}
+<form method="post" class="card card-body" data-validate><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+{% if equipment %}<p>Cliente: {{ equipment.cliente.nome }}. O vínculo com o cliente é preservado para manter o histórico.</p>{% else %}
+<div class="form-group"><label for="equipment-customer">Cliente</label><select id="equipment-customer" name="cliente_id" required><option value="">Selecione</option>{% for customer in customers %}<option value="{{ customer.id }}" {% if data.get('cliente_id')|string == customer.id|string %}selected{% endif %}>{{ customer.nome }}</option>{% endfor %}</select></div>{% endif %}
+<div class="form-row fr2">{% for field,label in [('tipo_aparelho','Tipo de equipamento'),('marca','Marca'),('modelo','Modelo'),('numero_serie','Número de série')] %}<div class="form-group"><label for="equipment-{{ field }}">{{ label }}</label><input id="equipment-{{ field }}" name="{{ field }}" maxlength="100" value="{{ data.get(field, equipment|attr(field) if equipment else '') or '' }}" {% if field == 'tipo_aparelho' %}required{% endif %}></div>{% endfor %}</div>
+<fieldset><legend>Manutenção preventiva</legend><p>Programação opcional. Ao concluir, a próxima data será calculada a partir do dia da conclusão. Sem intervalo, a manutenção é única.</p>
+<div class="form-row fr2"><div class="form-group"><label for="equipment-next">Próxima manutenção</label><input id="equipment-next" type="date" name="proxima_manutencao" value="{{ data.get('proxima_manutencao', equipment.proxima_manutencao.isoformat() if equipment and equipment.proxima_manutencao else '') }}"></div>
+<div class="form-group"><label for="equipment-interval">Repetir a cada quantos dias</label><input id="equipment-interval" type="number" name="intervalo_manutencao_dias" min="1" max="3650" step="1" value="{{ data.get('intervalo_manutencao_dias', equipment.intervalo_manutencao_dias if equipment else '') or '' }}"></div></div></fieldset>
+<button class="btn btn-primary" type="submit">Salvar equipamento</button></form>
+{% endblock %}

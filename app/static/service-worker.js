@@ -18,7 +18,7 @@ const PRECACHE_ASSETS = [
 ];
 
 const SAFE_ASSET = /\.(css|js|svg|png|jpg|jpeg|webp|woff2?|ttf)$/i;
-const BLOCKED_PATH = /^\/(api|clientes|coleta|coletas|os|financeiro|uploads|documentos|pdf|logs|usuarios|configuracoes)\b/i;
+const BLOCKED_PATH = /^\/(api|cliente|portal|clientes|coleta|coletas|os|financeiro|uploads|documentos|pdf|logs|usuarios|configuracoes)\b/i;
 const OFFLINE_HTML = `<!doctype html>
 <html lang="pt-BR">
 <head>

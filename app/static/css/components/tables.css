@@ -1,4 +1,4 @@
-﻿.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+﻿.table-wrap { position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 table { width: 100%; border-collapse: collapse; }
 thead tr { border-bottom: 2px solid var(--border); }
 th { padding: 10px 16px; text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-3); white-space: nowrap; }

@@ -1,20 +1,51 @@
 """Operações administrativas de privacidade e atendimento ao titular."""
-from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
 import re
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
-from flask import Blueprint, current_app, flash, make_response, redirect, render_template, request, send_file, session, url_for
-from flask import abort
+
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
 
 from app.extensions import db
-from app.models import Cliente, ConsentRecord, DataSubjectRequest, DataSubjectRequestRevision, Organization, PlatformRetentionPolicy, PlatformSetting, PrivacyIncident, PrivacyIncidentRevision, RetentionPolicy, Usuario, registrar
-from app.services.privacy import REQUEST_TYPE_LABELS, anonymize_client, create_subject_request, export_subject_data, register_consent
+from app.models import (
+    Cliente,
+    ConsentRecord,
+    DataSubjectRequest,
+    DataSubjectRequestRevision,
+    Organization,
+    PlatformRetentionPolicy,
+    PlatformSetting,
+    PrivacyIncident,
+    PrivacyIncidentRevision,
+    RetentionPolicy,
+    Usuario,
+    registrar,
+)
+from app.services.privacy import (
+    REQUEST_TYPE_LABELS,
+    anonymize_client,
+    create_subject_request,
+    export_subject_data,
+    register_consent,
+)
 from app.services.retention import CATEGORIES, count_candidates, count_platform_candidates
-from app.utils.auth import platform_controlled_page_required
+from app.utils.auth import page_nivel_required, platform_controlled_page_required
 from app.utils.blind_index import blind_index_key
-from app.utils.sanitizers import sanitize_email, sanitize_text
+from app.utils.sanitizers import sanitize_text
 from app.utils.validators import validar_email
 
 privacy_bp = Blueprint("privacy", __name__, url_prefix="/privacidade")
@@ -58,7 +89,10 @@ def _incident_timestamp(value, label):
         raise ValueError(f"{label}: informe data e hora no formato ISO 8601 com fuso.") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"{label}: inclua o fuso horário, por exemplo -03:00.")
-    utc_value = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    try:
+        utc_value = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError(f"{label}: data fora do intervalo suportado.") from exc
     if utc_value > datetime.now(timezone.utc).replace(tzinfo=None):
         raise ValueError(f"{label}: a data não pode estar no futuro.")
     return utc_value
@@ -166,7 +200,7 @@ def incidents():
             flash(str(exc), "error")
             return redirect(url_for("privacy.incidents"))
         if (not title or not description or severity not in {"low", "medium", "high", "critical"}
-                or (affected_subjects is not None and affected_subjects < 0)):
+                or (affected_subjects is not None and not 0 <= affected_subjects <= 2_147_483_647)):
             flash("Informe título, descrição, severidade e quantidade estimada válidos.", "error")
             return redirect(url_for("privacy.incidents"))
         incident = PrivacyIncident(
@@ -196,7 +230,7 @@ def incidents():
 @privacy_bp.route("/incidentes/<int:incident_id>", methods=["POST"])
 @platform_controlled_page_required
 def incident_update(incident_id):
-    incident = PrivacyIncident.query.get_or_404(incident_id)
+    incident = db.get_or_404(PrivacyIncident, incident_id)
     actor_id = session["usuario_id"]
     status = request.form.get("status", "").strip()
     severity = request.form.get("severity", "").strip()
@@ -290,7 +324,7 @@ def subject_requests():
 @privacy_bp.route("/solicitacoes/<int:request_id>", methods=["POST"])
 @platform_controlled_page_required
 def subject_request_update(request_id):
-    record = DataSubjectRequest.query.get_or_404(request_id)
+    record = db.get_or_404(DataSubjectRequest, request_id)
     status = request.form.get("status", "").strip()
     if status not in {"open", "in_progress", "completed", "rejected"}:
         flash("Status de solicitação inválido.", "error")
@@ -518,7 +552,7 @@ def _context(client_id):
 
 
 @privacy_bp.route("/clientes/<int:client_id>")
-@platform_controlled_page_required
+@page_nivel_required("admin")
 def client_privacy(client_id):
     _user, client = _context(client_id)
     return render_template(
@@ -529,7 +563,7 @@ def client_privacy(client_id):
 
 
 @privacy_bp.route("/clientes/<int:client_id>/consent", methods=["POST"])
-@platform_controlled_page_required
+@page_nivel_required("admin")
 def consent(client_id):
     user, client = _context(client_id)
     try:
@@ -546,7 +580,7 @@ def consent(client_id):
 
 
 @privacy_bp.route("/clientes/<int:client_id>/export")
-@platform_controlled_page_required
+@page_nivel_required("admin")
 def export(client_id):
     user, client = _context(client_id)
     archive = export_subject_data(client, user)
@@ -561,7 +595,7 @@ def export(client_id):
 
 
 @privacy_bp.route("/clientes/<int:client_id>/anonymize", methods=["POST"])
-@platform_controlled_page_required
+@page_nivel_required("admin")
 def anonymize(client_id):
     user, client = _context(client_id)
     try:

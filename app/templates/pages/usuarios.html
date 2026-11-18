@@ -28,7 +28,7 @@
       <tbody>
         {% for u in usuarios %}
         <tr class="tr-static">
-          <td><div class="td-strong">{{ u.nome }}</div></td>
+          <td><div class="td-strong">{{ u.nome }}</div>{% if u.is_technician %}<span class="badge b-blue mt4">Técnico · até {{ u.max_open_orders }} OS abertas</span>{% endif %}</td>
           <td class="td-mono muted-sm td-hide-sm">{{ u.email }}</td>
           <td>
             {% set pcls = {'admin':'b-red','operacional':'b-blue','financeiro':'b-green','cadastro':'b-amber','consulta':'b-gray'}[u.nivel] if u.nivel in ['admin','operacional','financeiro','cadastro','consulta'] else 'b-gray' %}
@@ -64,6 +64,11 @@
       <div class="form-group"><label>Senha inicial <span class="txt-faint mono-xs">(opcional)</span></label><input type="password" id="n-senha" class="validate-password" data-password-input data-min="8" minlength="8" placeholder="Gerar senha temporária por e-mail"><small class="input-hint">Deixe vazio para gerar uma senha temporária e enviá-la ao e-mail informado.</small>{% include 'partials/_password_requirements.html' %}</div>
       <div class="form-group"><label>Perfil <span class="req">*</span></label><select id="n-nivel">{% for p in perfis %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select></div>
     </div>
+    <div class="form-row fr2">
+      <div class="form-group"><label><input type="checkbox" id="n-is-technician"> Este usuário executa reparos</label></div>
+      <div class="form-group"><label>Limite de OS abertas</label><input type="number" id="n-max-open-orders" value="5" min="1" max="100"></div>
+    </div>
+    <div class="form-group"><label>Especialidades por tipo de equipamento</label><textarea id="n-technician-specialties" rows="2" maxlength="2000" placeholder="Notebook, Celular, Console"></textarea><small class="input-hint">Separe tipos por vírgula. Deixe vazio para técnico generalista.</small></div>
     <details class="mb16">
         <summary>Permissões específicas</summary>
       <div class="permission-picker">
@@ -106,6 +111,11 @@
       <div class="form-group"><label>Nova senha <span class="txt-faint mono-xs">(opcional)</span></label><input type="password" id="e-senha" class="validate-password" data-password-input data-min="8" minlength="8" placeholder="Deixe vazio para manter">{% include 'partials/_password_requirements.html' %}</div>
       <div class="form-group"><label>Perfil</label><select id="e-nivel">{% for p in perfis %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select></div>
     </div>
+    <div class="form-row fr2">
+      <div class="form-group"><label><input type="checkbox" id="e-is-technician"> Este usuário executa reparos</label></div>
+      <div class="form-group"><label>Limite de OS abertas</label><input type="number" id="e-max-open-orders" min="1" max="100"></div>
+    </div>
+    <div class="form-group"><label>Especialidades por tipo de equipamento</label><textarea id="e-technician-specialties" rows="2" maxlength="2000" placeholder="Notebook, Celular, Console"></textarea><small class="input-hint">Separe tipos por vírgula. Deixe vazio para técnico generalista.</small></div>
     <div class="form-group"><label>Status</label><select id="e-ativo"><option value="true">Ativo</option><option value="false">Inativo</option></select></div>
     <details class="mb16">
         <summary>Permissões específicas</summary>
@@ -143,6 +153,10 @@ function collectPermissions(selector) {
   return Array.from(document.querySelectorAll(selector + ':checked')).map((item) => item.value);
 }
 
+function specialtyValues(selector) {
+  return document.getElementById(selector).value.split(/[\n,]/).map((value) => value.trim()).filter(Boolean);
+}
+
 function setPermissions(selector, values) {
   const selected = new Set(values || []);
   document.querySelectorAll(selector).forEach((item) => {
@@ -155,6 +169,9 @@ function abrirNovoUsuario() {
   document.getElementById('n-email').value = '';
   document.getElementById('n-senha').value = '';
   document.getElementById('n-nivel').selectedIndex = 0;
+  document.getElementById('n-is-technician').checked = false;
+  document.getElementById('n-max-open-orders').value = '5';
+  document.getElementById('n-technician-specialties').value = '';
   setPermissions('[data-new-extra]', []);
   setPermissions('[data-new-denied]', []);
   document.getElementById('novo-err').classList.add('hidden');
@@ -167,6 +184,9 @@ function editarUsuario(u) {
   document.getElementById('e-email').value = u.email;
   document.getElementById('e-nivel').value = u.nivel;
   document.getElementById('e-ativo').value = u.ativo ? 'true' : 'false';
+  document.getElementById('e-is-technician').checked = Boolean(u.is_technician);
+  document.getElementById('e-max-open-orders').value = u.max_open_orders || 5;
+  document.getElementById('e-technician-specialties').value = (u.technician_specialties || []).join(', ');
   document.getElementById('e-senha').value = '';
   setPermissions('[data-edit-extra]', u.permissoes_extra || []);
   setPermissions('[data-edit-denied]', u.permissoes_negadas || []);
@@ -183,6 +203,9 @@ async function criarUsuario() {
     nome: document.getElementById('n-nome').value,
     email: document.getElementById('n-email').value,
     nivel: document.getElementById('n-nivel').value,
+    is_technician: document.getElementById('n-is-technician').checked,
+    max_open_orders: document.getElementById('n-max-open-orders').value,
+    technician_specialties: specialtyValues('n-technician-specialties'),
     permissoes_extra: collectPermissions('[data-new-extra]'),
     permissoes_negadas: collectPermissions('[data-new-denied]'),
   };
@@ -201,6 +224,9 @@ async function salvarUsuario() {
     email: document.getElementById('e-email').value,
     nivel: document.getElementById('e-nivel').value,
     ativo: document.getElementById('e-ativo').value === 'true',
+    is_technician: document.getElementById('e-is-technician').checked,
+    max_open_orders: document.getElementById('e-max-open-orders').value,
+    technician_specialties: specialtyValues('e-technician-specialties'),
     permissoes_extra: collectPermissions('[data-edit-extra]'),
     permissoes_negadas: collectPermissions('[data-edit-denied]'),
   };

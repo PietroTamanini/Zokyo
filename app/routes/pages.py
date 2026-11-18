@@ -41,10 +41,9 @@ from flask import (
     url_for,
 )
 from sqlalchemy import case, func, text
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.extensions import db
-from app.routes.configuracoes import configuration_page_required
 from app.models import (
     LAUDO_STATUS_LABELS,
     LAUDO_TIPOS_LABELS,
@@ -53,7 +52,6 @@ from app.models import (
     ColetaAgendada,
     Configuracao,
     DefeitoPadrao,
-    EventoLog,
     Fornecedor,
     InventoryMovement,
     LaudoFoto,
@@ -64,6 +62,8 @@ from app.models import (
     OSFoto,
     OSHistorico,
     Peca,
+    PurchaseRequest,
+    PurchaseRequestLine,
     ServiceChecklistTemplate,
     StockReservation,
     Transacao,
@@ -72,7 +72,12 @@ from app.models import (
     registrar,
 )
 from app.models.ordem_servico import STATUS_OS, STATUS_OS_LABELS
+from app.routes.configuracoes import configuration_page_required
 from app.services.billing import assert_limit, assert_write_allowed
+from app.services.collection_notifications import queue_collection_event
+from app.services.customer_feedback import feedback_already_received
+from app.services.equipment import equipment_for_order, maintenance_due
+from app.services.executive_dashboard import executive_financial_summary, operational_priorities, stock_expiry
 from app.services.finance import create_installments
 from app.services.financial_analytics import (
     _period_date_range,
@@ -82,9 +87,17 @@ from app.services.financial_analytics import (
     period_financial_summary,
 )
 from app.services.inventory import record_movement
+from app.services.order_assignment import assign_open_orders, auto_assign_open_orders
+from app.services.purchase_requests import (
+    create_purchase_request,
+    decide_purchase_request,
+    receive_purchase_request,
+)
+from app.services.stock_location import filter_location, location_values
+from app.services.technician_profiles import resolve_active_technician_id
 from app.utils.auth import nivel_required, page_nivel_required, platform_controlled_page_required
 from app.utils.blind_index import blind_index
-from app.utils.permissions import KNOWN_PERMISSIONS, ROLE_PERMISSIONS
+from app.utils.permissions import KNOWN_PERMISSIONS, ROLE_PERMISSIONS, has_permission
 from app.utils.sanitizers import sanitize_cep, sanitize_cpf_cnpj, sanitize_email, sanitize_phone, sanitize_text
 from app.utils.security import gerar_uuid_filename, validar_upload
 from app.utils.validators import validar_cep, validar_cpf_cnpj, validar_email, validar_telefone, validar_uf
@@ -501,7 +514,7 @@ def _os_form_context(os_obj=None, form_data=None, form_errors=None, active="os",
         cliente = Cliente.query.filter_by(id=cliente_id, ativo=True).first()
         if cliente:
             clientes.append(cliente)
-    tecnicos = (Usuario.query.filter_by(ativo=True)
+    tecnicos = (Usuario.query.filter_by(organization_id=g.organization_id, ativo=True, is_technician=True)
                 .filter(Usuario.nivel.in_(["admin", "operacional"])).all())
     pecas = []
     status_map = _configured_status_map()
@@ -581,7 +594,7 @@ def _opening_duration_seconds(data):
         return None
     try:
         value = int(float(raw_value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if value < 0 or value > 86400:
         return None
@@ -692,8 +705,6 @@ def dashboard():
     dia_inicio = agora_db.replace(hour=0, minute=0, second=0, microsecond=0)
     dia_fim = dia_inicio + timedelta(days=1)
     start, end = _period_date_range(request.args.get("period", "this_month"), now)
-    if request.args.get("period") == "hoje":
-        end = now.replace(tzinfo=None) + timedelta(days=1)
 
     open_order_filter = (
         OrdemServico.deletado_em.is_(None),
@@ -734,10 +745,13 @@ def dashboard():
 
     estoque_critico    = _pecas_ativas_query().filter(
         Peca.quantidade <= Peca.estoque_minimo).count()
-    os_paradas = 0
+    priorities = operational_priorities(g.organization_id, now)
+    os_paradas = priorities["stalled_count"]
+    dashboard_finance = has_permission(db.session.get(Usuario, session.get("usuario_id")), "financeiro.view")
+    executive = executive_financial_summary(g.organization_id, start, end, now) if dashboard_finance else None
 
     alertas = []
-    if cfg.alerta_caixa_minimo and caixa < cfg.alerta_caixa_minimo:
+    if dashboard_finance and cfg.alerta_caixa_minimo and caixa < cfg.alerta_caixa_minimo:
         alertas.append({"tipo": "red",   "icone": "i-dollar",
                         "msg": f"Caixa abaixo do mínimo: R$ {caixa:,.2f}"})
     if estoque_critico > 0:
@@ -755,7 +769,7 @@ def dashboard():
         Transacao.status == "pendente",
         Transacao.data_vencimento <= prazo.replace(tzinfo=None)
     ).count()
-    if vencendo > 0:
+    if dashboard_finance and vencendo > 0:
         alertas.append({"tipo": "amber", "icone": "i-calendar",
                         "msg": f"{vencendo} transação(ões) vencendo em breve"})
 
@@ -781,8 +795,10 @@ def dashboard():
     os_com_tempo = tm["total"]
 
     servicos_top = most_performed_services(
-        OrdemServico.query.filter(*open_order_filter).options(joinedload(OrdemServico.cliente)).all(),
-        limit=5,
+        OrdemServico.query.filter(
+            OrdemServico.deletado_em.is_(None), OrdemServico.status != "cancelado",
+            OrdemServico.data_entrada >= start, OrdemServico.data_entrada < end,
+        ).all(), limit=5,
     )
 
     ultimas_os = (OrdemServico.query
@@ -794,6 +810,9 @@ def dashboard():
 
     return render_template("pages/dashboard.html",
         active="dashboard",
+        dashboard_finance=dashboard_finance, executive=executive, priorities=priorities,
+        maintenance_due_count=maintenance_due(g.organization_id).count(),
+        stock_expiry=stock_expiry(g.organization_id, now),
         hoje=now.strftime("%A, %d de %B de %Y"),
         period=period,
         periodos_disponiveis=["hoje", "this_month", "last_month", "this_quarter", "last_quarter", "this_year", "last_year"],
@@ -1100,6 +1119,7 @@ def os_retorno_garantia(id):
         numero=proximo_numero_os(g.organization_id),
         organization_id=g.organization_id,
         cliente_id=origem.cliente_id,
+        equipamento_id=origem.equipamento_id,
         usuario_id=session["usuario_id"],
         tipo_aparelho=origem.tipo_aparelho,
         marca=origem.marca,
@@ -1115,6 +1135,9 @@ def os_retorno_garantia(id):
         prio="alta",
         tipo_atendimento=origem.tipo_atendimento or "balcao",
         tecnico_nome=origem.tecnico_nome or usuario.nome,
+        tecnico_id=origem.tecnico_id or resolve_active_technician_id(
+            g.organization_id, origem.tecnico_nome or usuario.nome,
+        ),
         garantia_dias=origem.garantia_dias or 90,
         warranty_return_of_id=origem.id,
     )
@@ -1321,7 +1344,10 @@ def zokyo_backup():
 @pages_bp.route("/permissoes")
 @platform_controlled_page_required
 def zokyo_permissoes():
-    usuarios = Usuario.query.order_by(Usuario.nome).all()
+    organization_id = getattr(g, "platform_settings_organization_id", None)
+    if not organization_id:
+        abort(403)
+    usuarios = Usuario.query.execution_options(include_all_tenants=True).filter_by(organization_id=organization_id).order_by(Usuario.nome).all()
     permissoes = sorted(KNOWN_PERMISSIONS)
     return render_template(
         "pages/zokyo_permissoes.html",
@@ -1329,6 +1355,7 @@ def zokyo_permissoes():
         usuarios=usuarios,
         permissoes=permissoes,
         role_permissions=ROLE_PERMISSIONS,
+        platform_org_id=organization_id,
     )
 
 
@@ -1337,7 +1364,7 @@ def zokyo_permissoes():
 def zokyo_permissoes_editar(id):
     usuario = db.get_or_404(Usuario, id)
     organization_id = getattr(g, "organization_id", None)
-    if organization_id and usuario.organization_id != organization_id:
+    if not organization_id or usuario.organization_id != organization_id:
         abort(404)
     extras = sorted(set(request.form.getlist("permissoes_extra")) & set(KNOWN_PERMISSIONS))
     negadas = sorted(set(request.form.getlist("permissoes_negadas")) & set(KNOWN_PERMISSIONS))
@@ -1346,65 +1373,20 @@ def zokyo_permissoes_editar(id):
     registrar("edicao", "permissoes", f"Permissões do usuário #{usuario.id} atualizadas")
     db.session.commit()
     flash("Permissões atualizadas.", "success")
-    return redirect(url_for("pages.zokyo_permissoes"))
+    return redirect(url_for("platform.company_permissions", organization_id=organization_id))
 
 
 @pages_bp.route("/auditoria")
-@platform_controlled_page_required
+@page_nivel_required("admin")
 def zokyo_auditoria():
-    data_ini = request.args.get("data_ini", "")
-    data_fim = request.args.get("data_fim", "")
-    usuario_id = request.args.get("usuario_id", "")
-    tipo = request.args.get("tipo", "")
-    modulo = request.args.get("modulo", "")
-    page = request.args.get("page", 1, type=int)
-
-    query = EventoLog.query
-    if data_ini:
-        parsed = _safe_date(data_ini)
-        if parsed:
-            query = query.filter(EventoLog.criado_em >= parsed)
-    if data_fim:
-        parsed = _safe_date(data_fim)
-        if parsed:
-            query = query.filter(EventoLog.criado_em <= parsed.replace(hour=23, minute=59, second=59))
-    if usuario_id:
-        try:
-            query = query.filter(EventoLog.usuario_id == int(usuario_id))
-        except (TypeError, ValueError):
-            pass
-    if tipo:
-        query = query.filter(EventoLog.tipo == sanitize_text(tipo, max_length=30))
-    if modulo:
-        query = query.filter(EventoLog.modulo == sanitize_text(modulo, max_length=50))
-
-    pag = query.order_by(EventoLog.criado_em.desc()).paginate(page=page, per_page=50, error_out=False)
-    usuarios = Usuario.query.order_by(Usuario.nome).all()
-    modulos = [row[0] for row in db.session.query(EventoLog.modulo).distinct().all() if row[0]]
-    tipos = [row[0] for row in db.session.query(EventoLog.tipo).distinct().all() if row[0]]
-    return render_template(
-        "pages/zokyo_auditoria.html",
-        active="auditoria",
-        eventos=pag.items,
-        paginacao=pag,
-        usuarios=usuarios,
-        modulos=modulos,
-        tipos=tipos,
-        filtros={
-            "data_ini": data_ini,
-            "data_fim": data_fim,
-            "usuario_id": usuario_id,
-            "tipo": tipo,
-            "modulo": modulo,
-        },
-    )
+    return redirect(url_for("logs.index", **request.args))
 
 
 @pages_bp.route("/auditoria/clean", methods=["POST"])
-@platform_controlled_page_required
+@page_nivel_required("admin")
 def zokyo_auditoria_clean():
     flash("Limpeza de auditoria não foi executada; histórico preservado por segurança.", "warning")
-    return redirect(url_for("pages.zokyo_auditoria"))
+    return redirect(url_for("logs.index"))
 
 
 @pages_bp.route("/relatorios/clientes")
@@ -1438,9 +1420,9 @@ def zokyo_relatorios_alias():
         for item in Cliente.query.order_by(Cliente.nome).all():
             writer.writerow([item.id, cell(item.nome), cell(item.telefone), cell(item.email), cell(item.cidade), cell(item.uf), "Sim" if item.ativo else "Não"])
     elif tipo in {"produtos", "sku"}:
-        writer.writerow(["ID", "Código", "Produto", "Categoria", "Localização", "Quantidade", "Custo", "Preço venda"])
+        writer.writerow(["ID", "Código", "Produto", "Categoria", "Localização", "Quantidade", "Custo", "Preço venda", "Corredor", "Prateleira", "Posição"])
         for item in _pecas_ativas_query().order_by(Peca.nome).all():
-            writer.writerow([item.id, cell(item.codigo), cell(item.nome), cell(item.categoria), cell(item.localizacao), item.quantidade, f"{float(item.custo or 0):.2f}", f"{item.preco_venda:.2f}"])
+            writer.writerow([item.id, cell(item.codigo), cell(item.nome), cell(item.categoria), cell(item.localizacao), item.quantidade, f"{float(item.custo or 0):.2f}", f"{item.preco_venda:.2f}", cell(item.corredor), cell(item.prateleira), cell(item.posicao)])
     elif tipo == "servicos":
         writer.writerow(["ID", "Tipo aparelho", "Sintoma", "Causa", "Solucao"])
         for item in _servicos_ativos_query().order_by(DefeitoPadrao.tipo_aparelho, DefeitoPadrao.sintoma).all():
@@ -1622,7 +1604,7 @@ def agenda_tecnica():
     status_map = _configured_status_map()
     tecnicos = (
         Usuario.query
-        .filter_by(ativo=True)
+        .filter_by(organization_id=g.organization_id, ativo=True, is_technician=True)
         .filter(Usuario.nivel.in_(["admin", "operacional"]))
         .order_by(Usuario.nome)
         .all()
@@ -1649,7 +1631,39 @@ def agenda_tecnica():
         today=today,
         upcoming=upcoming,
         waiting_days=_order_waiting_days,
+        nivel_usuario=session.get("nivel"),
     )
+
+
+@pages_bp.route("/agenda/atribuir", methods=["POST"])
+@page_nivel_required("admin")
+def agenda_atribuir():
+    try:
+        order_ids = request.form.getlist("os_ids")
+        if request.form.get("modo") == "automatico":
+            assignments = auto_assign_open_orders(g.organization_id, order_ids)
+            audit_assignments = ";".join(
+                f"tecnico={technician.id}:os={order.id}" for order, technician in assignments
+            )
+            message = f"{len(assignments)} OS distribuída(s) automaticamente por especialidade e capacidade."
+            operation = "Distribuição automática de OS"
+        else:
+            orders, technician = assign_open_orders(
+                g.organization_id, order_ids, request.form.get("tecnico_id"),
+            )
+            audit_assignments = f"tecnico={technician.id};os_ids={','.join(str(order.id) for order in orders)}"
+            message = f"{len(orders)} OS atribuída(s) a {technician.nome}."
+            operation = "Atribuição de OS em lote"
+        registrar("edicao", "ordens_servico", operation, audit_assignments)
+        db.session.commit()
+        flash(message, "success")
+    except LookupError:
+        db.session.rollback()
+        abort(404)
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("pages.agenda_tecnica"))
 
 
 @pages_bp.route("/compras-pecas")
@@ -1675,13 +1689,103 @@ def compras_pecas():
         .order_by(Peca.quantidade.asc(), Peca.nome.asc())
         .all()
     )
+    suppliers = Fornecedor.query.filter_by(organization_id=g.organization_id, ativo=True).order_by(Fornecedor.nome).all()
+    purchase_requests = (
+        PurchaseRequest.query.filter_by(organization_id=g.organization_id)
+        .options(
+            joinedload(PurchaseRequest.supplier),
+            joinedload(PurchaseRequest.requested_by),
+            joinedload(PurchaseRequest.decided_by),
+            joinedload(PurchaseRequest.received_by),
+            selectinload(PurchaseRequest.lines).joinedload(PurchaseRequestLine.part),
+            selectinload(PurchaseRequest.lines).joinedload(PurchaseRequestLine.received_lot),
+        )
+        .order_by(PurchaseRequest.created_at.desc(), PurchaseRequest.id.desc())
+        .limit(100)
+        .all()
+    )
     return render_template(
         "pages/compras_pecas.html",
         active="compras_pecas",
         rows=rows,
         suggestions=suggestions,
+        suppliers=suppliers,
+        purchase_requests=purchase_requests,
         status_map=_configured_status_map(),
     )
+
+
+@pages_bp.route("/compras-pecas/solicitacoes", methods=["POST"])
+@page_nivel_required("admin", "operacional")
+def criar_solicitacao_compra():
+    notes = sanitize_text(request.form.get("observacao", ""), max_length=300) or None
+    try:
+        purchase = create_purchase_request(
+            g.organization_id, session["usuario_id"], request.form.get("fornecedor_id"),
+            request.form.get("peca_id"), request.form.get("quantidade"),
+            request.form.get("custo_unitario"), notes,
+        )
+        registrar("criacao", "compras", f"Pedido #{purchase.id} enviado para aprovação")
+        db.session.commit()
+        flash("Solicitação de compra enviada para aprovação.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("pages.compras_pecas"))
+
+
+@pages_bp.route("/compras-pecas/solicitacoes/<int:request_id>/aprovar", methods=["POST"])
+@page_nivel_required("admin")
+def aprovar_solicitacao_compra(request_id):
+    try:
+        purchase = decide_purchase_request(request_id, g.organization_id, session["usuario_id"], True)
+        registrar("aprovacao", "compras", f"Pedido #{purchase.id} aprovado")
+        db.session.commit()
+        flash("Solicitação aprovada para recebimento.", "success")
+    except LookupError:
+        db.session.rollback()
+        abort(404)
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("pages.compras_pecas"))
+
+
+@pages_bp.route("/compras-pecas/solicitacoes/<int:request_id>/recusar", methods=["POST"])
+@page_nivel_required("admin")
+def recusar_solicitacao_compra(request_id):
+    try:
+        purchase = decide_purchase_request(request_id, g.organization_id, session["usuario_id"], False)
+        registrar("recusa", "compras", f"Pedido #{purchase.id} recusado")
+        db.session.commit()
+        flash("Solicitação recusada.", "success")
+    except LookupError:
+        db.session.rollback()
+        abort(404)
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("pages.compras_pecas"))
+
+
+@pages_bp.route("/compras-pecas/solicitacoes/<int:request_id>/receber", methods=["POST"])
+@page_nivel_required("admin", "operacional")
+def receber_solicitacao_compra(request_id):
+    try:
+        purchase, lots = receive_purchase_request(request_id, g.organization_id, session["usuario_id"])
+        registrar(
+            "recebimento", "compras", f"Pedido #{purchase.id} recebido",
+            f"itens={len(lots)}",
+        )
+        db.session.commit()
+        flash("Pedido recebido e estoque atualizado.", "success")
+    except LookupError:
+        db.session.rollback()
+        abort(404)
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("pages.compras_pecas"))
 
 
 @pages_bp.route("/produtividade")
@@ -1694,6 +1798,10 @@ def produtividade():
         .options(joinedload(OrdemServico.cliente))
         .all()
     )
+    period = request.args.get("period", "all")
+    if period != "all":
+        start, end = _period_date_range(period)
+        orders = [order for order in orders if order.data_entrada and start <= order.data_entrada.replace(tzinfo=None) < end]
     payments = (
         Transacao.query
         .filter(Transacao.tipo == "receita", Transacao.status == "pago")
@@ -1706,29 +1814,38 @@ def produtividade():
     by_tech = {}
     for order in orders:
         tech = order.tecnico_nome or "Sem técnico"
-        bucket = by_tech.setdefault(tech, {"total": 0, "abertas": 0, "entregues": 0, "atrasadas": 0, "receita": 0.0})
+        bucket = by_tech.setdefault(tech, {"total": 0, "abertas": 0, "entregues": 0, "atrasadas": 0, "receita": 0.0, "horas_totais": 0.0, "concluidas_com_tempo": 0})
         bucket["total"] += 1
         if order.status == "entregue":
             bucket["entregues"] += 1
-        elif not order.baixada:
+        elif not order.baixada and order.status != "cancelado":
             bucket["abertas"] += 1
-        if order.data_prev and order.status not in {"entregue", "cancelado"}:
+        if not order.baixada and order.data_prev and order.status not in {"entregue", "cancelado"}:
             if order.data_prev.replace(tzinfo=None).date() < datetime.now().date():
                 bucket["atrasadas"] += 1
         bucket["receita"] += revenue_by_os.get(order.id, 0)
+        if order.status == "entregue" and order.data_entrada and order.data_saida:
+            elapsed = (order.data_saida.replace(tzinfo=None) - order.data_entrada.replace(tzinfo=None)).total_seconds() / 3600
+            if elapsed >= 0:
+                bucket["horas_totais"] += elapsed
+                bucket["concluidas_com_tempo"] += 1
+    for bucket in by_tech.values():
+        bucket["tempo_medio_horas"] = round(bucket["horas_totais"] / bucket["concluidas_com_tempo"], 2) if bucket["concluidas_com_tempo"] else 0
+
     status_counts = {key: 0 for key in status_map}
     for order in orders:
         status_counts[order.status] = status_counts.get(order.status, 0) + 1
     return render_template(
         "pages/produtividade.html",
         active="produtividade",
+        period=period,
         by_tech=by_tech,
         status_counts=status_counts,
         status_map=status_map,
         total_open=sum(1 for item in orders if not item.baixada and item.status not in {"entregue", "cancelado"}),
         total_overdue=sum(
             1 for item in orders
-            if item.data_prev and item.status not in {"entregue", "cancelado"}
+            if not item.baixada and item.data_prev and item.status not in {"entregue", "cancelado"}
             and item.data_prev.replace(tzinfo=None).date() < datetime.now().date()
         ),
     )
@@ -1835,6 +1952,7 @@ def coleta_agendar():
 
     cliente = _cliente_para_coleta(payload)
     coleta_obj = ColetaAgendada(
+        organization_id=g.organization_id,
         cliente_id=cliente.id,
         usuario_id=session["usuario_id"],
         status="agendada",
@@ -1850,6 +1968,7 @@ def coleta_agendar():
     db.session.add(coleta_obj)
     db.session.flush()
     registrar("criacao", "coleta", f"Coleta #{coleta_obj.id} agendada")
+    queue_collection_event(coleta_obj, "coleta_agendada")
     db.session.commit()
     flash("Coleta agendada. Agora ela aparece para conclusao pelo celular.", "success")
     return redirect(url_for("pages.coleta"))
@@ -1858,12 +1977,16 @@ def coleta_agendar():
 @pages_bp.route("/coletas/<int:id>/cancelar", methods=["POST"])
 @page_nivel_required("admin", "operacional")
 def coleta_cancelar(id):
-    coleta_obj = db.get_or_404(ColetaAgendada, id)
+    coleta_obj = ColetaAgendada.query.filter_by(id=id).with_for_update().first_or_404()
     if coleta_obj.status == "concluida":
         flash("Coleta concluída não pode ser cancelada.", "error")
         return redirect(url_for("pages.coleta"))
+    if coleta_obj.status == "cancelada":
+        flash("Esta coleta já foi cancelada.", "warning")
+        return redirect(url_for("pages.coleta"))
     coleta_obj.status = "cancelada"
     registrar("status", "coleta", f"Coleta #{coleta_obj.id} cancelada")
+    queue_collection_event(coleta_obj, "coleta_cancelada")
     db.session.commit()
     flash("Coleta cancelada.", "success")
     return redirect(url_for("pages.coleta"))
@@ -1916,6 +2039,7 @@ def coleta_concluir_post(id):
         ColetaAgendada.query
         .options(joinedload(ColetaAgendada.cliente))
         .filter_by(id=id)
+        .with_for_update()
         .first_or_404()
     )
     if coleta_obj.status == "concluida" and coleta_obj.os_id:
@@ -1993,6 +2117,9 @@ def coleta_concluir_post(id):
         prio=prio,
         tipo_atendimento=tipo_atendimento,
         tecnico_nome=sanitize_text(data.get("tecnico_nome", ""), max_length=120) or None,
+        tecnico_id=resolve_active_technician_id(
+            g.organization_id, data.get("tecnico_nome", ""),
+        ),
         garantia_dias=garantia_dias,
         data_entrada=_now(),
         data_prev=_safe_date(data.get("data_prev")),
@@ -2012,6 +2139,7 @@ def coleta_concluir_post(id):
         status_novo=os_obj.status,
     ))
     registrar("criacao", "os", f"OS #{os_obj.id:04d} criada a partir da coleta #{coleta_obj.id}")
+    queue_collection_event(coleta_obj, "coleta_concluida")
     db.session.commit()
     from app.services.order_notifications import queue_order_event
     queue_order_event(os_obj, "os_status_recepcao", f"os-created-{os_obj.id}")
@@ -2040,6 +2168,13 @@ def os_criar():
     if not Cliente.query.filter_by(id=cliente_id, ativo=True).first():
         flash("Cliente não encontrado.", "error")
         return _render_os_form_error("Erro de validacao na OS.", "geral", data)
+
+    equipment = None
+    if data.get("equipamento_id"):
+        try:
+            equipment = equipment_for_order(g.organization_id, cliente_id, data["equipamento_id"])
+        except ValueError as exc:
+            return _render_os_form_error(str(exc), "equipamento_id", data)
 
     # Bug #6: validar status
     status_raw = data.get("status", "recepcao")
@@ -2076,6 +2211,7 @@ def os_criar():
         return _render_os_form_error("Informe o tipo do equipamento.", "tipo_aparelho", data)
     checklist_template = _active_checklist_for_category(tipo_aparelho)
     os_obj = OrdemServico(
+        equipamento_id=equipment.id if equipment else None,
         numero=proximo_numero_os(g.organization_id),
         organization_id=g.organization_id,
         cliente_id=cliente_id,
@@ -2097,6 +2233,9 @@ def os_criar():
         prio=prio,
         tipo_atendimento=tipo_atendimento,
         tecnico_nome=sanitize_text(data.get("tecnico_nome", ""), max_length=120) or None,
+        tecnico_id=resolve_active_technician_id(
+            g.organization_id, data.get("tecnico_nome", ""),
+        ),
         garantia_dias=garantia_dias,
         data_entrada=(_safe_date(data.get("data_entrada")) or _now()),
         data_prev=_safe_date(data.get("data_prev")),
@@ -2302,6 +2441,7 @@ def os_detalhe(id):
         attendance_map=_configured_attendance_map(),
         nivel_usuario=nivel_usuario, laudos=laudos,
         notificacoes=notificacoes,
+        feedback_received=feedback_already_received(os_obj.id, os_obj.organization_id),
         laudo_status_labels=LAUDO_STATUS_LABELS,
         laudo_tipo_labels=LAUDO_TIPOS_LABELS)
 
@@ -2802,11 +2942,12 @@ def os_status(id):
                     whatsapp_event,
                     f"{whatsapp_event}-{os_obj.id}-{history_count}",
                     os_id=os_obj.id,
+                    template_context=context,
                 )
                 notification = process_notification(notification.id)
                 resultado = notification.payload.get("last_result", {})
                 if resultado["sucesso"]:
-                    flash("Status atualizado! Cliente notificado via WhatsApp.", "success")
+                    flash("Status atualizado! Mensagem aceita pela Meta; acompanhe a confirmação de entrega no histórico.", "success")
                 elif resultado.get("modo") == "simulacao":
                     flash(
                         f'Status atualizado! <a href="{resultado["link"]}" '
@@ -2839,6 +2980,9 @@ def os_notificacao_reenviar(id, notification_id):
         notification = resend_order_notification(notification_id, g.organization_id, os_obj.id)
     except LookupError:
         abort(404)
+    except ValueError as exc:
+        flash(str(exc), "warning")
+        return redirect(url_for("pages.os_detalhe", id=os_obj.id))
     registrar(
         "retry",
         "notifications",
@@ -3143,6 +3287,12 @@ def estoque():
     critico_filtro = request.args.get("critico", "")
     page           = request.args.get("page", 1, type=int)
     query = _pecas_ativas_query()
+    try:
+        location_filters = location_values(request.args)
+        query = filter_location(query, request.args)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("pages.estoque"))
     if q:
         qe = _escape_like(q)
         query = query.filter(db.or_(
@@ -3168,13 +3318,14 @@ def estoque():
         {"id": p.id, "nome": p.nome, "quantidade": p.quantidade,
          "estoque_minimo": p.estoque_minimo,
          "codigo": p.codigo or "", "categoria": p.categoria or "",
-         "localizacao": p.localizacao or "", "margem": float(p.margem or 0),
+         "localizacao": p.localizacao or "",
+         "corredor": p.corredor or "", "prateleira": p.prateleira or "", "posicao": p.posicao or "", "margem": float(p.margem or 0),
          "custo": float(p.custo or 0)}
         for p in pag.items])
     return render_template("pages/estoque.html", active="estoque",
         pecas=pag.items, paginacao=pag, pecas_json=pecas_json,
         categorias=categorias, valor_total=valor_total, criticos=criticos,
-        q=q, cat_filtro=cat_filtro, critico_filtro=critico_filtro,
+        location_filters=location_filters, q=q, cat_filtro=cat_filtro, critico_filtro=critico_filtro,
         estoque_page_title="Produtos" if request.path.startswith("/produtos") else "Estoque",
         estoque_heading="Produtos" if request.path.startswith("/produtos") else "Estoque de peças")
 
@@ -3440,6 +3591,11 @@ def estoque_movimentacoes():
 @page_nivel_required("admin", "operacional")
 def peca_criar():
     data = request.form
+    try:
+        location = location_values(data)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("pages.estoque"))
     nome_peca = sanitize_text(data.get("nome", ""), max_length=200)
     if not nome_peca or len(nome_peca) < 2:
         flash("Nome da peça é obrigatório.", "error")
@@ -3457,6 +3613,7 @@ def peca_criar():
         return redirect(url_for("pages.estoque"))
     p = Peca(
         nome=nome_peca,
+        **location,
         codigo=sanitize_text(data.get("codigo", ""), max_length=50) or None,
         categoria=sanitize_text(data.get("categoria", ""), max_length=100) or None,
         localizacao=sanitize_text(data.get("localizacao", ""), max_length=100) or None,
@@ -3481,6 +3638,11 @@ def peca_criar():
 def peca_editar(id):
     p = _pecas_ativas_query().filter(Peca.id == id).first_or_404()
     data = request.form
+    try:
+        location = location_values(data)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("pages.estoque"))
     nome_peca = sanitize_text(data.get("nome", ""), max_length=200)
     if not nome_peca or len(nome_peca) < 2:
         flash("Nome da peça é obrigatório.", "error")
@@ -3495,10 +3657,13 @@ def peca_editar(id):
     if est_min < 0 or custo_v < 0 or margem_v < 0:
         flash("Valores numéricos não podem ser negativos.", "error")
         return redirect(url_for("pages.estoque", editar=id))
+    for name, value in location.items():
+        setattr(p, name, value)
     p.nome = nome_peca
     p.codigo = sanitize_text(data.get("codigo", ""), max_length=50) or None
     p.categoria = sanitize_text(data.get("categoria", ""), max_length=100) or None
-    p.localizacao = sanitize_text(data.get("localizacao", ""), max_length=100) or None
+    if "localizacao" in data:
+        p.localizacao = sanitize_text(data.get("localizacao", ""), max_length=100) or None
     p.estoque_minimo = est_min
     p.custo = custo_v
     p.margem = margem_v
@@ -3539,7 +3704,7 @@ def peca_movimentar(id):
             flash(f"Estoque insuficiente. Disponível: {p.quantidade}.", "error")
             return redirect(url_for("pages.estoque"))
         p.quantidade -= qt
-    elif tipo == "ajuste":
+    else:  # O tipo já foi validado: resta somente ajuste.
         p.quantidade = qt
     record_movement(p, session["usuario_id"], tipo, before, p.quantidade, reason)
     registrar("edicao", "estoque", f"Estoque {tipo}: {p.nome} ({qt})")
@@ -3559,9 +3724,6 @@ def peca_deletar(id):
         registrar("arquivamento", "estoque", f"Peca arquivada: {p.nome}")
         db.session.commit()
         flash("Produto removido da lista; historico preservado.", "success")
-        return redirect(url_for("pages.estoque"))
-    if p.ordens or InventoryMovement.query.filter_by(part_id=p.id).first():
-        flash("Esta peça já possui histórico e deve ser preservada.", "error")
         return redirect(url_for("pages.estoque"))
     registrar("exclusao", "estoque", f"Peça removida: {p.nome}")
     db.session.delete(p)
@@ -4470,6 +4632,14 @@ def _salvar_garantia_os(os_obj, redirect_to):
     if data_saida is None:
         flash("Data de saida invalida.", "error")
         return redirect(url_for("pages.garantias_editar_alias", id=os_obj.id))
+
+    if os_obj.status != "entregue":
+        if _os_pagamentos_info(os_obj)["restante"] > 0.01:
+            flash("Registre o pagamento integral da OS antes de iniciar a garantia.", "error")
+            return redirect(url_for("pages.garantias_editar_alias", id=os_obj.id))
+        if order_financial_snapshot(os_obj)["profit"] < 0:
+            flash("Confirme a entrega com risco de prejuízo na OS antes de iniciar a garantia.", "error")
+            return redirect(url_for("pages.os_detalhe", id=os_obj.id))
 
     os_obj.garantia_dias = garantia_dias
     os_obj.data_saida = data_saida

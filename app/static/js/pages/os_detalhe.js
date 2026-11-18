@@ -40,7 +40,12 @@ async function enviarWhatsApp() {
     }
 
     if (data.modo === 'whatsapp_cloud' && data.sucesso) {
-      showToast('Mensagem enviada via WhatsApp.', 'green');
+      showToast('Mensagem aceita pela Meta. Acompanhe a confirmação de entrega no histórico.', 'green');
+      return;
+    }
+
+    if (data.requires_manual_review) {
+      showToast(data.aviso || 'Sem confirmação. Confira o envio antes de tentar novamente.', 'amber');
       return;
     }
 

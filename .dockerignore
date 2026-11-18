@@ -17,3 +17,10 @@ temp/
 instance/import_logs/
 instance/uploads/
 Banco cplus/
+
+# Estado local e credenciais de ferramentas não fazem parte da imagem.
+.aws/
+.codex/
+.agents/
+instance/
+.coverage.*

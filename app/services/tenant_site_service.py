@@ -96,15 +96,16 @@ def update_site_config(
         new_domain = str(new_domain or "").strip().lower() or None
         if new_domain and new_domain != site.custom_domain:
             try:
-                validate_unique_domain(
+                new_domain = validate_unique_domain(
                     new_domain,
                     organization_id=organization_id,
                     base_domain=_base_domain(),
                 )
             except DomainResolutionError as exc:
                 raise TenantSiteError(str(exc)) from exc
-            site.custom_domain = new_domain
-            site.custom_domain_validated = False  # revalidar apos mudanca
+            if new_domain != site.custom_domain:
+                site.custom_domain = new_domain
+                site.custom_domain_validated = False  # revalidar apos mudanca
         elif new_domain is None and site.custom_domain is not None:
             site.custom_domain = None
             site.custom_domain_validated = False
@@ -182,21 +183,22 @@ def set_custom_domain(organization_id: int, domain: str) -> TenantSite:
     if clean:
         if clean != site.custom_domain:
             try:
-                validate_unique_domain(
+                clean = validate_unique_domain(
                     clean,
                     organization_id=organization_id,
                     base_domain=_base_domain(),
                 )
             except DomainResolutionError as exc:
                 raise TenantSiteError(str(exc)) from exc
-            site.custom_domain = clean
-            site.custom_domain_validated = False
+            if clean != site.custom_domain:
+                site.custom_domain = clean
+                site.custom_domain_validated = False
         organization = (
             Organization.query.execution_options(include_all_tenants=True)
             .filter_by(id=organization_id, ativo=True)
             .first()
         )
-        if organization:
+        if organization and not site.custom_domain_validated:
             organization.dns_status = "pending"
             organization.dns_last_error = None
     else:

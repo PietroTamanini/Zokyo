@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Rentabilidade de serviços — Zokyo{% endblock %}
+{% block breadcrumb %}Relatórios / Rentabilidade de serviços{% endblock %}
+{% block content %}
+<div class="page-header"><div><div class="page-title">Rentabilidade por serviço</div><div class="page-sub">{{ start.strftime('%d/%m/%Y') }} a {{ end.strftime('%d/%m/%Y') }}</div></div><a class="btn btn-ghost" href="{{ url_for('relatorios.index', inicio=start, fim=end) }}">Voltar aos relatórios</a></div>
+<section class="card mb20"><div class="card-body"><p>O ranking inclui somente serviços lançados como itens em OS não canceladas nem excluídas no período. O custo de peças, mão de obra, comissões pagas e descontos é rateado proporcionalmente ao faturamento total da OS. É uma estimativa gerencial, não apuração contábil.</p><p>Ordens antigas sem itens de serviço permanecem preservadas e não são inferidas a partir de observações livres.</p></div></section>
+<form method="GET" class="card filter-card"><div class="card-body form-row fr3"><div class="form-group"><label>Início</label><input type="date" name="inicio" value="{{ start }}"></div><div class="form-group"><label>Fim</label><input type="date" name="fim" value="{{ end }}"></div><div class="form-group form-end"><button class="btn btn-primary" type="submit">Aplicar período</button></div></div></form>
+<div class="card"><div class="table-wrap"><table><thead><tr><th>Serviço</th><th>Unidades</th><th>OS</th><th>Faturamento</th><th>Custo rateado</th><th>Lucro estimado</th><th>Margem</th></tr></thead><tbody>
+{% for item in rows %}<tr><td class="td-strong">{{ item.nome }}</td><td>{{ item.quantidade }}</td><td>{{ item.ordens }}</td><td>{{ item.faturamento|moeda }}</td><td>{{ item.custo_rateado|moeda }}</td><td>{{ item.lucro_estimado|moeda }}</td><td>{{ '%.2f'|format(item.margem_percentual) }}%</td></tr>{% else %}<tr><td colspan="7" class="td-empty">Nenhum item de serviço registrado no período.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends 'client_portal/base.html' %}
+{% block heading %}Minhas cobranças{% endblock %}
+{% block subtitle %}<p class="public-subtitle">Consulte os pagamentos registrados e valores pendentes dos seus serviços.</p>{% endblock %}
+{% block content %}
+<p>Cobranças vencidas em aberto: <strong>{{ overdue|moeda }}</strong>. Para combinar um pagamento ou esclarecer valores, entre em contato com a assistência.</p>
+{% with payments=items.items %}{% include 'client_portal/_payments.html' %}{% endwith %}
+<nav class="client-pagination" aria-label="Páginas de cobranças">{% if items.has_prev %}<a href="{{ url_for('client_portal.payments', page=items.prev_num) }}">Anterior</a>{% endif %}<span>Página {{ items.page }} de {{ items.pages or 1 }}</span>{% if items.has_next %}<a href="{{ url_for('client_portal.payments', page=items.next_num) }}">Próxima</a>{% endif %}</nav>
+{% endblock %}

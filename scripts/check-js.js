@@ -9,7 +9,7 @@ function javascriptFiles(directory) {
   });
 }
 
-const files = [...javascriptFiles("app/static/js"), "playwright.config.js"];
+const files = [...javascriptFiles("app/static/js"), "app/static/service-worker.js", "playwright.config.js"];
 for (const file of files) {
   const result = spawnSync(process.execPath, ["--check", file], { stdio: "inherit" });
   if (result.status !== 0) process.exit(result.status || 1);

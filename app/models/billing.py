@@ -1,6 +1,6 @@
 """Planos e assinaturas sem acoplamento a gateway comercial."""
-from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, timezone
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.extensions import db
 
@@ -17,7 +17,7 @@ class Plan(db.Model):
     nome = db.Column(db.String(100), nullable=False)
     limites = db.Column(db.JSON, nullable=False, default=dict)
     preco_mensal = db.Column(db.Numeric(10, 2), nullable=False, default=0)
-    hospedagem_percentual = db.Column(db.Numeric(5, 2), nullable=False, default=0)
+    hospedagem_percentual = db.Column(db.Numeric(6, 2), nullable=False, default=0)
     ciclo = db.Column(db.String(20), nullable=False, default="MONTHLY")
     ativo = db.Column(db.Boolean, nullable=False, default=True)
     criado_em = db.Column(db.DateTime, nullable=False, default=_now)

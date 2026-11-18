@@ -6,6 +6,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import statistics
 import sys
 import time
@@ -166,6 +167,8 @@ def login_session(client, user):
         session["usuario_nome"] = user.nome
         session["nivel"] = user.nivel
         session["perfil"] = user.nivel
+        session["security_version"] = user.security_version
+        session["_last_active"] = time.time()
 
 
 def measure(client, path, rounds):
@@ -198,6 +201,8 @@ def main():
     parser.add_argument("--transactions", type=int, default=4000)
     parser.add_argument("--rounds", type=int, default=8)
     args = parser.parse_args()
+    if os.environ.get("FLASK_ENV", "development").lower() == "production":
+        parser.error("O benchmark com dados sintéticos não pode executar em produção.")
 
     app = create_app("development")
     with app.app_context():

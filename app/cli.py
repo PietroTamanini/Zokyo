@@ -1,5 +1,6 @@
 """Comandos administrativos executados fora das requisicoes web."""
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -11,6 +12,7 @@ from app.models import (
     Cliente,
     ColetaAgendada,
     Configuracao,
+    Equipamento,
     Fornecedor,
     OrdemServico,
     Organization,
@@ -19,10 +21,55 @@ from app.models import (
     Transacao,
     Usuario,
 )
+from app.models.ordem_servico import os_pecas
 from app.services.tenant_provisioning import TenantProvisioningError, provision_tenant
 
 
 def register_cli(app):
+    @app.cli.command("notifications-process")
+    @click.option("--limit", type=click.IntRange(1, 500), default=50, show_default=True)
+    def notifications_process(limit):
+        """Processa uma rodada da fila; pode enviar mensagens aos destinatários cadastrados."""
+        from app.services.notifications import process_pending_notifications
+        count = process_pending_notifications(limit=limit)
+        click.echo(f"Notificações selecionadas: {count}.")
+
+    @app.cli.command("whatsapp-check")
+    @click.option("--online", is_flag=True, help="Consulta a Meta sem enviar mensagem.")
+    def whatsapp_check(online):
+        """Valida configuração local sem imprimir tokens, telefones ou payloads."""
+        import json
+
+        from app.utils.whatsapp import _cloud_config, check_cloud_connection, cloud_template
+        errors = []
+        if not _cloud_config():
+            errors.append("Configure WHATSAPP_CLOUD_API_TOKEN, WHATSAPP_CLOUD_PHONE_NUMBER_ID e WHATSAPP_CLOUD_API_VERSION.")
+        for name in ("WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"):
+            if not os.environ.get(name, "").strip():
+                errors.append(f"Configure {name} para o callback Meta.")
+        try:
+            mappings = json.loads(os.environ.get("WHATSAPP_CLOUD_TEMPLATES") or "{}")
+            if not isinstance(mappings, dict):
+                raise ValueError()
+            if not mappings:
+                errors.append("Configure WHATSAPP_CLOUD_TEMPLATES para os eventos automáticos.")
+            context = dict.fromkeys(("cliente", "os_id", "status", "equipamento", "total", "empresa"), "teste")
+            for event in mappings:
+                if cloud_template(event, context) is None:
+                    raise ValueError("Template não configurado.")
+        except (ValueError, TypeError):
+            errors.append("WHATSAPP_CLOUD_TEMPLATES inválido; confira nome, idioma e variáveis.")
+        for error in errors:
+            click.echo(f"ERROR: {error}")
+        if errors:
+            raise click.ClickException("Configuração WhatsApp incompleta.")
+        click.echo("Configuração local válida; isso não comprova entrega.")
+        if online:
+            result = check_cloud_connection()
+            if not result["ok"]:
+                raise click.ClickException(result["erro"])
+            click.echo(result["aviso"])
+
     @app.cli.command("privacy-encryption-audit")
     @click.option("--strict", is_flag=True, help="Retorna erro se houver campos antigos em claro.")
     def privacy_encryption_audit(strict):
@@ -99,7 +146,7 @@ def register_cli(app):
             (Cliente, ("endereco", "numero_casa")),
             (Fornecedor, ("endereco",)),
             (ColetaAgendada, ("telefone_contato", "endereco", "numero_casa", "observacoes")),
-            (Configuracao, ("endereco", "dados_pagamento", "pix_chave")),
+            (Configuracao, ("endereco", "dados_pagamento", "pix_chave", "onboarding_data")),
         )
         touched = 0
         fields = 0
@@ -158,7 +205,15 @@ def register_cli(app):
     @click.option("--reset", is_flag=True, help="Recria somente os dados demonstrativos das duas empresas.")
     def seed_demo(reset):
         """Cria duas empresas locais com usuarios e dados demonstrativos."""
-        demo_password = "ZokyoDemo2026!"
+        environments = {
+            str(os.environ.get(name, "")).strip().lower()
+            for name in ("FLASK_ENV", "APP_ENV", "ZOKYO_ENV")
+            if os.environ.get(name)
+        }
+        non_production = {"dev", "development", "local", "test", "testing"}
+        if not environments.intersection(non_production) or environments.intersection({"prod", "production"}):
+            raise click.ClickException("seed-demo só pode ser executado com ambiente não produtivo explicitamente definido.")
+        demo_password = "Zk!" + secrets.token_urlsafe(18) + "9"
         plans = {}
         for code, name, limits in (
             ("starter", "Starter", {"max_users": 3, "max_clients": 500, "max_open_orders": 100}),
@@ -206,6 +261,8 @@ def register_cli(app):
                 owner.set_senha(demo_password)
                 db.session.add(owner)
                 db.session.flush()
+            else:
+                owner.set_senha(demo_password)
 
             cfg = Configuracao.get(organization.id)
             cfg.nome_empresa = name
@@ -218,9 +275,11 @@ def register_cli(app):
 
             marker = f"Demo {slug} "
             if reset:
+                order_ids = db.select(OrdemServico.id).where(OrdemServico.organization_id == organization.id)
                 db.session.query(Transacao).filter(Transacao.organization_id == organization.id).delete(
                     synchronize_session=False
                 )
+                db.session.execute(os_pecas.delete().where(os_pecas.c.os_id.in_(order_ids)))
                 db.session.query(OrdemServico).filter(OrdemServico.organization_id == organization.id).delete(
                     synchronize_session=False
                 )
@@ -228,6 +287,9 @@ def register_cli(app):
                     synchronize_session=False
                 )
                 db.session.query(Fornecedor).filter(Fornecedor.organization_id == organization.id).delete(
+                    synchronize_session=False
+                )
+                db.session.query(Equipamento).filter(Equipamento.organization_id == organization.id).delete(
                     synchronize_session=False
                 )
                 db.session.query(Cliente).filter(Cliente.organization_id == organization.id).delete(

@@ -28,6 +28,9 @@ def _production_check_env():
         "WHATSAPP_CLOUD_API_TOKEN": "meta-token",
         "WHATSAPP_CLOUD_PHONE_NUMBER_ID": "1234567890",
         "WHATSAPP_CLOUD_API_VERSION": "v23.0",
+        "WHATSAPP_APP_SECRET": "test-app-secret",  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
+        "WHATSAPP_WEBHOOK_VERIFY_TOKEN": "test-verify-token",
+        "WHATSAPP_CLOUD_TEMPLATES": '{"os_status_pronto":{"name":"os_pronta"}}',
     }
 
 
@@ -48,6 +51,13 @@ def test_production_check_cli_reprova_env_incompleto():
 
     assert result.exit_code != 0
     assert "Prontidao de producao reprovada." in result.output
+
+
+def test_seed_demo_is_blocked_in_production_before_touching_database():
+    app = create_app("development")
+    result = app.test_cli_runner().invoke(args=["seed-demo"], env={"FLASK_ENV": "production"})
+    assert result.exit_code != 0
+    assert "ambiente não produtivo explicitamente definido" in result.output
 
 
 def test_cli_provisiona_organizacao_admin_e_configuracao():

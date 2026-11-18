@@ -22,6 +22,11 @@ function abrirModalNovaPeca() {
         <div class="form-group"><label>Localização</label><input type="text" name="localizacao" placeholder="Ex: Prateleira A3"></div>
       </div>
       <div class="form-row fr3">
+        <div class="form-group"><label>Corredor</label><input name="corredor" maxlength="50" value=""></div>
+        <div class="form-group"><label>Prateleira</label><input name="prateleira" maxlength="50" value=""></div>
+        <div class="form-group"><label>Posição</label><input name="posicao" maxlength="50" value=""></div>
+      </div>
+      <div class="form-row fr3">
         <div class="form-group"><label>Quantidade</label><input type="number" name="quantidade" value="0" min="0"></div>
         <div class="form-group"><label>Estoque mínimo</label><input type="number" name="estoque_minimo" value="5" min="0"></div>
         <div class="form-group"><label>Margem %</label><input type="number" name="margem" value="0" step="0.01" min="0"></div>
@@ -72,6 +77,11 @@ function abrirModalEditarPeca(id) {
       <div class="form-row fr2">
         <div class="form-group"><label>Categoria</label><input type="text" name="categoria" value="${escapeHtml(p.categoria || '')}"></div>
         <div class="form-group"><label>Localização</label><input type="text" name="localizacao" value="${escapeHtml(p.localizacao || '')}"></div>
+      </div>
+      <div class="form-row fr3">
+        <div class="form-group"><label>Corredor</label><input name="corredor" maxlength="50" value="${escapeHtml(p.corredor || '')}"></div>
+        <div class="form-group"><label>Prateleira</label><input name="prateleira" maxlength="50" value="${escapeHtml(p.prateleira || '')}"></div>
+        <div class="form-group"><label>Posição</label><input name="posicao" maxlength="50" value="${escapeHtml(p.posicao || '')}"></div>
       </div>
       <div class="form-row fr3">
         <div class="form-group"><label>Estoque mínimo</label><input type="number" name="estoque_minimo" value="${p.estoque_minimo || 0}" min="0"></div>

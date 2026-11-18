@@ -7,6 +7,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
 
 from werkzeug.datastructures import FileStorage
+from zokyo_test_support import platform_client
 
 from app import create_app
 from app.extensions import db
@@ -18,13 +19,16 @@ from app.models import (
     EventoLog,
     Fornecedor,
     InventoryMovement,
+    LaudoFoto,
     LaudoTecnico,
     Notification,
     OrdemServico,
+    OrderSignature,
     Organization,
     OSFoto,
     OSHistorico,
     Peca,
+    ServiceChecklistTemplate,
     Transacao,
     Usuario,
 )
@@ -147,6 +151,456 @@ def test_os_baixada_some_da_lista_principal_e_pode_restaurar(tmp_path):
     assert b"#0001" in client.get("/os").data
 
 
+def test_os_baixadas_filtros_rapidos_pelo_cliente_e_operacao(tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    archived = _post(client, f"/os/{ordem_id}/baixar", {})
+    assert archived.status_code == 302
+    response = client.get(
+        "/os/baixadas?status=recepcao&prio=normal&atendimento=balcao&q=47999999999"
+    )
+    assert response.status_code == 200
+    assert b"#0001" in response.data
+    with app.app_context():
+        assert db.session.get(OrdemServico, ordem_id).baixada
+
+
+def test_cancelar_os_devolve_pecas_consumidas_ao_estoque(monkeypatch, tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    from app.services import order_notifications
+
+    monkeypatch.setattr(order_notifications, "queue_order_event", lambda *_args: [])
+    with app.app_context():
+        part = Peca.query.filter_by(codigo="PAG-1").one()
+        part_id = part.id
+    assert _post(client, "/os/adicionarProduto", {
+        "idOs": str(order_id), "idProduto": str(part_id),
+        "quantidade": "2", "preco": "10",
+    }).status_code == 302
+    with app.app_context():
+        assert db.session.get(Peca, part_id).quantidade == 3
+
+    canceled = _post(client, f"/os/{order_id}/editar", {
+        "tipo_aparelho": "Notebook", "marca": "Marca", "modelo": "Modelo",
+        "defeito_alegado": "Nao liga", "valor_servico": "100", "desconto": "0",
+        "horas_trabalho": "0", "custo_hora": "0", "garantia_dias": "90",
+        "status": "cancelado", "prio": "normal", "tipo_atendimento": "balcao",
+    })
+    assert canceled.status_code == 302
+    with app.app_context():
+        assert db.session.get(OrdemServico, order_id).status == "cancelado"
+        assert db.session.get(Peca, part_id).quantidade == 5
+
+
+def test_retorno_de_garantia_exige_prazo_vigente_e_vincula_nova_os(monkeypatch, tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    from app.services import order_notifications
+
+    queued = []
+    monkeypatch.setattr(order_notifications, "queue_order_event", lambda *args: queued.append(args))
+    blocked = _post(client, f"/os/{ordem_id}/retorno-garantia", {})
+    assert blocked.status_code == 302
+    with app.app_context():
+        assert OrdemServico.query.count() == 1
+        origem = db.session.get(OrdemServico, ordem_id)
+        origem.data_saida = datetime.now()
+        origem.garantia_dias = 30
+        origem.tecnico_nome = ""
+        origem.tipo_atendimento = ""
+        db.session.commit()
+
+    created = _post(client, f"/os/{ordem_id}/retorno-garantia", {
+        "defeito_alegado": "  Falha recorrente  ",
+    })
+    assert created.status_code == 302
+    assert created.location.endswith("/os/visualizar/2")
+    with app.app_context():
+        returned = OrdemServico.query.filter_by(warranty_return_of_id=ordem_id).one()
+        assert returned.organization_id == 1
+        assert returned.cliente_id == db.session.get(OrdemServico, ordem_id).cliente_id
+        assert returned.defeito_alegado == "Falha recorrente"
+        assert returned.valor_total == 0
+        assert returned.prio == "alta"
+        assert returned.tecnico_nome == "Admin"
+        assert returned.tipo_atendimento == "balcao"
+        assert OSHistorico.query.filter_by(os_id=returned.id, status_novo="recepcao").count() == 1
+    assert len(queued) == 1
+    assert queued[0][1:] == ("warranty_return", "warranty-return-2")
+
+
+def test_aliases_json_de_produtos_servicos_descontos_e_faturamento(monkeypatch, tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    from app.services import order_notifications
+
+    queued = []
+    monkeypatch.setattr(order_notifications, "queue_order_event", lambda *args: queued.append(args))
+    with app.app_context():
+        peca = Peca.query.filter_by(codigo="PAG-1").one()
+        peca_id = peca.id
+
+    headers = {"Accept": "application/json"}
+    payload = {
+        "idOsProduto": str(ordem_id), "idProduto": str(peca_id),
+        "quantidade": "2", "preco": "12.50", "link_compra": "https://shop.example/item",
+    }
+    added = client.post("/os/adicionar-produto", data={"_csrf_token": "csrf-pages", **payload}, headers=headers)
+    assert added.status_code == 200
+    assert added.get_json()["result"] is True
+    with app.app_context():
+        assert db.session.get(Peca, peca_id).quantidade == 3
+        assert db.session.get(OrdemServico, ordem_id).valor_pecas == 25
+
+    payload["quantidade"] = "1"
+    updated = client.post("/os/adicionarProduto", data={"_csrf_token": "csrf-pages", **payload}, headers=headers)
+    assert updated.status_code == 200
+    assert client.post("/os/adicionarProduto", data={
+        "_csrf_token": "csrf-pages", **{**payload, "link_compra": "javascript:bad"},
+    }, headers=headers).status_code == 400
+    with app.app_context():
+        assert db.session.get(Peca, peca_id).quantidade == 4
+
+    service = client.post("/os/adicionar-servico", data={
+        "_csrf_token": "csrf-pages", "idOsServico": str(ordem_id),
+        "quantidade": "2", "preco": "10", "descricao": "Diagnóstico",
+    }, headers=headers)
+    assert service.status_code == 200
+    assert service.get_json()["result"] is True
+    discount = client.post("/os/adicionar-desconto", data={
+        "_csrf_token": "csrf-pages", "idOs": str(ordem_id),
+        "resultado": "10", "tipo_desconto": "porcentagem",
+    }, headers=headers)
+    assert discount.status_code == 200
+    invalid_discount = client.post("/os/adicionarDesconto", data={
+        "_csrf_token": "csrf-pages", "idOs": str(ordem_id), "desconto": "9999",
+    }, headers=headers)
+    assert invalid_discount.status_code == 400
+    assert client.post(f"/os/{ordem_id}/pagamento-parcial", data={
+        "_csrf_token": "csrf-pages", "valor": "0",
+    }, headers=headers).status_code == 400
+    assert client.post(f"/os/{ordem_id}/pagamento-parcial", data={
+        "_csrf_token": "csrf-pages", "valor": "9999",
+    }, headers=headers).status_code == 400
+    partial = client.post(f"/os/{ordem_id}/pagamento-parcial", data={
+        "_csrf_token": "csrf-pages", "valor": "10", "forma_pagamento": "PIX",
+    }, headers=headers)
+    assert partial.status_code == 200
+    assert partial.get_json()["result"] is True
+
+    invoice = client.post("/os/faturar", data={
+        "_csrf_token": "csrf-pages", "idOs": str(ordem_id),
+        "status": "pago", "forma_pagamento": "PIX", "data_pagamento": "2026-11-08",
+    }, headers=headers)
+    assert invoice.status_code == 200
+    assert invoice.get_json()["result"] is True
+    with app.app_context():
+        transaction = Transacao.query.filter_by(os_id=ordem_id, tipo="receita").one()
+        assert transaction.status == "pago"
+        assert transaction.forma_pagamento == "PIX"
+    pending_invoice = client.post("/os/faturar", data={
+        "_csrf_token": "csrf-pages", "idOs": str(ordem_id), "status": "pendente",
+    }, headers=headers)
+    assert pending_invoice.status_code == 200
+    assert queued[-1][1:] == ("payment_due", f"payment-due-{transaction.id}")
+
+    removed_service = client.post("/os/excluir-servico", data={
+        "_csrf_token": "csrf-pages", "idOs": str(ordem_id), "valor": "20",
+    }, headers=headers)
+    assert removed_service.status_code == 200
+    removed_product = client.post("/os/excluir-produto", data={
+        "_csrf_token": "csrf-pages", "idOs": str(ordem_id), "idProduto": str(peca_id),
+    }, headers=headers)
+    assert removed_product.status_code == 200
+    assert client.post("/os/excluirProduto", data={
+        "_csrf_token": "csrf-pages", "idOs": str(ordem_id), "idProduto": str(peca_id),
+    }, headers=headers).status_code == 404
+    with app.app_context():
+        assert db.session.get(Peca, peca_id).quantidade == 5
+        assert db.session.get(OrdemServico, ordem_id).valor_pecas == 0
+
+
+def test_os_pdf_falha_controlada_e_resposta_pdf_inline(monkeypatch, tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    from app.utils import pdf_gen
+
+    monkeypatch.setattr(pdf_gen, "gerar_pdf_os", lambda _order: (_ for _ in ()).throw(RuntimeError("PDF indisponível")))
+    failed = client.get(f"/os/{ordem_id}/pdf")
+    assert failed.status_code == 302
+    assert failed.location.endswith(f"/os/visualizar/{ordem_id}")
+
+    monkeypatch.setattr(pdf_gen, "gerar_pdf_os", lambda _order: b"%PDF-1.4\nconteudo de teste")
+    response = client.get(f"/os/{ordem_id}/pdf")
+    assert response.status_code == 200
+    assert b"%PDF-1.4" in response.data
+
+
+def test_upload_de_foto_de_usuario_legado_redireciona_para_cadastro(tmp_path):
+    _app, client, _ordem_id = _make_pages_client(tmp_path)
+    response = _post(client, "/zokyo/uploadUserImage", {})
+    assert response.status_code == 302
+    assert response.location.endswith("/usuarios")
+
+
+def test_checklist_page_cria_versao_e_desativa_a_anterior(tmp_path):
+    app, client, _ordem_id = _make_pages_client(tmp_path)
+    assert client.post("/checklists/criar", data={
+        "_csrf_token": "csrf-pages", "category": "", "items[]": ["Item"],
+    }).status_code == 302
+    assert client.post("/checklists/criar", data={
+        "_csrf_token": "csrf-pages", "category": "Notebook", "items[]": ["", "  "],
+    }).status_code == 302
+    first = client.post("/checklists/criar", data={
+        "_csrf_token": "csrf-pages", "category": " Notebook ", "items[]": [" Fonte ", "Cabo"],
+    })
+    assert first.status_code == 302
+    replacement = client.post("/checklists/criar", data={
+        "_csrf_token": "csrf-pages", "category": "Notebook", "items[]": ["Tela"],
+    })
+    assert replacement.status_code == 302
+    with app.app_context():
+        versions = ServiceChecklistTemplate.query.filter_by(category="notebook").order_by(
+            ServiceChecklistTemplate.version,
+        ).all()
+        assert [(item.version, item.items, item.active) for item in versions] == [
+            (1, ["Fonte", "Cabo"], False), (2, ["Tela"], True),
+        ]
+
+
+def test_edicao_de_lancamento_rejeita_campos_invalidos_e_normaliza_status(tmp_path):
+    app, client, _ordem_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        transaction = Transacao.query.filter_by(descricao="Entrada").one()
+        transaction_id = transaction.id
+
+    for invalid_data in (
+        {"tipo": "receita", "valor": "inválido", "descricao": "Teste"},
+        {"tipo": "receita", "valor": "-1", "descricao": "Teste"},
+        {"tipo": "desconhecido", "valor": "10", "descricao": "Teste"},
+        {"tipo": "receita", "valor": "10", "descricao": "  "},
+        {"tipo": "receita", "valor": "10000000", "descricao": "Teste"},
+    ):
+        response = _post(client, f"/financeiro/editar/{transaction_id}", invalid_data)
+        assert response.status_code == 302
+
+    updated = _post(client, f"/lancamentos/editar/{transaction_id}", {
+        "tipo": "despesa", "valor": "250", "status": "inexistente",
+        "descricao": "Despesa revisada", "categoria": "compra",
+        "data_vencimento": "data inválida", "forma_pagamento": "PIX",
+        "comissao_percentual": "invalida",
+    })
+    assert updated.status_code == 302
+    with app.app_context():
+        transaction = db.session.get(Transacao, transaction_id)
+        assert transaction.tipo == "despesa"
+        assert transaction.status == "pendente"
+        assert float(transaction.valor) == 250
+        assert transaction.data_vencimento is None
+        assert transaction.data_pagamento is None
+        assert transaction.comissao_percentual == 0
+
+    paid = _post(client, f"/vendas/editar/{transaction_id}", {
+        "tipo": "receita", "valor": "300", "status": "pago",
+        "descricao": "Venda aprovada", "comissao_percentual": "12.5",
+    })
+    assert paid.status_code == 302
+    assert paid.location.endswith(f"/vendas/visualizar/{transaction_id}")
+    with app.app_context():
+        transaction = db.session.get(Transacao, transaction_id)
+        assert transaction.status == "pago"
+        assert transaction.data_pagamento is not None
+        assert transaction.comissao_percentual == 12.5
+
+
+def test_alias_de_cobranca_gera_pix_local_e_rejeita_gateway_invalido(tmp_path):
+    app, client, _ordem_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        transaction = Transacao.query.filter_by(descricao="Entrada").one()
+        transaction_id = transaction.id
+    headers = {"Accept": "application/json"}
+
+    missing_id = client.post("/cobrancas/gerar-pagamento", data={
+        "_csrf_token": "csrf-pages",
+    }, headers=headers)
+    assert missing_id.status_code == 400
+    invalid_gateway = client.post("/cobrancas/gerarPagamento", data={
+        "_csrf_token": "csrf-pages", "id": str(transaction_id), "gateway": "nao-existe",
+    }, headers=headers)
+    assert invalid_gateway.status_code == 400
+    generated = client.post("/cobrancas/gerar-pagamento", data={
+        "_csrf_token": "csrf-pages", "id": str(transaction_id),
+        "gateway": "pix", "metodo": "pix", "dias": "14",
+    }, headers=headers)
+    assert generated.status_code == 200
+    result = generated.get_json()
+    assert result["result"] is True
+    assert result["payment"]["payment_gateway"] == "pix"
+    assert result["payment"]["payload"].startswith("000201")
+    with app.app_context():
+        transaction = db.session.get(Transacao, transaction_id)
+        assert transaction.payment_status == "pending"
+        assert transaction.payment_method == "pix"
+        assert transaction.payment_payload == result["payment"]["payload"]
+
+
+def test_aliases_de_cobranca_cobrem_validacoes_e_respostas_json(tmp_path):
+    _app, client, _ordem_id = _make_pages_client(tmp_path)
+    with _app.app_context():
+        transaction = Transacao.query.filter_by(descricao="Entrada").one()
+        transaction_id = transaction.id
+    headers = {"Accept": "application/json"}
+
+    for path in (
+        "/cobrancas/confirmarPagamento",
+        "/cobrancas/cancelar",
+        "/cobrancas/atualizar",
+        "/cobrancas/enviarEmail",
+        "/cobrancas/gerarPagamento",
+    ):
+        response = client.post(path, data={"_csrf_token": "csrf-pages"}, headers=headers)
+        assert response.status_code == 400
+        assert response.get_json()["result"] is False
+
+    no_customer_email = client.post("/cobrancas/enviarEmail", data={
+        "_csrf_token": "csrf-pages", "id": str(transaction_id),
+    }, headers=headers)
+    assert no_customer_email.status_code == 400
+    assert "cliente com e-mail" in no_customer_email.get_json()["erro"]
+
+    invalid_update = client.post("/cobrancas/atualizar", data={
+        "_csrf_token": "csrf-pages", "id": str(transaction_id),
+        "valor": "-1", "status": "pendente",
+    }, headers=headers)
+    assert invalid_update.status_code == 400
+    assert invalid_update.get_json()["result"] is False
+
+    updated = client.post("/cobrancas/atualizar", data={
+        "_csrf_token": "csrf-pages", "id": str(transaction_id),
+        "valor": "35", "status": "pendente", "descricao": "Atualizada via JSON",
+    }, headers=headers)
+    assert updated.status_code == 200
+    assert updated.get_json()["transacao"]["descricao"] == "Atualizada via JSON"
+
+    confirmed = client.post("/cobrancas/confirmarPagamento", data={
+        "_csrf_token": "csrf-pages", "id": str(transaction_id),
+        "recebimento": "2026-11-08",
+    }, headers=headers)
+    assert confirmed.status_code == 200
+    assert confirmed.get_json()["transacao"]["status"] == "pago"
+
+    canceled = client.post("/cobrancas/cancelar", data={
+        "_csrf_token": "csrf-pages", "id": str(transaction_id),
+    }, headers=headers)
+    assert canceled.status_code == 200
+    assert canceled.get_json()["transacao"]["status"] == "cancelado"
+
+
+def test_lista_de_arquivos_agrega_fotos_laudo_pdf_e_assinatura(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        user_id = order.usuario_id
+        db.session.add(OSFoto(
+            organization_id=1, os_id=order_id, usuario_id=user_id,
+            filename="foto-os.bin", original_filename="foto-os.jpg",
+            mime_type="image/jpeg", tamanho_bytes=2048,
+        ))
+        report = LaudoTecnico(
+            organization_id=1, os_id=order_id, cliente_id=order.cliente_id,
+            criado_por_id=user_id, tipo="diagnostico", numero="LT-2026-01",
+            pdf_path="storage/reports/lt-2026-01.pdf", pdf_gerado_em=datetime.now(),
+        )
+        db.session.add(report)
+        db.session.flush()
+        db.session.add(LaudoFoto(
+            organization_id=1, laudo_id=report.id, tipo="evidencia",
+            nome_original="foto-laudo.jpg", storage_key="reports/fotos/foto-laudo.jpg",
+            mime_type="image/jpeg", tamanho_bytes=1024, sha256="a" * 64,
+            usuario_id=user_id,
+        ))
+        db.session.add(OrderSignature(
+            organization_id=1, order_id=order_id, captured_by_id=user_id,
+            signer_name="Titular de teste", storage_key="signatures/teste.png",
+            mime_type="image/png", size_bytes=512, sha256="b" * 64,
+        ))
+        db.session.commit()
+
+    listing = client.get("/arquivos")
+    assert listing.status_code == 200
+    for filename in ("foto-os.jpg", "foto-laudo.jpg", "LT-2026-01.pdf", "Assinatura OS"):
+        assert filename.encode() in listing.data
+
+
+def test_upload_de_arquivo_recusa_os_ausente_e_foto_invalida(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    no_order = client.post("/arquivos/adicionar", data={
+        "_csrf_token": "csrf-pages", "os_id": "9999",
+    })
+    assert no_order.status_code == 302
+    invalid_file = client.post("/arquivos/adicionar", data={
+        "_csrf_token": "csrf-pages", "os_id": str(order_id),
+        "fotos": (BytesIO(b"not an image"), "not-an-image.txt"),
+    }, content_type="multipart/form-data")
+    assert invalid_file.status_code == 302
+    with app.app_context():
+        assert OSFoto.query.count() == 0
+
+
+def test_download_de_foto_da_os_bloqueia_traversal_e_falha_de_storage(monkeypatch, tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        user_id = order.usuario_id
+        traversal = OSFoto(
+            organization_id=1, os_id=order_id, usuario_id=user_id,
+            filename="../outside.txt", original_filename="fora.txt",
+        )
+        stored = OSFoto(
+            organization_id=1, os_id=order_id, usuario_id=user_id,
+            filename="missing-image.jpg", original_filename="foto.jpg",
+        )
+        db.session.add_all([traversal, stored])
+        db.session.commit()
+        traversal_id, stored_id = traversal.id, stored.id
+
+    blocked = client.get(f"/uploads/os-fotos/{traversal_id}")
+    assert blocked.status_code == 404
+
+    from app.services import object_storage
+
+    monkeypatch.setattr(object_storage, "hydrate", lambda *_args: (_ for _ in ()).throw(OSError("offline")))
+    failed = client.get(f"/uploads/os-fotos/{stored_id}")
+    assert failed.status_code == 404
+
+
+def test_visualizacao_de_arquivo_inexistente_redireciona_para_lista(tmp_path):
+    _app, client, _order_id = _make_pages_client(tmp_path)
+    response = client.get("/arquivos/visualizar/9999")
+    assert response.status_code == 302
+    assert response.location.endswith("/arquivos/")
+
+
+def test_lista_de_vendas_filtra_status_e_descricao(tmp_path):
+    app, client, _order_id = _make_pages_client(tmp_path)
+    assert client.get("/vendas?status=pendente&q=Entrada").status_code == 200
+    page = client.get("/vendas?status=pago&q=nao-encontrada")
+    assert page.status_code == 200
+    assert b"Nenhuma venda encontrada" in page.data
+
+
+def test_garantia_edicao_rejeita_prazo_e_data_invalidos(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    for data in (
+        {"garantia_dias": "invalida", "data_saida": "2026-11-01"},
+        {"garantia_dias": "-1", "data_saida": "2026-11-01"},
+        {"garantia_dias": "30", "data_saida": "data-invalida"},
+    ):
+        assert _post(client, f"/garantias/editar/{order_id}", data).status_code == 302
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        assert order.garantia_dias == 90
+        assert order.status == "recepcao"
+
+
+
+
 def test_os_exibe_historico_de_mensagens_e_reenvia_preservando_original(tmp_path):
     app, client, ordem_id = _make_pages_client(tmp_path)
     with app.app_context():
@@ -196,6 +650,12 @@ def test_os_exibe_historico_de_mensagens_e_reenvia_preservando_original(tmp_path
         assert str(notification_id) in event_text
         assert "47999999999" not in event_text
         assert "Seu equipamento" not in event_text
+        db.session.get(Notification, notification_id).redacted_at = datetime.now()
+        db.session.commit()
+    rejected = _post(client, f"/os/{ordem_id}/notificacoes/{notification_id}/reenviar", {})
+    assert rejected.status_code == 302
+    with app.app_context():
+        assert Notification.query.filter_by(os_id=ordem_id).count() == 2
 
 
 def test_os_so_entrega_quando_pagamento_estiver_completo(tmp_path):
@@ -368,18 +828,11 @@ def test_paginas_principais_autenticadas_renderizam_sem_erro(monkeypatch, tmp_pa
         "/relatorios",
         "/produtividade",
         "/usuarios",
-        "/configuracoes",
-        "/configuracoes/notificacoes",
-        "/configurar",
-        "/emitente",
         "/backup",
         "/minhaConta",
         "/alterarSenha",
         "/pesquisar?termo=Cliente",
         "/logs",
-        "/importacao/bancos",
-        "/platform",
-        "/privacidade/retencao",
         "/laudos/",
         "/laudos/novo",
         "/laudos/templates",
@@ -389,6 +842,13 @@ def test_paginas_principais_autenticadas_renderizam_sem_erro(monkeypatch, tmp_pa
         response = client.get(path, follow_redirects=path in {"/minhaConta", "/alterarSenha"})
         assert response.status_code == 200, f"{path}: {response.status_code} {response.get_data(as_text=True)[:300]}"
 
+    for path in ("/configuracoes", "/configuracoes/notificacoes", "/configurar", "/emitente", "/importacao/bancos", "/privacidade/retencao"):
+        assert client.get(path).status_code in (302, 403)
+    assert client.get("/platform").status_code == 403
+    global_client = platform_client(_app, "pages-csrf")
+    for path in ("/platform", "/platform/companies/1/settings", "/platform/companies/1/settings/notifications", "/platform/companies/1/settings/importacao", "/privacidade/retencao"):
+        assert global_client.get(path).status_code == 200
+
 
 def test_frontend_nao_regride_logout_e_scripts_globais(tmp_path):
     _app, client, _ordem_id = _make_pages_client(tmp_path)
@@ -396,7 +856,7 @@ def test_frontend_nao_regride_logout_e_scripts_globais(tmp_path):
     assert 'action="/logout"' in dashboard
     assert 'href="/login/sair"' not in dashboard
 
-    for path in ("/clientes/adicionar", "/fornecedores/adicionar", "/configurar"):
+    for path in ("/clientes/adicionar", "/fornecedores/adicionar"):
         html = client.get(path).get_data(as_text=True)
         assert html.count("/static/js/masks.js") == 1
 
@@ -488,6 +948,8 @@ def test_rotas_mutaveis_nao_aceitam_visitante_sem_autenticacao():
     }
     allowed_public_prefixes = (
         "/login",
+        "/platform/login",
+        "/privacidade/solicitacao",
         "/2fa",
         "/recuperar-senha",
         "/redefinir-senha/",
@@ -550,6 +1012,8 @@ def test_rotas_get_privadas_nao_vazam_para_visitante():
         "path": "missing.txt",
     }
     public_prefixes = (
+        "/platform/login",
+        "/privacidade/solicitacao",
         "/login",
         "/register",
         "/primeiro-acesso",
@@ -564,7 +1028,7 @@ def test_rotas_get_privadas_nao_vazam_para_visitante():
         "/pwa-start",
         "/laudos/verificar/",
     )
-    public_exact = {"/api/v1"}
+    public_exact = {"/api/v1", "/cliente"}
     issues = []
     for rule in app.url_map.iter_rules():
         if "GET" not in (rule.methods - {"HEAD", "OPTIONS"}) or rule.rule.startswith("/static/"):
@@ -1412,6 +1876,13 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
     assert garantia_editar.status_code == 200
     assert b"Editar Garantia" in garantia_editar.data
 
+    with app.app_context():
+        pagamento_garantia = db.session.get(Transacao, receita_os_id)
+        pagamento_garantia.status = "pago"
+        pagamento_garantia.valor = db.session.get(OrdemServico, ordem_id).valor_total
+        pagamento_garantia.data_pagamento = datetime.now()
+        db.session.commit()
+
     garantia_post = _post(client, "/garantias/adicionar", {
         "os_id": str(ordem_id),
         "data_saida": "2026-07-28",
@@ -1425,33 +1896,20 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
     assert b"Visualizar Garantia" in garantia_ver.data
     assert b"120 dias" in garantia_ver.data
 
-    permissoes_page = client.get("/permissoes")
-    assert permissoes_page.status_code == 200
-    assert "Permissões".encode("utf-8") in permissoes_page.data
-
-    permissoes_post = _post(client, f"/permissoes/editar/{admin_id}", {
-        "permissoes_extra": "logs.view",
-    })
-    assert permissoes_post.status_code == 302
+    assert client.get("/permissoes").status_code == 302
+    assert _post(client, f"/permissoes/editar/{admin_id}", {"permissoes_extra": "logs.view"}).status_code == 302
     with app.app_context():
-        admin = db.session.get(Usuario, admin_id)
-        assert "logs.view" in (admin.permissoes_extra or [])
-
-    auditoria_page = client.get("/auditoria?modulo=teste")
-    assert auditoria_page.status_code == 200
-    assert b"Auditoria" in auditoria_page.data
-    assert b"Auditoria Zokyo" in auditoria_page.data
-    assert client.post("/auditoria/clean", data={"_csrf_token": "csrf-pages"}).status_code == 302
+        assert "logs.view" not in (db.session.get(Usuario, admin_id).permissoes_extra or [])
+    audit_alias = client.get("/auditoria?modulo=teste")
+    assert audit_alias.status_code == 302
+    assert audit_alias.location.endswith("/logs?modulo=teste")
+    audit_clean = client.post("/auditoria/clean", data={"_csrf_token": "csrf-pages"})
+    assert audit_clean.status_code == 302
+    assert audit_clean.location.endswith("/logs")
     with app.app_context():
         assert db.session.get(EventoLog, evento_id) is not None
-
-    configurar_page = client.get("/zokyo/configurar")
-    assert configurar_page.status_code == 200
-    assert b"Configurar Sistema" in configurar_page.data
-
-    emitente_page = client.get("/zokyo/emitente")
-    assert emitente_page.status_code == 200
-    assert b"Emitente" in emitente_page.data
+    assert client.get("/zokyo/configurar").status_code == 302
+    assert client.get("/zokyo/emitente").status_code == 302
 
     backup_page = client.get("/zokyo/backup")
     assert backup_page.status_code == 200

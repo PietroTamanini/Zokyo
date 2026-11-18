@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from app.extensions import db
 from app.models import OrdemServico, OSHistorico, PortalToken, Usuario, registrar
 
-PORTAL_PURPOSES = {"tracking", "budget"}
+PORTAL_PURPOSES = {"tracking", "budget", "client", "feedback"}
 
 
 def _now():

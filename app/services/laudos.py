@@ -209,7 +209,17 @@ def popular_de_os(laudo: LaudoTecnico, os_obj: OrdemServico):
     laudo.observacoes = laudo.observacoes or os_obj.observacoes
 
 
-def criar_rascunho(os_id: int, usuario: Usuario, tipo: str = "diagnostico", template_id: int | None = None) -> LaudoTecnico:
+def normalizar_categoria(value):
+    return " ".join(sanitize_text(value, max_length=100).casefold().split())[:100]
+
+
+def _template_compativel(template, equipment_category, service_category):
+    hardware = normalizar_categoria(template.categoria_equipamento)
+    service = normalizar_categoria(template.categoria_servico)
+    return (not hardware or hardware == equipment_category) and (not service or service == service_category)
+
+
+def criar_rascunho(os_id: int, usuario: Usuario, tipo: str = "diagnostico", template_id: int | None = None, *, categoria_servico=None) -> LaudoTecnico:
     if tipo not in LAUDO_TIPOS:
         raise ValueError("Tipo de laudo inválido.")
     os_obj = OrdemServico.query.filter_by(id=os_id).filter(OrdemServico.deletado_em.is_(None)).first()
@@ -217,24 +227,29 @@ def criar_rascunho(os_id: int, usuario: Usuario, tipo: str = "diagnostico", temp
         raise ValueError("Ordem de serviço não encontrada.")
     if os_obj.organization_id != usuario.organization_id:
         raise ValueError("Ordem de serviço não encontrada.")
+    equipment_category = normalizar_categoria(os_obj.tipo_aparelho)
+    service_category = normalizar_categoria(categoria_servico)
     if template_id:
         template = LaudoTemplate.query.filter_by(
             id=template_id, organization_id=usuario.organization_id, ativo=True,
         ).first()
         if not template:
             raise ValueError("Template de laudo não encontrado.")
+        service_category = service_category or normalizar_categoria(template.categoria_servico)
+        if template.tipo_laudo != tipo or not _template_compativel(template, equipment_category, service_category):
+            raise ValueError("Modelo incompatível com o tipo de laudo, equipamento ou serviço selecionado.")
     else:
-        template = (
-            LaudoTemplate.query
-            .filter_by(organization_id=usuario.organization_id, tipo_laudo=tipo, ativo=True)
-            .order_by(LaudoTemplate.versao.desc(), LaudoTemplate.id.desc())
-            .first()
-        )
+        candidates = LaudoTemplate.query.filter_by(organization_id=usuario.organization_id,
+            tipo_laudo=tipo, ativo=True).all()
+        matches = [item for item in candidates if _template_compativel(item, equipment_category, service_category)]
+        template = max(matches, key=lambda item: (bool(normalizar_categoria(item.categoria_equipamento)) * 2 + bool(normalizar_categoria(item.categoria_servico)),
+            item.versao, item.id), default=None)
     laudo = LaudoTecnico(
         organization_id=usuario.organization_id,
         os_id=os_obj.id,
         cliente_id=os_obj.cliente_id,
         tipo=tipo,
+        categoria_servico=service_category or None,
         criado_por_id=usuario.id,
         atualizado_por_id=usuario.id,
         tecnico_responsavel_id=os_obj.usuario_id,
@@ -253,6 +268,8 @@ def atualizar_laudo(laudo: LaudoTecnico, data: dict, usuario: Usuario):
     if laudo.status != "draft":
         raise ValueError("Laudos finalizados ou cancelados não podem ser editados.")
     if data.get("tipo") in LAUDO_TIPOS:
+        if laudo.template_id and data["tipo"] != laudo.tipo:
+            raise ValueError("Crie outro rascunho para trocar o tipo de um laudo com modelo vinculado.")
         laudo.tipo = data["tipo"]
     for field in TEXT_FIELDS:
         if field in data:
@@ -281,14 +298,18 @@ def campos_obrigatorios_pendentes(laudo: LaudoTecnico) -> list[str]:
     return [nome for nome, valor in campos.items() if not (valor or "").strip()]
 
 
-def fotos_obrigatorias_pendentes(laudo: LaudoTecnico) -> list[str]:
-    presentes = {foto.tipo for foto in laudo.fotos}
+def fotos_obrigatorias(laudo: LaudoTecnico) -> list[str]:
     obrigatorias = (
         (laudo.template_snapshot or {}).get("fotos_obrigatorias")
         or (laudo.template.fotos_obrigatorias if laudo.template else None)
         or LAUDO_FOTOS_OBRIGATORIAS
     )
-    return [tipo for tipo in obrigatorias if tipo in LAUDO_FOTO_TIPOS and tipo not in presentes]
+    return [tipo for tipo in obrigatorias if tipo in LAUDO_FOTO_TIPOS]
+
+
+def fotos_obrigatorias_pendentes(laudo: LaudoTecnico) -> list[str]:
+    presentes = {foto.tipo for foto in laudo.fotos}
+    return [tipo for tipo in fotos_obrigatorias(laudo) if tipo not in presentes]
 
 
 def validar_imagem_upload(file_storage) -> tuple[bytes, str, str, int, int, str]:
@@ -665,6 +686,9 @@ def finalizar_laudo(laudo: LaudoTecnico, usuario: Usuario) -> LaudoTecnico:
         return laudo
     if laudo.status != "draft":
         raise ValueError("Somente rascunhos podem ser finalizados.")
+    if laudo.template and (not laudo.os or not _template_compativel(laudo.template,
+            normalizar_categoria(laudo.os.tipo_aparelho), normalizar_categoria(laudo.categoria_servico))):
+        raise ValueError("O equipamento ou a categoria do modelo mudou. Crie outro rascunho com um modelo compatível.")
     pendentes = campos_obrigatorios_pendentes(laudo)
     if pendentes:
         raise ValueError("Preencha os campos obrigatorios: " + ", ".join(pendentes))
@@ -695,6 +719,7 @@ def finalizar_laudo(laudo: LaudoTecnico, usuario: Usuario) -> LaudoTecnico:
             "rodape": None,
             "fotos_obrigatorias": list(LAUDO_FOTOS_OBRIGATORIAS),
         }
+        laudo.template_snapshot["categoria_servico_selecionada"] = laudo.categoria_servico
         laudo.pdf_template_version = f"template-{laudo.template_snapshot.get('id', 'padrao')}-v{laudo.template_snapshot.get('versao', 1)}"
         laudo.verification_token = laudo.verification_token or secrets.token_urlsafe(24)
         laudo.verificacao_publica = bool(current_app.config.get("REPORTS_PUBLIC_VERIFICATION", True))
@@ -728,7 +753,7 @@ def finalizar_laudo(laudo: LaudoTecnico, usuario: Usuario) -> LaudoTecnico:
                 tmp_pdf.unlink()
             if final_path and final_path.exists():
                 final_path.unlink()
-        except OSError as cleanup_error:  # pragma: no cover - defensive cleanup logging.
+        except OSError as cleanup_error:
             logger.warning("Falha ao limpar PDF apos rollback: %s", cleanup_error)
         raise
 
@@ -840,6 +865,7 @@ def duplicar_laudo(laudo: LaudoTecnico, usuario: Usuario, revisao: bool = False)
         os_id=laudo.os_id,
         cliente_id=laudo.cliente_id,
         tipo="revisao" if revisao else laudo.tipo,
+        categoria_servico=laudo.categoria_servico,
         criado_por_id=usuario.id,
         atualizado_por_id=usuario.id,
         tecnico_responsavel_id=laudo.tecnico_responsavel_id,

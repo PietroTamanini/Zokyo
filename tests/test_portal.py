@@ -116,7 +116,7 @@ def test_api_client_usa_token_portal_e_isola_cliente():
     with app.app_context():
         user = db.session.get(Usuario, user_id)
         service_order = db.session.get(OrdemServico, os_id)
-        raw = criar_link_portal(service_order, user, "tracking")
+        raw = criar_link_portal(service_order, user, "client")
         other_client = Cliente(nome="Outro Cliente", telefone="4711111111", organization_id=1)
         db.session.add(other_client)
         db.session.flush()

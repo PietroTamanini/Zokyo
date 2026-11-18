@@ -3,7 +3,16 @@ import zipfile
 
 from app import create_app
 from app.extensions import db
-from app.models import Cliente, ColetaAgendada, ConsentRecord, DataSubjectRequest, EventoLog, OrdemServico, Organization, Usuario
+from app.models import (
+    Cliente,
+    ColetaAgendada,
+    ConsentRecord,
+    DataSubjectRequest,
+    EventoLog,
+    OrdemServico,
+    Organization,
+    Usuario,
+)
 from app.services.privacy import anonymize_client, export_subject_data, has_active_consent, register_consent
 
 
@@ -56,6 +65,60 @@ def test_consentimento_exportacao_e_anonimizacao_auditaveis():
         assert "Titular" not in combined
         assert "52998224725" not in combined
         assert "titular@example.com" not in combined
+
+
+def test_referencias_e_motivos_de_acesso_sao_validados_nos_fluxos_administrativos():
+    app, user_id, client_id = make_app()
+    with app.app_context():
+        user = db.session.get(Usuario, user_id)
+        client = db.session.get(Cliente, client_id)
+
+        for kwargs in (
+            {"source": "x" * 61},
+            {"source": "portal", "policy_version": "v1", "evidence_reference": "x" * 201},
+        ):
+            try:
+                register_consent(client, user, "marketing", False, **kwargs)
+            except ValueError as exc:
+                assert "Metadados" in str(exc)
+            else:
+                raise AssertionError("Metadados de consentimento acima do limite foram aceitos")
+
+        for kwargs, expected in (
+            ({"access_reason": "invented"}, "Motivo de acesso inválido"),
+            ({"access_reason": "subject_request", "access_reference": "request-12"},
+             "Referência de acesso inválida"),
+        ):
+            try:
+                export_subject_data(client, user, **kwargs)
+            except ValueError as exc:
+                assert expected in str(exc)
+            else:
+                raise AssertionError("Motivo ou referência de exportação inválidos foram aceitos")
+
+        archive = export_subject_data(
+            client, user, access_reason="subject_request", access_reference="solicitacao_id=12",
+        )
+        assert len(archive.export_sha256) == 64
+
+        for kwargs, expected in (
+            ({"access_reason": "invented"}, "Motivo de remoção inválido"),
+            ({"access_reason": "subject_request", "access_reference": "solicitacao_id=0"},
+             "Referência de remoção inválida"),
+        ):
+            try:
+                anonymize_client(client, user, **kwargs)
+            except ValueError as exc:
+                assert expected in str(exc)
+            else:
+                raise AssertionError("Motivo ou referência de remoção inválidos foram aceitos")
+
+        anonymize_client(
+            client, user, access_reason="duplicate_record", access_reference="protocolo=DUP-1234",
+        )
+        db.session.commit()
+        event = EventoLog.query.filter_by(modulo="privacidade", tipo="exclusao").one()
+        assert event.descricao == "motivo=duplicate_record;protocolo=DUP-1234"
 
 
 def test_concessao_exige_evidencia_e_revogacao_e_append_only():

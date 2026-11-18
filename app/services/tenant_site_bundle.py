@@ -27,10 +27,12 @@ def _root() -> Path:
 
 
 def _safe_member(name: str) -> str:
-    normalized = name.replace("\\", "/").strip("/")
+    normalized = name.replace("\\", "/")
     path = PurePosixPath(normalized)
-    if not normalized or path.is_absolute() or ".." in path.parts:
+    if not normalized or not path.parts or path.is_absolute() or ".." in path.parts:
         raise SiteBundleError("O ZIP possui um caminho de arquivo inválido.")
+    if len(normalized.encode("utf-8")) > 1024 or any(len(part.encode("utf-8")) > 255 for part in path.parts):
+        raise SiteBundleError("O ZIP possui um caminho de arquivo extenso demais.")
     if any(part in {".git", "__pycache__"} or part.startswith(".") for part in path.parts):
         raise SiteBundleError("O ZIP não pode conter arquivos ocultos ou .git.")
     if path.name.lower() in {".env", "id_rsa", "id_rsa.pub"}:
@@ -70,6 +72,8 @@ def publish_bundle(site: TenantSite, uploaded_file) -> dict:
             names = [_safe_member(item.filename) for item in members]
             if any(_is_symlink(item) for item in members):
                 raise SiteBundleError("O ZIP não pode conter links simbólicos.")
+            if len(set(names)) != len(names):
+                raise SiteBundleError("O ZIP possui caminhos de arquivo duplicados.")
             entrypoint = next((name for name in names if name.lower() == "index.html"), None)
             if not entrypoint:
                 # Aceita ZIP contendo uma pasta raiz (ex.: site/dist/index.html).
@@ -78,8 +82,9 @@ def publish_bundle(site: TenantSite, uploaded_file) -> dict:
                     prefix = next(iter(prefixes)) + "/"
                     entrypoint = next((name[len(prefix):] for name in names if name.startswith(prefix) and name[len(prefix):].lower() == "index.html"), None)
                     if entrypoint:
-                        names = [name[len(prefix):] if name.startswith(prefix) else name for name in names]
-                        members = [item for item in members if _safe_member(item.filename).startswith(prefix)]
+                        if not all(name.startswith(prefix) for name in names):
+                            raise SiteBundleError("O ZIP deve conter somente os arquivos da pasta raiz do site.")
+                        names = [name[len(prefix):] for name in names]
                 if not entrypoint:
                     raise SiteBundleError("O ZIP precisa conter um index.html na raiz.")
 
@@ -99,13 +104,13 @@ def publish_bundle(site: TenantSite, uploaded_file) -> dict:
         site.site_bundle_size_bytes = sum(item.file_size for item in members)
         db.session.flush()
         return {"version": version, "files": len(names), "size_bytes": site.site_bundle_size_bytes}
-    except zipfile.BadZipFile as exc:
-        raise SiteBundleError("O arquivo enviado não é um ZIP válido.") from exc
-    except Exception:
+    except Exception as exc:
         if temp_dir.exists():
             shutil.rmtree(temp_dir, ignore_errors=True)
         if final_dir.exists():
             shutil.rmtree(final_dir, ignore_errors=True)
+        if isinstance(exc, (zipfile.BadZipFile, RuntimeError, NotImplementedError)):
+            raise SiteBundleError("O ZIP é inválido, cifrado ou usa compressão não suportada.") from exc
         raise
 
 

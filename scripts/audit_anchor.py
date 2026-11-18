@@ -50,10 +50,10 @@ def publish_anchor(directory: Path, result: dict) -> Path:
         "checked": result["checked"], "last_event_id": result["last_event_id"],
         "head_hash": result["head_hash"],
     }
-    temporary = None
+    stream = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory, prefix=".audit-anchor-", delete=False)
+    temporary = Path(stream.name)
     try:
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory, prefix=".audit-anchor-", delete=False) as stream:
-            temporary = Path(stream.name)
+        with stream:
             json.dump(payload, stream, ensure_ascii=False, sort_keys=True)
             stream.write("\n")
             stream.flush()
@@ -62,8 +62,7 @@ def publish_anchor(directory: Path, result: dict) -> Path:
         read_anchor(temporary)
         temporary.replace(anchor)
     finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
     return anchor
 
 

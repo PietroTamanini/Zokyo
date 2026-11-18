@@ -1,14 +1,15 @@
-import pytest
-import requests
 from datetime import datetime, timedelta, timezone
 
+import pytest
+import requests
+
 from app import create_app
+from app.admin.operations import _job_stale, operations_context
 from app.extensions import db
 from app.models import EventoLog, OperationalAlert, OperationalHeartbeat, Organization, registrar
-from app.admin.operations import _job_stale, operations_context
 from app.services.audit_integrity import assert_event_chain, verify_event_chain, verify_saved_anchor
-from scripts.audit_anchor import latest_anchor
 from app.services.operational_alerts import _safe_webhook, emit_alert, run_job
+from scripts.audit_anchor import latest_anchor
 
 
 def _app():

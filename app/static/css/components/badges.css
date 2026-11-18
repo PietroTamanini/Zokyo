@@ -20,6 +20,8 @@
 [data-theme="light"] .b-sky { color: #0369a1; }
 .b-sky .dot { background: var(--sky); }
 .b-indigo { background: rgba(99,102,241,0.12); color: var(--indigo); }
+[data-theme="dark"] .b-indigo { color: #a5b4fc; }
+[data-theme="light"] .b-indigo { color: #3730a3; }
 .b-indigo .dot { background: var(--indigo); }
 
 /* ═══════════════════════════════════════

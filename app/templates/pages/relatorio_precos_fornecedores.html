@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}Preços por fornecedor — Zokyo{% endblock %}
+{% block breadcrumb %}Relatórios / Preços por fornecedor{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <div class="page-title">Histórico de preços por fornecedor</div>
+    <div class="page-sub">{{ total }} combinação(ões) com entradas registradas</div>
+  </div>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.index') }}">Voltar aos relatórios</a>
+</div>
+
+<section class="card mb20"><div class="card-body">
+  <p>Exibe o custo unitário da entrada mais recente registrada para cada peça e fornecedor. É um histórico de recebimentos, não uma cotação atual nem garantia de disponibilidade ou condições comerciais.</p>
+  <form method="GET" class="filter-bar">
+    <input type="search" name="q" value="{{ search }}" maxlength="100" placeholder="Buscar peça, código ou fornecedor" class="input-search-sm">
+    <button class="btn btn-primary btn-sm" type="submit">Buscar</button>
+    {% if search %}<a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.supplier_prices') }}">Limpar</a>{% endif %}
+  </form>
+</div></section>
+
+<section class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Peça</th><th>Código</th><th>Fornecedor</th><th>Última entrada</th><th>Lote</th><th>Custo unitário</th><th>Quantidade recebida</th></tr></thead>
+  <tbody>
+    {% for lot, part, supplier in rows %}
+    <tr class="tr-static">
+      <td class="td-strong">{{ part.nome }}</td>
+      <td>{{ part.codigo or '—' }}</td>
+      <td>{{ supplier.nome }}</td>
+      <td>{{ lot.received_at.strftime('%d/%m/%Y') if lot.received_at else '—' }}</td>
+      <td>{{ lot.code }}</td>
+      <td class="td-mono">{{ lot.unit_cost|moeda }}</td>
+      <td>{{ lot.initial_quantity }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7"><div class="empty"><div class="empty-title">Nenhuma entrada com fornecedor</div><div class="empty-sub">Registre recebimentos de lotes com fornecedor para comparar o histórico.</div></div></td></tr>
+    {% endfor %}
+  </tbody>
+</table></div>
+{% if pages > 1 %}<div class="card-body pagination">
+  {% if page > 1 %}<a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.supplier_prices', q=search, page=page-1) }}">Anterior</a>{% endif %}
+  <span>Página {{ page }} de {{ pages }}</span>
+  {% if page < pages %}<a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.supplier_prices', q=search, page=page+1) }}">Próxima</a>{% endif %}
+</div>{% endif %}
+</section>
+{% endblock %}

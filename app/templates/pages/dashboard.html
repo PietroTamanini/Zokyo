@@ -16,6 +16,77 @@
 </div>
 {% endif %}
 
+
+<section class="zokyo-widget-panel mb20" aria-labelledby="executive-heading">
+  <h2 class="zokyo-widget-header" id="executive-heading">Visão executiva</h2>
+  <div class="zokyo-widget-body">
+    <form class="zokyo-agenda-filter" method="get" action="{{ url_for('pages.dashboard') }}">
+      <label for="dashboard-period">Período de entrada das OS{% if dashboard_finance %} e lançamentos financeiros{% endif %}</label>
+      <select id="dashboard-period" name="period">
+        {% for value, label in [('hoje', 'Hoje'), ('this_month', 'Este mês'), ('last_month', 'Mês anterior'), ('this_quarter', 'Este trimestre'), ('last_quarter', 'Trimestre anterior'), ('this_year', 'Este ano'), ('last_year', 'Ano anterior')] %}
+        <option value="{{ value }}" {% if (period if period in periodos_disponiveis else 'this_month') == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-primary btn-sm" type="submit">Atualizar</button>
+    </form>
+    {% if dashboard_finance %}
+    <div class="fin-trio zokyo-fin-trio">
+      <div class="fin-block">
+        <div class="fin-label">Lucro projetado das OS</div>
+        <div class="fin-val {{ 'txt-green' if executive.projected_profit >= 0 else 'txt-red' }}">{{ executive.projected_profit | moeda }}</div>
+        <div class="fin-meta">{{ executive.order_count }} OS com entrada no período; descontados peças, mão de obra e comissões pagas.</div>
+      </div>
+      <div class="fin-block">
+        <div class="fin-label">Margem projetada das OS</div>
+        <div class="fin-val">{{ executive.projected_margin }}%</div>
+        <div class="fin-meta">Sobre {{ executive.billed | moeda }} de valor total das OS. Não representa lucro líquido.</div>
+      </div>
+      <div class="fin-block">
+        <div class="fin-label">Inadimplência atual</div>
+        <div class="fin-val txt-red">{{ executive.overdue | moeda }}</div>
+        <div class="fin-meta">Receitas pendentes vencidas, de todos os períodos.</div>
+        <a href="{{ url_for('pages.cobrancas') }}">Consultar cobranças</a>
+      </div>
+    </div>
+    {% endif %}
+    <div class="zokyo-dashboard-grid">
+      <div>
+        <h3>Ordens sem atualização: {{ os_paradas }}</h3>
+        <p class="muted-sm">Ordens abertas há pelo menos sete dias sem atualização, incluindo as que aguardam aprovação ou retirada. Até cinco mais antigas.</p>
+        <div class="zokyo-mini-table">
+          {% for order in priorities.stalled_orders %}
+          <a href="{{ url_for('pages.os_detalhe', id=order.id) }}"><span>OS {{ order.codigo_os }}</span><strong>{{ status_map.get(order.status, order.status) }}</strong></a>
+          {% else %}<p>Nenhuma OS parada.</p>{% endfor %}
+        </div>
+      </div>
+      <div>
+        <h3>Peças críticas: {{ priorities.critical_count }}</h3>
+        <p class="muted-sm">Estoque atual igual ou inferior ao mínimo. Até cinco peças com menor quantidade.</p>
+        <div class="zokyo-mini-table">
+          {% for part in priorities.critical_parts %}
+          <a href="{{ url_for('pages.estoque', critico=1) }}"><span>{{ part.nome }}</span><strong>{{ part.quantidade }} / mínimo {{ part.estoque_minimo }}</strong></a>
+          {% else %}<p>Nenhuma peça crítica.</p>{% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% if can_permission('clientes.view') and maintenance_due_count %}
+<div class="alert a-amber"><a href="{{ url_for('equipment.index') }}">{{ maintenance_due_count }} equipamento(s) com manutenção preventiva prevista para hoje ou vencida.</a></div>
+{% endif %}
+{% if can_permission('estoque.view') and (stock_expiry.expired or stock_expiry.expiring) %}
+<section class="card mb20"><div class="card-header"><h2 class="card-title">Validade dos lotes</h2></div><div class="card-body">
+<p>{{ stock_expiry.expired }} lote(s) vencido(s); {{ stock_expiry.expiring }} com vencimento nos próximos 30 dias. Apenas lotes ativos com saldo. Até dez mais próximos do vencimento.</p>
+{% for lot in stock_expiry.lots %}<p><a href="{{ url_for('pages.estoque', q=lot.part.nome) }}">{{ lot.part.nome }} — lote {{ lot.code }} — {{ lot.quantity }} unidade(s) — validade {{ lot.expires_at.strftime('%d/%m/%Y') }}</a></p>{% endfor %}
+</div></section>
+{% endif %}
+{% if can_permission('estoque.view') %}
+<section class="card mb20"><div class="card-header"><h2 class="card-title">Peças mais utilizadas no período</h2></div><div class="card-body">
+<p>Quantidade de unidades utilizadas nas OS com entrada no período, incluindo as entregues e arquivadas. OS canceladas e excluídas não entram no ranking.</p>
+{% for part in servicos_top %}<p>{{ part.nome }} — {{ part.quantidade }} unidade(s)</p>{% else %}<p>Nenhum consumo de peças no período.</p>{% endfor %}
+</div></section>
+{% endif %}
 <section class="zokyo-start-panel mb20" aria-label="Comece aqui">
   <div class="zokyo-start-head">
     <div>
@@ -42,7 +113,7 @@
       <strong>Acompanhar serviços</strong>
       <small>Veja o que está em análise, reparo ou pronto.</small>
     </a>
-    {% if is_financeiro %}
+    {% if dashboard_finance %}
     <a href="{{ url_for('pages.financeiro') }}" class="zokyo-start-card">
       <span class="zokyo-step-badge">4</span>
       <span class="zokyo-card-icon"><svg class="ui-icon" aria-hidden="true"><use href="#i-dollar"></use></svg></span>
@@ -140,7 +211,7 @@
       <span class="zokyo-card-icon"><svg class="ui-icon" aria-hidden="true"><use href="#i-cart"></use></svg></span>
     </a>
   </li>
-  {% if is_financeiro %}
+  {% if dashboard_finance %}
   <li class="zokyo-action-card">
     <a href="{{ url_for('pages.financeiro') }}">
       <div>
@@ -210,21 +281,23 @@
           <strong>{{ pipeline_counts.entregue }}</strong>
           <small>Garantias</small>
         </a>
+        {% if dashboard_finance %}
         <a href="{{ url_for('pages.vendas_adicionar_alias') }}">
           <span><svg class="ui-icon" aria-hidden="true"><use href="#i-cart"></use></svg></span>
           <strong>{{ vendas_dia | moeda }}</strong>
           <small>Vendas hoje</small>
         </a>
-        {% if is_financeiro %}
+        {% endif %}
+        {% if dashboard_finance %}
         <a href="{{ url_for('pages.financeiro') }}">
           <span><svg class="ui-icon" aria-hidden="true"><use href="#i-chart"></use></svg></span>
           <strong>{{ saldo_mes | moeda }}</strong>
-          <small>Receita do mês</small>
+          <small>Saldo do período</small>
         </a>
         <a href="{{ url_for('pages.financeiro', tipo='despesa') }}">
           <span><svg class="ui-icon" aria-hidden="true"><use href="#i-dollar"></use></svg></span>
           <strong>{{ despesas_mes | moeda }}</strong>
-          <small>Despesa do mês</small>
+          <small>Despesa do período</small>
         </a>
         {% endif %}
       </div>
@@ -232,7 +305,7 @@
   </section>
 </div>
 
-{% if meta_receita_mensal and meta_receita_mensal > 0 %}
+{% if dashboard_finance and meta_receita_mensal and meta_receita_mensal > 0 %}
 <div class="zokyo-widget-panel mb20">
   <div class="zokyo-widget-header">Meta de receita mensal</div>
   <div class="zokyo-widget-body">
@@ -246,22 +319,23 @@
 {% endif %}
 
 <div class="zokyo-dashboard-grid">
+  {% if dashboard_finance %}
   <section class="zokyo-widget-panel">
     <div class="zokyo-widget-header">Resumo financeiro</div>
     <div class="zokyo-widget-body">
       <div class="fin-trio zokyo-fin-trio">
         <div class="fin-block">
-          <div class="fin-label">Receitas do mês</div>
+          <div class="fin-label">Receitas do período</div>
           <div class="fin-val txt-green">{{ receitas_mes | moeda }}</div>
           <div class="fin-meta">A receber: {{ a_receber | moeda }}</div>
         </div>
         <div class="fin-block">
-          <div class="fin-label">Despesas do mês</div>
+          <div class="fin-label">Despesas do período</div>
           <div class="fin-val txt-red">{{ despesas_mes | moeda }}</div>
           <div class="fin-meta">A pagar: {{ a_pagar | moeda }}</div>
         </div>
         <div class="fin-block">
-          <div class="fin-label">Saldo do mês</div>
+          <div class="fin-label">Saldo do período</div>
           <div class="fin-val {{ 'txt-green' if saldo_mes >= 0 else 'txt-red' }}">{{ saldo_mes | moeda }}</div>
           <div class="fin-meta">Caixa: {{ caixa | moeda }}</div>
         </div>
@@ -269,6 +343,7 @@
     </div>
   </section>
 
+  {% endif %}
   <section class="zokyo-widget-panel">
     <div class="zokyo-widget-header">Etapas das ordens</div>
     <div class="zokyo-widget-body">

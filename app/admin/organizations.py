@@ -5,21 +5,36 @@ from flask import abort, flash
 from app.admin.constants import SUBSCRIPTION_STATUSES
 from app.admin.security import temporary_password
 from app.extensions import db
-from app.models import Organization, OrganizationSubscription, Plan, Usuario
+from app.models import Organization, OrganizationSubscription, Plan, Usuario, registrar
+from app.services.domain_resolution import DomainResolutionError, validate_unique_domain
 from app.services.tenant_provisioning import TenantProvisioningError, provision_tenant, sync_tenant_dns, tenant_hostname
-from app.services.tenant_site_service import set_custom_domain
+from app.services.tenant_site_service import TenantSiteError, set_custom_domain
 from app.services.user_credentials import send_initial_credentials
-from app.services.domain_resolution import validate_unique_domain, DomainResolutionError
-from app.utils.sanitizers import sanitize_text
 from app.utils.auth import validar_senha_forte
+from app.utils.sanitizers import sanitize_text
 from app.utils.validators import validar_email
 
 
-def create_organization_from_form(form) -> tuple[bool, str]:
-    plan_id = form.get("plan_id", type=int)
-    if plan_id and not db.session.get(Plan, plan_id):
+def _selected_plan(form):
+    raw_id = form.get("plan_id")
+    if raw_id in (None, ""):
+        return None
+    try:
+        plan_id = int(raw_id)
+    except (TypeError, ValueError):
         abort(400)
-    provided_password = (form.get("owner_password") or "").strip()
+    if not 1 <= plan_id <= 2_147_483_647:
+        abort(400)
+    plan = db.session.get(Plan, plan_id)
+    if not plan or not plan.ativo:
+        abort(400)
+    return plan
+
+
+def create_organization_from_form(form) -> tuple[bool, str]:
+    plan = _selected_plan(form)
+    plan_id = plan.id if plan else None
+    provided_password = form.get("owner_password") or ""
     owner_password = provided_password or temporary_password()
     try:
         organization, _owner = provision_tenant(
@@ -35,6 +50,7 @@ def create_organization_from_form(form) -> tuple[bool, str]:
             custom_domain=form.get("custom_domain", ""),
             site_hospedado=form.get("site_hospedado") == "on",
         )
+        _owner.must_change_password = not bool(provided_password)
         db.session.commit()
     except TenantProvisioningError as exc:
         db.session.rollback()
@@ -80,7 +96,7 @@ def create_tenant_admin_from_form(organization_id: int, form) -> None:
     organization = get_organization_or_404(organization_id)
     name = sanitize_text(form.get("owner_name", ""), max_length=120)
     email = (form.get("owner_email") or "").strip().lower()
-    password = (form.get("owner_password") or "").strip() or temporary_password()
+    password = form.get("owner_password") or temporary_password()
     if len(name) < 2 or not validar_email(email):
         flash("Nome ou e-mail do admin invalido.", "error")
         return
@@ -101,6 +117,7 @@ def create_tenant_admin_from_form(organization_id: int, form) -> None:
         onboarding_completed=False,
     )
     user.set_senha(password)
+    user.must_change_password = not bool(form.get("owner_password"))
     db.session.add(user)
     db.session.commit()
     delivery = send_initial_credentials(user, organization.nome, password)
@@ -111,6 +128,8 @@ def create_tenant_admin_from_form(organization_id: int, form) -> None:
 
 
 def reset_tenant_admin_password(user_id: int) -> Usuario:
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or not 1 <= user_id <= 2_147_483_647:
+        abort(404)
     user = db.session.execute(
         db.select(Usuario)
         .where(Usuario.id == user_id, Usuario.organization_id.is_not(None))
@@ -120,10 +139,13 @@ def reset_tenant_admin_password(user_id: int) -> Usuario:
         abort(404)
     password = temporary_password()
     user.set_senha(password)
+    user.must_change_password = True
     user.security_version += 1
     from app.services.user_sessions import revoke_all
 
-    revoke_all(user.id, "reset pelo admin global")
+    revoked = revoke_all(user.id, "reset pelo admin global")
+    registrar("seguranca", "usuarios", f"Credenciais do usuário #{user.id} redefinidas pelo administrador global",
+              f"sessoes_revogadas={revoked}", organization_id=user.organization_id)
     db.session.commit()
     delivery = send_initial_credentials(user, user.organization.nome, password)
     if delivery.get("sucesso"):
@@ -141,6 +163,8 @@ def sync_organization_dns(organization_id: int) -> None:
 
 
 def get_organization_or_404(organization_id: int) -> Organization:
+    if isinstance(organization_id, bool) or not isinstance(organization_id, int) or not 1 <= organization_id <= 2_147_483_647:
+        abort(404)
     organization = db.session.execute(
         db.select(Organization).where(Organization.id == organization_id).execution_options(include_all_tenants=True)
     ).scalar_one_or_none()
@@ -155,14 +179,11 @@ def ensure_domain(organization: Organization) -> None:
 
 
 def _apply_subscription(organization: Organization, form) -> None:
-    plan_id = form.get("plan_id", type=int)
+    plan = _selected_plan(form)
     status = sanitize_text(form.get("status") or "", max_length=30)
-    if not plan_id:
+    if not plan:
         return
     if status not in SUBSCRIPTION_STATUSES:
-        abort(400)
-    plan = db.session.get(Plan, plan_id)
-    if not plan or not plan.ativo:
         abort(400)
     subscription = OrganizationSubscription.query.filter_by(organization_id=organization.id).first()
     if subscription:

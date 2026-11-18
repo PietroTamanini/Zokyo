@@ -123,9 +123,9 @@ def validate_unique_domain(domain: str, organization_id: Optional[int] = None, b
 
     Retorna o dominio normalizado ou levanta DomainResolutionError.
     """
-    hostname = normalize_host(domain)
-    if not hostname or not is_valid_host(hostname):
-        raise DomainResolutionError("Dominio invalido.")
+    hostname = str(domain or "").strip().lower().rstrip(".")
+    if not hostname or len(hostname) > 253 or not _HOSTNAME_RE.fullmatch(hostname):
+        raise DomainResolutionError("Dominio invalido. Informe somente o hostname, sem protocolo, porta ou caminho.")
 
     resolved_base = (
         base_domain
@@ -187,6 +187,7 @@ def validate_unique_domain(domain: str, organization_id: Optional[int] = None, b
 
 
 _SUBDOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_RESERVED_PLATFORM_SUBDOMAINS = frozenset({"www", "pietro", "zokyo"})
 
 
 def normalize_subdomain(value) -> str:
@@ -200,6 +201,8 @@ def normalize_subdomain(value) -> str:
 def validate_unique_subdomain(subdomain: str, organization_id: Optional[int] = None) -> str:
     """Valida unicidade de subdominio entre empresas. Retorna o valor normalizado."""
     value = normalize_subdomain(subdomain)
+    if value in _RESERVED_PLATFORM_SUBDOMAINS:
+        raise DomainResolutionError(f"O subdominio '{value}' e reservado para servicos da plataforma.")
     q = Organization.query.execution_options(include_all_tenants=True).filter_by(subdomain=value)
     if organization_id:
         q = q.filter(Organization.id != organization_id)

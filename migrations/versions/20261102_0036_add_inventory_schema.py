@@ -13,7 +13,7 @@ depends_on = None
 
 
 def _tables():
-    return {row[0] for row in sa.inspect(op.get_bind()).get_table_names()}
+    return set(sa.inspect(op.get_bind()).get_table_names())
 
 
 def upgrade():

@@ -3,10 +3,10 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import null, select, update
-from sqlalchemy import event
+from sqlalchemy import event, null, select, update
 
 from app.extensions import db
+from app.models.empresa import Organization
 
 TIPOS_EVENTO = ("criacao","edicao","exclusao","login","logout","acesso","status","pagamento","sistema")
 _MISSING = object()
@@ -91,6 +91,14 @@ def _chain_evento_log(_mapper, connection, target):
         target.organization_id = 1
     if target.criado_em is None:
         target.criado_em = datetime.now(timezone.utc)
+    # A inserção do log exige um lock compartilhado na FK da organização. Pegue-o
+    # antes da cabeça global para manter a mesma ordem usada pela numeração de OS.
+    if isinstance(target.organization_id, int):
+        connection.execute(
+            select(Organization.id)
+            .where(Organization.id == target.organization_id)
+            .with_for_update(read=True)
+        ).scalar_one_or_none()
     head = connection.execute(
         select(AuditChainHead.__table__.c.last_hash)
         .where(AuditChainHead.__table__.c.id == 1)
@@ -123,6 +131,10 @@ def registrar(tipo, modulo, operacao, descricao="", usuario_id=None, usuario_nom
     uid = usuario_id or request_user_id
     uname = usuario_nome or request_user_name
     tenant_id = organization_id if organization_id is not _MISSING else (request_organization_id or 1)
+    if (organization_id is _MISSING and not request_organization_id and in_request
+            and getattr(g, "current_user", None) is not None
+            and g.current_user.organization_id is None):
+        tenant_id = null()
     if organization_id is None:
         tenant_id = null()
     ev = EventoLog(usuario_id=uid, usuario_nome=uname, organization_id=tenant_id,

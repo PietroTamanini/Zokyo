@@ -508,6 +508,29 @@ class ConsultaPublicaOSDominioIndividualTestCase(unittest.TestCase):
         self.ids = _seed_duas_empresas(self.app)
         self.client = self.app.test_client()
 
+    def test_producao_rejeita_slug_sem_host_de_tenant_confiavel(self):
+        """O domínio global não pode escolher um tenant pelo JSON enviado pelo cliente."""
+        from flask import g
+
+        from app.routes.client_api import _public_organization_id
+
+        self.app.testing = False
+        self.app.config["PUBLIC_SITE_ORGANIZATION_ID"] = None
+        with self.app.test_request_context("/api/public/os-consulta", headers={"Host": "zokyo.tamanini.dev.br"}):
+            g.organization_id = None
+            self.assertIsNone(_public_organization_id({"organization": "empresa-a"}))
+
+    def test_host_de_tenant_bloqueia_slug_de_outra_empresa(self):
+        """Um slug manipulado não troca o tenant definido pelo host confiável."""
+        from flask import g
+
+        from app.routes.client_api import _public_organization_id
+
+        with self.app.test_request_context("/api/public/os-consulta"):
+            g.organization_id = self.ids["org_a_id"]
+            self.assertEqual(_public_organization_id({"organization": "empresa-a"}), self.ids["org_a_id"])
+            self.assertIsNone(_public_organization_id({"organization": "empresa-b"}))
+
     def test_resolucao_por_slug_explícito_funciona_para_dominios_individuais(self):
         """Slug explícito permite consulta em domínio individual de tenant."""
         response = _post_json(

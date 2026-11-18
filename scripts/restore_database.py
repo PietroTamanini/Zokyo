@@ -17,12 +17,12 @@ from pathlib import Path
 
 try:
     from scripts.backup_database import load_env_file, parse_database_url, write_defaults_file
-except ModuleNotFoundError:  # pragma: no cover - direct script bootstrap.
+except ModuleNotFoundError:
     from backup_database import load_env_file, parse_database_url, write_defaults_file
 
 try:
     from scripts import backup_crypto
-except ModuleNotFoundError:  # pragma: no cover - direct script bootstrap.
+except ModuleNotFoundError:
     import backup_crypto
 
 
@@ -117,8 +117,8 @@ def restore(backup: Path, database_url: str, mysql_binary: str = "mysql"):
         if return_code:
             detail = stderr.decode("utf-8", errors="replace").strip() or stdout.decode("utf-8", errors="replace").strip()
             raise RuntimeError(detail)
-            if pipe_error:
-                raise RuntimeError("Cliente MariaDB encerrou o pipe durante o restore.") from pipe_error
+        if pipe_error:
+            raise RuntimeError("Cliente MariaDB encerrou o pipe durante o restore.") from pipe_error
     finally:
         defaults.unlink(missing_ok=True)
 
@@ -167,5 +167,5 @@ def main() -> int:
         return 1
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":
     raise SystemExit(main())

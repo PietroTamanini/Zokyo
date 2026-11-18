@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Tuple
 
 from flask import request
+from werkzeug.exceptions import BadRequest
 
 
 def get_request_data() -> Tuple[dict[str, Any], str]:
@@ -16,7 +17,10 @@ def get_request_data() -> Tuple[dict[str, Any], str]:
     Source is one of: json, form, multipart, empty.
     """
     if request.is_json:
-        return request.get_json(silent=True) or {}, "json"
+        data = request.get_json(silent=True)
+        if data is not None and not isinstance(data, dict):
+            raise BadRequest("O corpo JSON deve ser um objeto.")
+        return data or {}, "json"
 
     if request.files:
         data = request.form.to_dict(flat=True)

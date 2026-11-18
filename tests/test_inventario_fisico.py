@@ -23,7 +23,9 @@ import unittest
 from app import create_app
 from app.extensions import db
 from app.models import (
+    InventarioAjuste,
     InventarioItem,
+    InventoryMovement,
     Organization,
     Peca,
     Usuario,
@@ -103,6 +105,74 @@ class InventarioFisicoServiceTestCase(unittest.TestCase):
                 self.assertEqual(item.quantidade_fisica, item.peca.quantidade)  # inicial igual
                 self.assertEqual(item.divergencia, 0)
 
+    def test_consultas_e_abertura_idempotente_do_inventario(self):
+        with self.app.app_context():
+            first = inv_svc.open_inventario(self.ids["org_a_id"])
+            again = inv_svc.open_inventario(self.ids["org_a_id"])
+            other = inv_svc.open_inventario(self.ids["org_b_id"])
+            self.assertEqual(first.id, again.id)
+            self.assertEqual(inv_svc.listar_inventario_sessoes(self.ids["org_a_id"], limit=1), [first])
+            self.assertIs(inv_svc.get_inventario_sessao(self.ids["org_a_id"], first.id), first)
+            self.assertIsNone(inv_svc.get_inventario_sessao(self.ids["org_a_id"], other.id))
+            self.assertEqual(inv_svc.get_inventario_itens(self.ids["org_a_id"], 9999), [])
+            self.assertEqual(inv_svc.resumo_sessao(self.ids["org_a_id"], 9999), {"status": "nao_encontrada"})
+
+    def test_erros_de_sessao_e_peca_sao_controlados_nas_acoes(self):
+        with self.app.app_context():
+            for action in (
+                lambda: inv_svc.close_inventario(1, 9999),
+                lambda: inv_svc.informar_quantidade_fisica(1, 9999, 1, 1, self.ids["admin_a_id"]),
+                lambda: inv_svc.aprovar_ajuste(1, 9999, 1, self.ids["admin_a_id"]),
+                lambda: inv_svc.rejeitar_ajuste(1, 9999, 1, self.ids["admin_a_id"], "Motivo válido"),
+            ):
+                with self.assertRaisesRegex(ValueError, "não encontrada"):
+                    action()
+
+            sessao = inv_svc.open_inventario(1)
+            with self.assertRaisesRegex(ValueError, "Peça não encontrada"):
+                inv_svc.informar_quantidade_fisica(1, sessao.id, 9999, 1, self.ids["admin_a_id"])
+            with self.assertRaisesRegex(ValueError, "Peça não encontrada"):
+                inv_svc.aprovar_ajuste(1, sessao.id, 9999, self.ids["admin_a_id"])
+            with self.assertRaisesRegex(ValueError, "Peça não encontrada"):
+                inv_svc.rejeitar_ajuste(1, sessao.id, 9999, self.ids["admin_a_id"], "Motivo válido")
+
+            for item in sessao.itens:
+                item.aprovado = True
+            db.session.commit()
+            inv_svc.close_inventario(1, sessao.id)
+            with self.assertRaisesRegex(ValueError, "já está fechada"):
+                inv_svc.informar_quantidade_fisica(
+                    1, sessao.id, self.ids["peca_a1_id"], 10, self.ids["admin_a_id"],
+                )
+
+    def test_aprovacao_recusa_estado_invalido_repeticao_e_excesso_de_estoque(self):
+        with self.app.app_context():
+            sessao = inv_svc.open_inventario(1)
+            sessao.status = "cancelado"
+            db.session.commit()
+            with self.assertRaisesRegex(ValueError, "estado"):
+                inv_svc.aprovar_ajuste(1, sessao.id, self.ids["peca_a1_id"], self.ids["admin_a_id"])
+
+            sessao.status = "aberto"
+            db.session.commit()
+            inv_svc.informar_quantidade_fisica(
+                1, sessao.id, self.ids["peca_a1_id"], 11, self.ids["admin_a_id"],
+                justificativa="Uma peça extra",
+            )
+            inv_svc.aprovar_ajuste(1, sessao.id, self.ids["peca_a1_id"], self.ids["admin_a_id"])
+            with self.assertRaisesRegex(ValueError, "já foi aprovado"):
+                inv_svc.aprovar_ajuste(1, sessao.id, self.ids["peca_a1_id"], self.ids["admin_a_id"])
+
+            item = InventarioItem.query.filter_by(
+                sessao_id=sessao.id, peca_id=self.ids["peca_a2_id"],
+            ).one()
+            part = db.session.get(Peca, self.ids["peca_a2_id"])
+            part.quantidade = inv_svc.MAX_QUANTIDADE_PIECA
+            item.divergencia = 1
+            db.session.commit()
+            with self.assertRaisesRegex(ValueError, "excede o limite máximo"):
+                inv_svc.aprovar_ajuste(1, sessao.id, self.ids["peca_a2_id"], self.ids["admin_a_id"])
+
     def test_isolamento_multi_tenant_sessoes_separadas(self):
         with self.app.app_context():
             # Org A abre sessão
@@ -115,6 +185,29 @@ class InventarioFisicoServiceTestCase(unittest.TestCase):
             # Cada sessão tem suas próprias peças
             self.assertEqual(sessao_a.itens.count(), 2)
             self.assertEqual(sessao_b.itens.count(), 2)
+
+    def test_resolve_organization_id_from_request_without_calling_session_proxy(self):
+        from flask import g, session
+
+        with self.app.app_context():
+            self.assertIsNone(inv_svc.get_open_inventario())
+            with self.assertRaisesRegex(ValueError, "não identificada"):
+                inv_svc.open_inventario(None)
+            for invalid_org in (0, -1, True, "invalid"):
+                with self.subTest(invalid_org=invalid_org):
+                    with self.assertRaises(ValueError):
+                        inv_svc.open_inventario(invalid_org)
+        with self.app.test_request_context("/"):
+            g.organization_id = self.ids["org_a_id"]
+            opened = inv_svc.open_inventario(None)
+            self.assertEqual(opened.organization_id, self.ids["org_a_id"])
+        with self.app.test_request_context("/"):
+            session["organization_id"] = str(self.ids["org_b_id"])
+            opened = inv_svc.open_inventario(None)
+            self.assertEqual(opened.organization_id, self.ids["org_b_id"])
+        with self.app.test_request_context("/"):
+            session["organization_id"] = "invalid"
+            self.assertIsNone(inv_svc.get_open_inventario())
 
     def test_informar_quantidade_fisica_sem_divergencia(self):
         with self.app.app_context():
@@ -149,6 +242,48 @@ class InventarioFisicoServiceTestCase(unittest.TestCase):
                     self.ids["org_a_id"], sessao.id, self.ids["peca_a1_id"], 12, self.ids["admin_a_id"]
                 )
             self.assertIn("justificativa", str(ctx.exception).lower())
+
+    def test_contagem_invalida_nao_trunca_valor_nem_deixa_alteracao_pendente(self):
+        with self.app.app_context():
+            sessao = inv_svc.open_inventario(self.ids["org_a_id"])
+            item = inv_svc.informar_quantidade_fisica(
+                self.ids["org_a_id"], sessao.id, self.ids["peca_a1_id"], 12,
+                self.ids["admin_a_id"], justificativa="Contagem válida",
+            )
+
+            for invalid in (12.9, True, None, "12.9", -1, inv_svc.MAX_QUANTIDADE_PIECA + 1):
+                with self.subTest(invalid=invalid):
+                    with self.assertRaises(ValueError):
+                        inv_svc.informar_quantidade_fisica(
+                            self.ids["org_a_id"], sessao.id, self.ids["peca_a1_id"],
+                            invalid, self.ids["admin_a_id"], justificativa="Valor inválido",
+                        )
+
+            with self.assertRaisesRegex(ValueError, "justificativa"):
+                inv_svc.informar_quantidade_fisica(
+                    self.ids["org_a_id"], sessao.id, self.ids["peca_a1_id"],
+                    20, self.ids["admin_a_id"], justificativa="ruim",
+                )
+            self.assertEqual(item.quantidade_fisica, 12)
+            self.assertEqual(item.divergencia, 2)
+            self.assertEqual(item.justificativa, "Contagem válida")
+
+            # A tentativa rejeitada não pode ser acidentalmente persistida por
+            # um commit posterior da mesma sessão.
+            db.session.commit()
+            db.session.refresh(item)
+            self.assertEqual(item.quantidade_fisica, 12)
+            self.assertEqual(item.divergencia, 2)
+
+    def test_quantidade_em_texto_inteiro_e_aceita_sem_conversao_perdedora(self):
+        with self.app.app_context():
+            sessao = inv_svc.open_inventario(self.ids["org_a_id"])
+            item = inv_svc.informar_quantidade_fisica(
+                self.ids["org_a_id"], sessao.id, self.ids["peca_a1_id"], "10",
+                self.ids["admin_a_id"],
+            )
+            self.assertEqual(item.quantidade_fisica, 10)
+            self.assertEqual(item.divergencia, 0)
 
     def test_aprovar_ajuste_atualiza_estoque(self):
         with self.app.app_context():
@@ -198,6 +333,36 @@ class InventarioFisicoServiceTestCase(unittest.TestCase):
             # Verificar que aprovação foi removida
             item = InventarioItem.query.filter_by(sessao_id=sessao.id, peca_id=self.ids["peca_a1_id"]).first()
             self.assertFalse(item.aprovado)
+
+    def test_ajuste_aprovado_nao_pode_ser_rejeitado_sem_estorno(self):
+        with self.app.app_context():
+            sessao = inv_svc.open_inventario(self.ids["org_a_id"])
+            inv_svc.informar_quantidade_fisica(
+                self.ids["org_a_id"], sessao.id, self.ids["peca_a1_id"], 15,
+                self.ids["admin_a_id"], justificativa="Sobra confirmada",
+            )
+            inv_svc.aprovar_ajuste(
+                self.ids["org_a_id"], sessao.id, self.ids["peca_a1_id"],
+                self.ids["admin_a_id"], justificativa="Sobra confirmada",
+            )
+
+            with self.assertRaisesRegex(ValueError, "já aprovado"):
+                inv_svc.rejeitar_ajuste(
+                    self.ids["org_a_id"], sessao.id, self.ids["peca_a1_id"],
+                    self.ids["admin_a_id"], motivo="Tentar desfazer",
+                )
+
+            item = InventarioItem.query.filter_by(
+                sessao_id=sessao.id, peca_id=self.ids["peca_a1_id"],
+            ).one()
+            self.assertTrue(item.aprovado)
+            self.assertEqual(db.session.get(Peca, self.ids["peca_a1_id"]).quantidade, 15)
+            self.assertEqual(InventoryMovement.query.filter_by(
+                organization_id=self.ids["org_a_id"], part_id=self.ids["peca_a1_id"],
+            ).count(), 1)
+            self.assertEqual(InventarioAjuste.query.filter_by(
+                organizacao_id=self.ids["org_a_id"], sessao_id=sessao.id,
+            ).count(), 1)
 
     def test_fechar_somente_apos_aprovacao(self):
         with self.app.app_context():

@@ -1,0 +1,4 @@
+<div class="client-list">
+{% for payment in payments %}<div class="client-payment"><strong>{{ payment.valor|moeda }} — {{ payment.status }}</strong><span>OS {{ payment.os.codigo_os if payment.os else payment.os_id }}</span><span>Vencimento: {{ payment.data_vencimento|fmtdata }}</span>{% if payment.data_pagamento %}<span>Pagamento registrado: {{ payment.data_pagamento|fmtdata }}</span>{% endif %}</div>
+{% else %}<p>Nenhuma cobrança encontrada.</p>{% endfor %}
+</div>

@@ -1,9 +1,13 @@
 """API de cliente autenticada por token de portal."""
 from flask import Blueprint, current_app, g, jsonify, make_response, request
+from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import Cliente, Configuracao, OrdemServico, Organization, OSHistorico, Transacao, Usuario
+from app.models import Cliente, Configuracao, OrdemServico, Organization, OSHistorico, Transacao
 from app.models.ordem_servico import STATUS_OS_LABELS, status_visual
+from app.services.client_portal import client_access_context, create_client_order
+from app.services.client_portal import client_orders as _orders_for_client
+from app.services.client_portal import client_transactions as _transactions_for_client
 from app.services.portal import buscar_token_portal
 from app.utils.blind_index import blind_index
 from app.utils.rate_limit import rate_limit_route
@@ -35,23 +39,12 @@ def _raw_token():
 
 
 def _client_context():
-    token = buscar_token_portal(_raw_token())
-    if not token:
+    context = client_access_context(buscar_token_portal(_raw_token()))
+    if not context:
         return None, None, None
-    os_obj = db.session.get(
-        OrdemServico, token.os_id, execution_options={"include_all_tenants": True}
-    )
-    if (
-        not os_obj
-        or os_obj.deletado_em is not None
-        or os_obj.organization_id != token.organization_id
-    ):
-        return None, None, None
-    g.organization_id = token.organization_id
-    cliente = os_obj.cliente
-    if not cliente or cliente.organization_id != token.organization_id:
-        return None, None, None
-    return token, cliente, os_obj
+    token, customer, organization = context
+    g.organization_id = organization.id
+    return token, customer, token.os
 
 
 def _require_client():
@@ -182,12 +175,25 @@ def _public_organization_id(data):
         max_length=100,
     ).strip().lower()
     if requested_slug:
+        # Production public sites must arrive through a tenant-bound proxy host.
+        # A caller on the global Zokyo domain must not choose another tenant by
+        # editing the JSON body. Tests may still use explicit slugs as fixtures.
+        if not host_organization_id and not current_app.testing:
+            configured_id = current_app.config.get("PUBLIC_SITE_ORGANIZATION_ID")
+            try:
+                if not configured_id:
+                    return None
+                configured_id = int(configured_id)
+            except (TypeError, ValueError):
+                return None
         organization = (
             Organization.query.execution_options(include_all_tenants=True)
             .filter_by(slug=requested_slug, ativo=True)
             .first()
         )
         if not organization:
+            return None
+        if not host_organization_id and not current_app.testing and organization.id != configured_id:
             return None
         if host_organization_id and host_organization_id != organization.id:
             return None
@@ -217,7 +223,7 @@ def _public_organization_id(data):
         .all()
     )
     if len(active) == 1:
-        return active[0].id if active else None
+        return active[0].id
     if current_app.testing:
         # Test fixtures may contain multiple tenants; let the document and
         # order number identify one unique organization below.
@@ -354,15 +360,6 @@ def consulta_os_publica():
     })
 
 
-def _orders_for_client(cliente):
-    return (
-        OrdemServico.query
-        .filter_by(cliente_id=cliente.id, organization_id=cliente.organization_id)
-        .filter(OrdemServico.deletado_em.is_(None))
-        .order_by(OrdemServico.data_entrada.desc())
-    )
-
-
 @client_api_bp.route("/api/v1/client/auth", methods=["POST"])
 @rate_limit_route(max_hits=30, window_seconds=300)
 def auth():
@@ -408,29 +405,20 @@ def os_collection():
         return error
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
-        descricao = sanitize_text(
-            data.get("descricaoProduto") or data.get("descricao") or data.get("tipo_aparelho") or "",
-            max_length=120,
-        )
-        defeito = sanitize_text(data.get("defeito") or data.get("defeito_alegado") or "", max_length=5000)
-        observacoes = sanitize_text(data.get("observacoes") or "", max_length=5000)
-        if not descricao:
-            return jsonify({"status": False, "message": "descricaoProduto é obrigatório"}), 400
-        usuario = db.session.get(
-            Usuario, token.criado_por_id, execution_options={"include_all_tenants": True}
-        )
-        if not usuario or usuario.organization_id != token.organization_id:
-            return jsonify({"status": False, "message": "Técnico responsável não encontrado"}), 500
-        novo = OrdemServico(
-            organization_id=cliente.organization_id,
-            cliente_id=cliente.id,
-            usuario_id=usuario.id,
-            tipo_aparelho=descricao,
-            defeito_alegado=defeito or None,
-            observacoes=observacoes or None,
-            status="recepcao",
-        )
-        db.session.add(novo)
+        try:
+            novo = create_client_order(token, cliente, data)
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify({"status": False, "message": "Não foi possível registrar a solicitação. Tente novamente."}), 409
+        except LookupError:
+            db.session.rollback()
+            return jsonify({"status": False, "message": "Responsável indisponível. Entre em contato com a assistência."}), 500
+        except PermissionError:
+            db.session.rollback()
+            return jsonify({"status": False, "message": "Novas solicitações indisponíveis. Entre em contato com a assistência."}), 400
+        except ValueError as exc:
+            db.session.rollback()
+            return jsonify({"status": False, "message": str(exc)}), 400
         db.session.commit()
         return jsonify({"status": True, "message": "OS criada", "result": _serialize_os(novo)}), 201
 
@@ -451,19 +439,6 @@ def os_detail(id):
     if not os_obj:
         return jsonify({"status": False, "message": "Ordem de serviço não encontrada"}), 404
     return jsonify({"status": True, "message": "Listando resultados", "result": {"os": _serialize_os(os_obj)}})
-
-
-def _transactions_for_client(cliente):
-    return (
-        Transacao.query
-        .join(OrdemServico, Transacao.os_id == OrdemServico.id)
-        .filter(
-            OrdemServico.cliente_id == cliente.id,
-            OrdemServico.organization_id == cliente.organization_id,
-            Transacao.organization_id == cliente.organization_id,
-        )
-        .order_by(Transacao.criado_em.desc())
-    )
 
 
 @client_api_bp.route("/api/v1/client/compras", methods=["GET"])

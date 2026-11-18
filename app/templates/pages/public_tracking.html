@@ -31,19 +31,22 @@
     .alerta { background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; padding: 0.7rem 0.9rem; border-radius: 10px; margin-top: 1rem; font-size: 0.92rem; }
     .botao-contato { display: inline-block; margin-top: 1rem; background: #16a34a; color: #fff; padding: 0.7rem 1.2rem; border-radius: 10px; font-weight: 700; text-decoration: none; }
     .erro { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 0.7rem 0.9rem; border-radius: 10px; margin-top: 1rem; font-size: 0.92rem; display: none; }
+    #timeline, #alerta-orcamento, #botao-contato { display: none; }
+    .skip-link { position: absolute; left: -9999px; top: 0; background: #fff; padding: .5rem 1rem; z-index: 99; }
+    .skip-link:focus { left: 0; }
     @media (max-width: 560px) { form { padding: 1.2rem; } }
   </style>
 </head>
 <body>
   {% set wa = content.whatsapp if content.whatsapp else '' %}
-  <a href="#conteudo" class="skip-link" style="position:absolute;left:-9999px;top:0;background:#fff;padding:.5rem 1rem;z-index:99">Ir para o conteúdo principal</a>
+  <a href="#conteudo" class="skip-link">Ir para o conteúdo principal</a>
   <main class="container" id="conteudo">
     <header>
       <h1>Consulta de Ordem de Serviço</h1>
       <p class="subtitle">{{ content.name }} — informe o número da OS e o CPF/CNPJ para acompanhar.</p>
     </header>
 
-    <form id="consulta-form" onsubmit="return false;">
+    <form id="consulta-form">
       <div class="field">
         <label for="numero">Número da OS</label>
         <input id="numero" name="numero" type="text" inputmode="numeric" autocomplete="off" placeholder="Ex.: 2668" required>
@@ -59,9 +62,9 @@
     <div class="resultado" id="resultado">
       <div class="status-badge" id="status-badge"></div>
       <div class="info-grid" id="info-grid"></div>
-      <div class="timeline" id="timeline" style="display:none;"></div>
-      <div class="alerta" id="alerta-orcamento" style="display:none;"></div>
-      <a class="botao-contato" id="botao-contato" href="#" style="display:none;">Falar no WhatsApp</a>
+      <div class="timeline" id="timeline"></div>
+      <div class="alerta" id="alerta-orcamento"></div>
+      <a class="botao-contato" id="botao-contato" href="#">Falar no WhatsApp</a>
     </div>
   </main>
 

@@ -20,11 +20,15 @@
         <div class="form-group"><label>Nome *</label><input name="nome" maxlength="120" required></div>
         <div class="form-group"><label>Tipo *</label><select name="tipo_laudo" required>{% for key, label in tipo_labels.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
       </div>
+      <div class="form-row fr2">
+        <div class="form-group"><label for="report-equipment-category">Categoria do equipamento</label><input id="report-equipment-category" name="categoria_equipamento" maxlength="100" placeholder="Ex.: Notebook; vazio para todos"><small>Use o tipo registrado na OS. Maiúsculas e espaços extras são normalizados.</small></div>
+        <div class="form-group"><label for="report-service-category">Categoria do serviço</label><input id="report-service-category" name="categoria_servico" maxlength="100" placeholder="Ex.: Limpeza; vazio para todos"></div>
+      </div>
       <div class="form-group"><label>Título do documento *</label><input name="titulo" maxlength="160" value="Laudo técnico" required></div>
       <div class="form-group"><label>Declaracao final</label><textarea name="declaracao_final" rows="4" maxlength="5000"></textarea></div>
       <div class="form-group"><label>Rodape</label><input name="rodape" maxlength="500"></div>
       <fieldset class="form-group">
-        <legend>Fotografias obrigatórias</legend>
+        <legend>Fotografias obrigatórias</legend><p>Selecione ao menos uma. Sem um modelo, o sistema exige as cinco categorias padrão. Modelos antigos com lista vazia mantêm esse padrão.</p>
         <div class="form-row fr2">
           {% for key, label in foto_labels.items() if key != 'adicional' %}
           <label class="check-row"><input type="checkbox" name="fotos_obrigatorias" value="{{ key }}" checked> {{ label }}</label>
@@ -39,17 +43,18 @@
     <div class="card-header"><div class="card-title">Versoes existentes</div></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Nome</th><th>Tipo</th><th>Versão</th><th>Status</th><th>Ação</th></tr></thead>
+        <thead><tr><th>Nome</th><th>Tipo</th><th>Equipamento / serviço</th><th>Versão</th><th>Status</th><th>Ação</th></tr></thead>
         <tbody>
           {% for template in templates %}
           <tr class="tr-static">
             <td class="td-strong">{{ template.nome }}</td>
             <td>{{ tipo_labels.get(template.tipo_laudo, template.tipo_laudo) }}</td>
+            <td>{{ template.categoria_equipamento or 'Todos os equipamentos' }} / {{ template.categoria_servico or 'Todos os serviços' }}</td>
             <td class="td-mono">v{{ template.versao }}</td>
             <td><span class="badge {{ 'b-green' if template.ativo else 'b-gray' }}">{{ 'Ativo' if template.ativo else 'Inativo' }}</span></td>
             <td><form method="POST" action="{{ url_for('laudos.template_toggle', template_id=template.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-xs" type="submit">{{ 'Desativar' if template.ativo else 'Ativar' }}</button></form></td>
           </tr>
-          {% else %}<tr><td colspan="5" class="td-empty">Nenhum template criado.</td></tr>{% endfor %}
+          {% else %}<tr><td colspan="6" class="td-empty">Nenhum template criado.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>

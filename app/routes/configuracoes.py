@@ -1,15 +1,15 @@
 """Configuracoes administrativas do sistema."""
+import math
 import re
 import unicodedata
+from functools import wraps
 from urllib.parse import urlparse
 
-from functools import wraps
+from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
-from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
-
-from app.extensions import db
-from app.models import Configuracao, MessageTemplate, Notification, registrar
 from app.admin.security import can_manage_platform
+from app.extensions import db
+from app.models import Configuracao, MessageTemplate, Notification, Organization, registrar
 from app.utils.auth import nivel_required, platform_controlled_api_required
 from app.utils.sanitizers import sanitize_cnpj, sanitize_email, sanitize_phone, sanitize_text
 from app.utils.validators import validar_cnpj, validar_email, validar_telefone
@@ -19,30 +19,34 @@ cfg_bp = Blueprint("configuracoes", __name__)
 PROTECTED_STATUS_KEYS = {"recepcao", "entregue", "cancelado"}
 
 
+def _configuration_entry():
+    """Encaminha acessos fora do workspace da plataforma sem expor dados do tenant."""
+    user = getattr(g, "current_user", None)
+    if not user:
+        return redirect(url_for("auth.login_page"))
+    if can_manage_platform(user):
+        flash("Selecione a assistência para editar as configurações.", "info")
+        return redirect(url_for("platform.companies"))
+    if user.organization_id:
+        flash("As configurações da assistência são controladas pelo administrador da plataforma.", "error")
+        return redirect(url_for("pages.dashboard"))
+    abort(403)
+
+
 def configuration_page_required(function):
     """Configuração de tenant somente no contexto autorizado pelo super admin."""
     @wraps(function)
     def decorated(*args, **kwargs):
         user = getattr(g, "current_user", None)
-        if not user:
-            return redirect(url_for("auth.login_page"))
-        if can_manage_platform(user):
-            if not getattr(g, "platform_settings_organization_id", None):
-                abort(403)
-        elif user.organization_id:
-            flash("As configurações da assistência são controladas pelo administrador da plataforma.", "error")
-            return redirect(url_for("pages.dashboard"))
-        else:
-            abort(403)
-        return function(*args, **kwargs)
+        if can_manage_platform(user) and getattr(g, "platform_settings_organization_id", None):
+            return function(*args, **kwargs)
+        return _configuration_entry()
     return decorated
 
 
-def _settings_redirect(endpoint="configuracoes.index"):
-    organization_id = getattr(g, "platform_settings_organization_id", None)
-    if organization_id:
-        return redirect(url_for("platform.company_settings", organization_id=organization_id))
-    return redirect(url_for(endpoint))
+def _settings_redirect():
+    # O decorator garante que a empresa foi escolhida no workspace da plataforma.
+    return redirect(url_for("platform.company_settings", organization_id=g.platform_settings_organization_id))
 
 
 def _slug_option(value: str) -> str:
@@ -88,11 +92,9 @@ def _public_url(value: str | None, *, max_length: int = 300, allow_static_path: 
 
 
 @cfg_bp.route("/configuracoes")
-@configuration_page_required
 def index():
-    cfg = Configuracao.get()
-    return render_template("pages/configuracoes.html",
-                           active="configuracoes", cfg=cfg)
+    # A tela real fica em platform.company_settings, com a empresa explícita na URL.
+    return _configuration_entry()
 
 
 @cfg_bp.route("/configuracoes/notificacoes")
@@ -101,12 +103,15 @@ def notificacoes():
     status = (request.args.get("status") or "").strip()
     page = max(request.args.get("page", 1, type=int), 1)
     query = Notification.query.order_by(Notification.created_at.desc())
-    if status in {"pending", "retry", "sent", "manual_required", "failed"}:
+    organization_id = g.platform_settings_organization_id
+    query = query.execution_options(include_all_tenants=True).filter_by(organization_id=organization_id)
+    if status in {"pending", "retry", "processing", "sent", "manual_required", "failed", "superseded"}:
         query = query.filter_by(status=status)
     pagination = query.paginate(page=page, per_page=30, error_out=False)
     return render_template(
         "pages/notificacoes.html", active="notificacoes",
         notifications=pagination.items, pagination=pagination, selected_status=status,
+        platform_org_id=organization_id,
     )
 
 
@@ -127,7 +132,7 @@ def notificacao_retry(notification_id):
         registrar("retry", "notifications", f"Reenvio solicitado para notificacao #{notification_id}.")
         db.session.commit()
         flash("Notificação colocada novamente na fila.", "success")
-    return _settings_redirect("configuracoes.notificacoes")
+    return redirect(url_for("platform.company_notifications", organization_id=g.platform_settings_organization_id))
 
 
 @cfg_bp.route("/configuracoes/salvar", methods=["POST"])
@@ -217,7 +222,8 @@ def salvar_dashboard():
     except (ValueError, TypeError):
         flash("Os indicadores do dashboard devem conter apenas numeros validos.", "error")
         return _settings_redirect()
-    if min(meta_receita_mensal, alerta_caixa_minimo, alerta_estoque_minimo, alerta_vencimento_dias) < 0:
+    if (not all(math.isfinite(v) for v in (meta_receita_mensal, alerta_caixa_minimo))
+            or min(meta_receita_mensal, alerta_caixa_minimo, alerta_estoque_minimo, alerta_vencimento_dias) < 0):
         flash("Os indicadores do dashboard nao podem ser negativos.", "error")
         return _settings_redirect()
     cfg.meta_receita_mensal = meta_receita_mensal
@@ -238,9 +244,7 @@ def salvar_os_opcoes():
     priority_options = _parse_options("priority")
     attendance_options = _parse_options("attendance")
     checklist_options = _parse_options("entry_checklist")
-    if not status_options:
-        flash("Informe pelo menos um status de OS.", "error")
-        return _settings_redirect()
+    # status_options nunca fica vazio: os status protegidos são sempre reinseridos.
     if not priority_options:
         flash("Informe pelo menos uma prioridade.", "error")
         return _settings_redirect()
@@ -266,6 +270,15 @@ def whatsapp_status():
     """Verifica se a Meta Cloud API esta configurada."""
     from app.utils.whatsapp import status_wpp
     return jsonify(status_wpp())
+
+
+@cfg_bp.route("/api/whatsapp/conexao", methods=["POST"])
+@platform_controlled_api_required
+def whatsapp_connection():
+    """Consulta o remetente na Meta sem enviar mensagem."""
+    from app.utils.whatsapp import check_cloud_connection
+    result = check_cloud_connection()
+    return jsonify(result), 200 if result["ok"] else 422
 
 
 @cfg_bp.route("/api/v1/emitente")
@@ -296,19 +309,29 @@ def emitente_v1():
 @platform_controlled_api_required
 def whatsapp_teste():
     """Envia mensagem de teste para o número informado."""
-    from app.utils.whatsapp import enviar_whatsapp
-    data   = request.get_json(silent=True) or {}
+    from app.utils.whatsapp import cloud_template, enviar_whatsapp
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("numero", ""), str):
+        return jsonify({"erro": "Informe um objeto JSON com número válido."}), 400
     numero = data.get("numero", "").strip()
     if not numero:
         return jsonify({"erro": "número é obrigatório"}), 400
-    resultado = enviar_whatsapp(numero, "Teste Zokyo — WhatsApp funcionando!")
+    try:
+        template = cloud_template("connection_test", {})
+    except (ValueError, TypeError):
+        return jsonify({"erro": "Revise o template connection_test no ambiente."}), 400
+    kwargs = {"template": template} if template else {}
+    resultado = enviar_whatsapp(numero, "Teste Zokyo — WhatsApp funcionando!", **kwargs)
     return jsonify(resultado)
 
 
 @cfg_bp.route("/api/message-templates", methods=["GET"])
 @platform_controlled_api_required
 def message_templates_list():
-    items = MessageTemplate.query.order_by(
+    organization_id = request.args.get("organization_id", type=int)
+    if not organization_id or not db.session.get(Organization, organization_id):
+        return jsonify({"erro": "Selecione uma empresa válida."}), 400
+    items = MessageTemplate.query.execution_options(include_all_tenants=True).filter_by(organization_id=organization_id).order_by(
         MessageTemplate.event_type, MessageTemplate.channel, MessageTemplate.version.desc(),
     ).all()
     return jsonify([{
@@ -321,22 +344,33 @@ def message_templates_list():
 @platform_controlled_api_required
 def message_templates_create():
     data = request.get_json(silent=True) or {}
+    try:
+        organization_id = int(data.get("organization_id", 0))
+    except (ValueError, TypeError):
+        organization_id = 0
+    if not organization_id or not db.session.get(Organization, organization_id):
+        return jsonify({"erro": "Selecione uma empresa válida."}), 400
+    active = data.get("active", True)
+    if not isinstance(active, bool):
+        return jsonify({"erro": "active deve ser booleano."}), 400
     event_type = sanitize_text(data.get("event_type", ""), max_length=80)
     channel = sanitize_text(data.get("channel", ""), max_length=20)
     subject = sanitize_text(data.get("subject", ""), max_length=200) or None
     body = sanitize_text(data.get("body", ""), max_length=5000)
     if not event_type or channel not in {"email", "whatsapp"} or not body:
         return jsonify({"erro": "Evento, canal válido e mensagem são obrigatórios"}), 400
-    previous = MessageTemplate.query.filter_by(event_type=event_type, channel=channel).order_by(
+    query = MessageTemplate.query.execution_options(include_all_tenants=True).filter_by(organization_id=organization_id)
+    previous = query.filter_by(event_type=event_type, channel=channel).order_by(
         MessageTemplate.version.desc(),
     ).first()
-    for old in MessageTemplate.query.filter_by(event_type=event_type, channel=channel, active=True).all():
+    for old in query.filter_by(event_type=event_type, channel=channel, active=True).all():
         old.active = False
     item = MessageTemplate(
+        organization_id=organization_id,
         event_type=event_type, channel=channel, version=(previous.version + 1 if previous else 1),
-        subject=subject, body=body,
+        subject=subject, body=body, active=active,
     )
     db.session.add(item)
-    registrar("criacao", "message_templates", f"Template {event_type}/{channel} v{item.version}")
+    registrar("criacao", "message_templates", f"Template {event_type}/{channel} v{item.version}", organization_id=organization_id)
     db.session.commit()
     return jsonify({"id": item.id, "version": item.version}), 201

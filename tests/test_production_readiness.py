@@ -29,6 +29,9 @@ def _production_env() -> dict[str, str]:
         "WHATSAPP_CLOUD_API_TOKEN": "meta-token",
         "WHATSAPP_CLOUD_PHONE_NUMBER_ID": "1234567890",
         "WHATSAPP_CLOUD_API_VERSION": "v23.0",
+        "WHATSAPP_APP_SECRET": "test-app-secret",  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
+        "WHATSAPP_WEBHOOK_VERIFY_TOKEN": "test-verify-token",
+        "WHATSAPP_CLOUD_TEMPLATES": '{"os_status_pronto":{"name":"os_pronta"}}',
         "REDIS_URL": "redis://redis:6379/0",
     }
 

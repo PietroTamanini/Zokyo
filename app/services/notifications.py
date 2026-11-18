@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import Notification
 from app.utils.email_delivery import send_email
-from app.utils.whatsapp import enviar_whatsapp
+from app.utils.whatsapp import cloud_template, enviar_whatsapp
 
 
 def _now():
@@ -43,10 +43,13 @@ def enqueue_notification(
 
 
 def enqueue_whatsapp(
-    organization_id, recipient, message, event_type, idempotency_key, *, os_id=None,
+    organization_id, recipient, message, event_type, idempotency_key, *, os_id=None, template_context=None,
 ):
+    payload = {"message": message}
+    if template_context is not None:
+        payload["template_context"] = template_context
     return enqueue_notification(
-        organization_id, "whatsapp", recipient, {"message": message}, event_type, idempotency_key,
+        organization_id, "whatsapp", recipient, payload, event_type, idempotency_key,
         os_id=os_id,
     )
 
@@ -62,14 +65,31 @@ def enqueue_email(
 
 def process_notification(notification_id):
     item = Notification.query.execution_options(include_all_tenants=True).filter_by(id=notification_id).first()
-    if not item or item.status in {"sent", "manual_required", "failed"}:
+    if not item or item.status not in {"pending", "retry"}:
+        return item
+    # Uma chamada web e o scheduler podem disputar a mesma notificação.
+    now = _now()
+    claimed = Notification.query.execution_options(include_all_tenants=True).filter(
+        Notification.id == notification_id, Notification.status.in_(("pending", "retry")),
+        Notification.next_attempt_at <= now,
+    ).update({Notification.status: "processing", Notification.attempts: Notification.attempts + 1,
+              Notification.updated_at: now}, synchronize_session=False)
+    db.session.commit()
+    db.session.refresh(item)
+    if not claimed:
         return item
 
     if item.channel == "email":
         result = send_email(item.recipient, item.payload.get("subject", "Zokyo"), item.payload.get("message", ""))
     else:
-        result = enviar_whatsapp(item.recipient, item.payload.get("message", ""))
-    item.attempts += 1
+        try:
+            template = cloud_template(item.event_type, item.payload.get("template_context", {}))
+        except (ValueError, TypeError):
+            result = {"sucesso": False, "modo": "configuracao", "retryable": False,
+                      "erro": "Revise o mapeamento e as variáveis do template Meta."}
+        else:
+            kwargs = {"template": template} if template else {}
+            result = enviar_whatsapp(item.recipient, item.payload.get("message", ""), **kwargs)
     payload = dict(item.payload)
     payload["last_result"] = result
     item.payload = payload
@@ -79,10 +99,15 @@ def process_notification(notification_id):
         item.status = "sent"
         item.sent_at = _now()
         item.last_error = None
-    elif result.get("modo") == "simulacao":
+        if item.channel == "whatsapp" and result.get("message_id"):
+            from app.utils.whatsapp import _cloud_config
+            item.provider_message_id = result["message_id"]
+            item.provider_phone_number_id = _cloud_config()[1]
+            item.delivery_status = "accepted"
+    elif result.get("modo") == "simulacao" or result.get("requires_manual_review"):
         item.status = "manual_required"
         item.last_error = result.get("erro") or result.get("aviso")
-    elif item.attempts >= item.max_attempts:
+    elif result.get("retryable") is False or item.attempts >= item.max_attempts:
         item.status = "failed"
         item.last_error = result.get("erro") or result.get("aviso") or "Falha de entrega"
     else:
@@ -100,6 +125,13 @@ def process_notification(notification_id):
 
 def process_pending_notifications(limit=50):
     now = _now()
+    # Após queda do worker o resultado externo pode ser desconhecido: não duplicar envio.
+    Notification.query.execution_options(include_all_tenants=True).filter(
+        Notification.status == "processing", Notification.updated_at < now - timedelta(minutes=15),
+    ).update({Notification.status: "manual_required",
+              Notification.last_error: "Processamento interrompido; confira o provedor antes de reenviar.",
+              Notification.updated_at: now}, synchronize_session=False)
+    db.session.commit()
     items = (Notification.query.execution_options(include_all_tenants=True)
              .filter(Notification.status.in_(("pending", "retry")), Notification.next_attempt_at <= now)
              .order_by(Notification.next_attempt_at, Notification.id).limit(limit).all())
@@ -112,8 +144,10 @@ def retry_notification(notification_id, organization_id):
     item = Notification.query.filter_by(id=notification_id, organization_id=organization_id).first()
     if not item:
         raise LookupError("Notificação não encontrada.")
-    if item.status == "sent":
-        raise ValueError("Notificação já entregue.")
+    if item.status == "superseded":
+        raise ValueError("Notificação substituída por uma atualização posterior.")
+    if item.status in {"sent", "processing"} or item.redacted_at:
+        raise ValueError("Notificação já enviada, em processamento ou expurgada.")
     item.status = "pending"
     item.attempts = 0
     item.next_attempt_at = _now()
@@ -131,6 +165,10 @@ def resend_order_notification(notification_id, organization_id, os_id):
     ).first()
     if not source:
         raise LookupError("Notificação não encontrada para esta OS.")
+    if source.status == "superseded":
+        raise ValueError("Notificação substituída por uma atualização posterior.")
+    if source.redacted_at or source.status == "processing":
+        raise ValueError("Notificação expurgada ou em processamento não pode ser reenviada.")
 
     payload = dict(source.payload or {})
     payload.pop("last_result", None)

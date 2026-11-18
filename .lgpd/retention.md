@@ -7,7 +7,7 @@
 
 | Categoria | Retenção proposta | Pós-prazo | Observação |
 |---|---|---|---|
-| Tokens de recuperação | 90 dias conforme política atual, sujeito a revisão | Hard delete | Não registrar token bruto |
+| Tokens de recuperação | Prazo configurado após expiração ou uso; sugestão de 90 dias sujeita a aprovação | Hard delete | Preservar tokens válidos; não registrar token bruto |
 | Tokens de portal | 90 dias após expiração/revogação conforme política atual | Hard delete | Manter somente auditoria mínima |
 | Notificações enviadas | 90 dias conforme política atual | Remover destinatário, mensagem, vínculo com OS e erro; manter chave de idempotência e horário | `manual_required`, `failed`, `pending` e `retry` ficam fora da limpeza até terem tratamento operacional |
 | Conta/sessões | Vigência + prazo de segurança a definir | Revogar e eliminar sessões | Preservar eventos necessários a incidente |
@@ -35,3 +35,9 @@ A categoria `user_sessions` está disponível no painel global por assistência,
 Exceção técnica já implementada: os arquivos **temporários de importação externa** são removidos após commit bem-sucedido e os abandonados há mais de 24 horas são limpos por job diário (e no próximo upload). Essa limpeza não altera clientes, OS, laudos, dados financeiros ou documentos definitivos; os prazos dessas categorias continuam sem aprovação/automação.
 
 A categoria `notifications` do painel global, quando ativada após aprovação, limpa somente notificações `sent` mais antigas que o prazo e ainda não limpas. A migration `20261107_0051` acrescenta `redacted_at`. A limpeza remove destinatário, payload, vínculo com OS e erro em uma transação com evento de auditoria agregado por empresa/categoria/quantidade. O registro conserva ID, estado, horários, canal, tipo e chave de idempotência para impedir reenvio acidental do mesmo evento. Não é eliminação integral de todos os metadados; revisar a necessidade e o prazo deles antes de produção. Registros `manual_required` e `failed` continuam disponíveis para ação humana.
+
+## Correção técnica — 2026-11-08
+
+As categorias de tokens usam o instante de expiração ou encerramento como marco: `expira_em`/`usado_em` para recuperação e `expira_em`/`revogado_em` para portal. Basta que um desses marcos seja anterior ao limite aprovado. A criação antiga, sozinha, não autoriza eliminar token válido nem token encerrado recentemente. A contagem prévia e a aplicação usam os mesmos filtros, com isolamento por assistência. O instante exatamente igual ao limite permanece para a próxima execução. Nenhum prazo foi aprovado ou ativado nesta revisão.
+
+O código também já contém política independente para sessões da plataforma sem empresa (`PlatformRetentionPolicy`, migration `20261107_0056`), exigindo ativação, aprovador, horário e referência de aprovação. Isso substitui a pendência de implementação mencionada acima; aplicação da migration no ambiente e operação efetiva precisam de evidência atual. Os prazos institucionais continuam pendentes.

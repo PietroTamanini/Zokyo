@@ -1,0 +1,11 @@
+{% extends 'client_portal/base.html' %}
+{% block heading %}Meus serviços{% endblock %}
+{% block subtitle %}<p class="public-subtitle">Olá, {{ customer.nome }}. Estes são os serviços registrados para você nesta assistência.</p>{% endblock %}
+{% block content %}
+{% if overdue > 0 %}<p class="public-notice">Cobranças vencidas em aberto: {{ overdue|moeda }}. <a href="{{ url_for('client_portal.payments') }}">Consultar cobranças</a></p>{% endif %}
+<div class="client-list">
+{% for order in orders.items %}<a class="client-order" href="{{ url_for('client_portal.detail', id=order.id) }}"><strong>OS {{ order.codigo_os }}</strong><span>{{ order.tipo_aparelho or 'Equipamento' }} {{ order.marca or '' }} {{ order.modelo or '' }}</span><span class="public-status">{{ status_labels.get(order.status, order.status) }}</span><small>Entrada: {{ order.data_entrada|fmtdata }}</small></a>
+{% else %}<p>Nenhum serviço encontrado.</p>{% endfor %}
+</div>
+<nav class="client-pagination" aria-label="Páginas de serviços">{% if orders.has_prev %}<a href="{{ url_for('client_portal.home', page=orders.prev_num) }}">Anterior</a>{% endif %}<span>Página {{ orders.page }} de {{ orders.pages or 1 }}</span>{% if orders.has_next %}<a href="{{ url_for('client_portal.home', page=orders.next_num) }}">Próxima</a>{% endif %}</nav>
+{% endblock %}

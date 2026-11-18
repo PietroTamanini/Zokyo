@@ -26,7 +26,7 @@ def test_flask_migrate_registrado():
 
 def test_producao_desabilita_create_all(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "prod-secret-key-with-32-plus-chars")
-    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://user:pass@localhost/zokyo")
     monkeypatch.setenv("ENCRYPTION_SALT", valid_encryption_salt())
     app = create_app("production")
     assert app.config["DISABLE_CREATE_ALL"] is True
@@ -35,7 +35,7 @@ def test_producao_desabilita_create_all(monkeypatch):
 def test_producao_nao_libera_origens_locais_do_portal_por_padrao(monkeypatch):
     monkeypatch.delenv("DJTECH_SITE_ORIGINS", raising=False)
     monkeypatch.setenv("SECRET_KEY", "prod-secret-key-with-32-plus-chars")
-    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://user:pass@localhost/zokyo")
     monkeypatch.setenv("ENCRYPTION_SALT", valid_encryption_salt())
     app = create_app("production")
     origins = app.config["DJTECH_SITE_ORIGINS"]
@@ -76,8 +76,9 @@ def test_config_cobre_fallback_dev_mysql_e_erros_de_producao(monkeypatch):
         reloaded.ProductionConfig.init_app(None)
 
     monkeypatch.setenv("SECRET_KEY", "test-secret-key-with-32-plus-chars")
-    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
     monkeypatch.setenv("ENCRYPTION_SALT", valid_encryption_salt())
+    monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://user:pass@localhost/app")
+    reloaded.ProductionConfig.init_app(None)
     importlib.reload(config_module)
 
 
@@ -120,16 +121,17 @@ def test_migrations_criam_schema_completo_em_banco_vazio(tmp_path):
         collection_indexes = {row[1] for row in connection.execute("PRAGMA index_list(coletas_agendadas)")}
         counter_foreign_keys = list(connection.execute("PRAGMA foreign_key_list(laudo_counters)"))
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-        assert {"organizations", "usuarios", "clientes", "ordens_servico", "laudos_tecnicos", "laudo_fotos", "laudo_templates", "notifications", "retention_policies"} <= tables
+    assert {"organizations", "usuarios", "clientes", "ordens_servico", "laudos_tecnicos", "laudo_fotos", "laudo_templates", "notifications", "retention_policies", "purchase_requests", "purchase_request_lines", "service_executions"} <= tables
+    assert "onboarding_data" in config_columns
     assert "thumbnail_key" in photo_columns
     assert {"subdomain", "custom_domain", "dns_status", "dns_last_error"} <= organization_columns
-    assert "is_platform_admin" in user_columns_info
+    assert {"is_platform_admin", "is_technician", "technician_specialties", "max_open_orders"} <= set(user_columns_info)
     assert user_columns_info["organization_id"][3] == 0
     assert session_columns_info["organization_id"][3] == 0
     assert log_columns_info["organization_id"][3] == 0
     assert {"subtitulo_empresa", "logo_url", "site_url", "instagram_url", "whatsapp_publico"} <= config_columns
     assert {"os_status_options", "os_priority_options", "attendance_type_options", "entry_checklist_options"} <= config_columns
-    assert "tipo_atendimento" in order_columns
+    assert {"tipo_atendimento", "tecnico_id"} <= order_columns
     assert {"horas_trabalho", "custo_hora"} <= order_columns
     assert {"link_compra", "custo_unitario"} <= order_part_columns
     assert {"ativo", "deletado_em"} <= part_columns
@@ -144,4 +146,5 @@ def test_migrations_criam_schema_completo_em_banco_vazio(tmp_path):
     assert notification_column_types["payload"] == "TEXT"
     assert "ix_coletas_org_status_agendada_criado" in collection_indexes
     assert any(row[2] == "organizations" and row[3] == "organization_id" for row in counter_foreign_keys)
-    assert revision == "20261107_0056"
+    assert revision == "20261118_0068"
+    assert {"provider_message_id", "delivery_status", "delivery_updated_at"} <= notification_columns

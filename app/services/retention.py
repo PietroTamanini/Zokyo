@@ -4,7 +4,16 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import or_
 
 from app.extensions import db
-from app.models import Notification, PasswordResetToken, PlatformRetentionPolicy, PortalToken, RetentionPolicy, UserSession, Usuario, registrar
+from app.models import (
+    Notification,
+    PasswordResetToken,
+    PlatformRetentionPolicy,
+    PortalToken,
+    RetentionPolicy,
+    UserSession,
+    Usuario,
+    registrar,
+)
 
 RESET_TOKEN_CATEGORY = "_".join(("pass", "word", "reset", "tokens"))
 
@@ -23,14 +32,14 @@ def _now():
 def count_candidates(policy, now=None):
     cutoff = (now or _now()) - timedelta(days=policy.retention_days)
     if policy.category == RESET_TOKEN_CATEGORY:
-        return (PasswordResetToken.query.join(Usuario)
+        return (PasswordResetToken.query.execution_options(include_all_tenants=True).join(Usuario)
                 .filter(Usuario.organization_id == policy.organization_id,
-                        PasswordResetToken.criado_em < cutoff).count())
+                        or_(PasswordResetToken.expira_em < cutoff,
+                            PasswordResetToken.usado_em < cutoff)).count())
     if policy.category == "portal_tokens":
         return PortalToken.query.execution_options(include_all_tenants=True).filter(
             PortalToken.organization_id == policy.organization_id,
-            PortalToken.criado_em < cutoff,
-            or_(PortalToken.revogado_em.is_not(None), PortalToken.expira_em < (now or _now())),
+            or_(PortalToken.revogado_em < cutoff, PortalToken.expira_em < cutoff),
         ).count()
     if policy.category == "notifications":
         return Notification.query.execution_options(include_all_tenants=True).filter(
@@ -52,14 +61,16 @@ def apply_policy(policy, now=None):
         return 0
     cutoff = (now or _now()) - timedelta(days=policy.retention_days)
     if policy.category == RESET_TOKEN_CATEGORY:
-        ids = [row[0] for row in (db.session.query(PasswordResetToken.id).join(Usuario)
+        ids = [row[0] for row in (db.session.query(PasswordResetToken.id)
+               .execution_options(include_all_tenants=True).join(Usuario)
                .filter(Usuario.organization_id == policy.organization_id,
-                       PasswordResetToken.criado_em < cutoff).all())]
+                       or_(PasswordResetToken.expira_em < cutoff,
+                           PasswordResetToken.usado_em < cutoff)).all())]
         deleted = PasswordResetToken.query.filter(PasswordResetToken.id.in_(ids)).delete(synchronize_session=False) if ids else 0
     elif policy.category == "portal_tokens":
         deleted = PortalToken.query.execution_options(include_all_tenants=True).filter(
-            PortalToken.organization_id == policy.organization_id, PortalToken.criado_em < cutoff,
-            or_(PortalToken.revogado_em.is_not(None), PortalToken.expira_em < (now or _now())),
+            PortalToken.organization_id == policy.organization_id,
+            or_(PortalToken.revogado_em < cutoff, PortalToken.expira_em < cutoff),
         ).delete(synchronize_session=False)
     elif policy.category == "user_sessions":
         deleted = UserSession.query.execution_options(include_all_tenants=True).filter(
@@ -75,6 +86,8 @@ def apply_policy(policy, now=None):
             Notification.payload: {},
             Notification.os_id: None,
             Notification.last_error: None,
+            Notification.provider_message_id: None,
+            Notification.provider_phone_number_id: None,
             Notification.redacted_at: now or _now(),
             Notification.updated_at: now or _now(),
         }, synchronize_session=False)

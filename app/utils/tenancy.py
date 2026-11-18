@@ -4,6 +4,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session, with_loader_criteria
 
 _registered = False
+_tenant_model_names = frozenset()
 
 
 def resolve_tenant_from_host(host: str, base_domain: str):
@@ -19,12 +20,13 @@ def resolve_tenant_from_host(host: str, base_domain: str):
 
 
 def register_tenant_scope():
-    global _registered
+    global _registered, _tenant_model_names
     if _registered:
         return
     _registered = True
 
     from app.models import (
+        BillingEvent,
         CaixaMovimento,
         CaixaSessao,
         Cliente,
@@ -33,8 +35,11 @@ def register_tenant_scope():
         ConsentRecord,
         DataSubjectRequest,
         DefeitoPadrao,
+        Equipamento,
         EventoLog,
+        FeedbackAggregate,
         Fornecedor,
+        InventarioSessao,
         InventoryLot,
         InventoryMovement,
         LaudoCounter,
@@ -46,25 +51,35 @@ def register_tenant_scope():
         Notification,
         OrdemServico,
         OrderSignature,
+        OrganizationSubscription,
         OSFoto,
         OSHistorico,
         Peca,
         PortalToken,
+        PrivacyIncident,
+        PurchaseRequest,
+        PurchaseRequestLine,
         RetentionPolicy,
         SavedReport,
         ServiceChecklistTemplate,
+        ServiceExecution,
         StockReservation,
+        TenantSite,
         Transacao,
         UserInvite,
+        UserSession,
         Usuario,
     )
     tenant_models = (
-        CaixaMovimento, CaixaSessao, Cliente, ColetaAgendada, Configuracao, ConsentRecord, DataSubjectRequest, DefeitoPadrao, EventoLog,
-        Fornecedor, LaudoCounter, LaudoEvento, LaudoFoto, LaudoTemplate, LaudoTecnico, Notification, OrdemServico,
-        OSFoto, OSHistorico, OrderSignature, Peca, PortalToken, RetentionPolicy, StockReservation, Transacao,
-        InventoryLot, InventoryMovement, MessageTemplate, SavedReport, ServiceChecklistTemplate, UserInvite,
-        Usuario,
+        BillingEvent, CaixaMovimento, CaixaSessao, Cliente, ColetaAgendada, Configuracao, ConsentRecord,
+        DataSubjectRequest, DefeitoPadrao, EventoLog, FeedbackAggregate,
+        Equipamento, Fornecedor, LaudoCounter, LaudoEvento, LaudoFoto, LaudoTemplate, LaudoTecnico, Notification, OrdemServico,
+        InventarioSessao, InventoryLot, InventoryMovement, OSFoto, OSHistorico, OrderSignature,
+        OrganizationSubscription, Peca, PortalToken, PrivacyIncident, PurchaseRequest, PurchaseRequestLine,
+        RetentionPolicy, StockReservation, Transacao, MessageTemplate, SavedReport,
+        ServiceChecklistTemplate, ServiceExecution, TenantSite, UserInvite, UserSession, Usuario,
     )
+    _tenant_model_names = frozenset(model.__name__ for model in tenant_models)
 
     @event.listens_for(Session, "do_orm_execute")
     def add_tenant_filter(execute_state):

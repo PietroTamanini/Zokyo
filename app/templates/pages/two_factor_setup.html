@@ -16,7 +16,7 @@
 {% else %}
   <p>Escaneie o QR Code no aplicativo autenticador e confirme com o código de seis dígitos.</p>
   <img src="{{ qr }}" alt="QR Code para configurar autenticador" width="240" height="240">
-  <div class="form-group"><label>Chave manual</label><input value="{{ secret }}" readonly></div>
+  <div class="form-group"><label for="totp-manual-key">Chave manual</label><input id="totp-manual-key" value="{{ secret }}" readonly></div>
   <form method="POST"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
     <div class="form-group"><label for="codigo">Código de confirmação</label><input id="codigo" name="codigo" required inputmode="numeric" autocomplete="one-time-code"></div>
     <button class="btn btn-primary" type="submit">Ativar 2FA</button>

@@ -23,6 +23,7 @@
   --green: #2dd4bf;
   --green-g: rgba(45,212,191,0.12);
   --red: #ef4444;
+  --red-text: #f87171;
   --red-g: rgba(239,68,68,0.12);
   --amber: #f59e0b;
   --amber-g: rgba(245,158,11,0.12);
@@ -55,6 +56,7 @@
   --green: #166534;
   --green-g: rgba(22,163,74,0.1);
   --red: #dc2626;
+  --red-text: #b91c1c;
   --red-g: rgba(220,38,38,0.1);
   --amber: #92400e;
   --amber-g: rgba(217,119,6,0.1);

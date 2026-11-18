@@ -31,6 +31,14 @@ def sign(payload, secret):
     return "sha256=" + hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
 
 
+def _as_global(app, user_id, *, explicit=True):
+    with app.app_context():
+        user = db.session.get(Usuario, user_id)
+        user.organization_id = None
+        user.is_platform_admin = explicit
+        db.session.commit()
+
+
 def test_webhook_sandbox_exige_hmac_e_e_idempotente(monkeypatch):
     app, _admin_id = make_app()
     monkeypatch.setenv("BILLING_SANDBOX_SECRET", "sandbox-secret")
@@ -83,6 +91,8 @@ def test_painel_global_usa_allowlist_de_email(monkeypatch):
     monkeypatch.delenv("PLATFORM_ADMIN_EMAILS", raising=False)
     assert client.get("/platform").status_code == 403
     monkeypatch.setenv("PLATFORM_ADMIN_EMAILS", "global@example.com")
+    assert client.get("/platform").status_code == 403
+    _as_global(app, admin_id, explicit=False)
     assert client.get("/platform").status_code == 200
 
 
@@ -92,12 +102,14 @@ def test_admin_global_atualiza_dominio_base_pelo_endpoint_de_configuracao():
         admin = db.session.get(Usuario, admin_id)
         admin.organization_id = None
         admin.is_platform_admin = True
+        security_version = admin.security_version
         db.session.commit()
     client = app.test_client()
     with client.session_transaction() as session:
         session["usuario_id"] = admin_id
         session["nivel"] = "admin"
-        session["security_version"] = 0
+        session["security_version"] = security_version
+        session["_last_active"] = 9999999999
         session["_csrf_token"] = "csrf"
     response = client.post(
         "/platform/settings/domain/",
@@ -164,6 +176,7 @@ def test_painel_global_usa_dashboard_compartilhada_e_modulos(monkeypatch):
 
 def test_painel_global_detalhe_empresa_e_404_isolado(monkeypatch):
     app, admin_id = make_app()
+    _as_global(app, admin_id)
     monkeypatch.setenv("PLATFORM_ADMIN_EMAILS", "global@example.com")
     client = app.test_client()
     with client.session_transaction() as session:
@@ -178,6 +191,7 @@ def test_painel_global_detalhe_empresa_e_404_isolado(monkeypatch):
 
 def test_platform_cria_empresa_dono_subdominio_e_trial(monkeypatch):
     app, admin_id = make_app()
+    _as_global(app, admin_id)
     monkeypatch.setenv("PLATFORM_ADMIN_EMAILS", "global@example.com")
     client = app.test_client()
     with client.session_transaction() as session:
@@ -191,7 +205,7 @@ def test_platform_cria_empresa_dono_subdominio_e_trial(monkeypatch):
         "slug": "loja-a",
         "owner_name": "Dono Loja",
         "owner_email": "dono@loja.test",
-        "owner_password": "Senha!123",
+        "owner_password": "Senha!123",  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
         "trial_days": "10",
         "active": "on",
     })
@@ -209,6 +223,7 @@ def test_platform_cria_empresa_dono_subdominio_e_trial(monkeypatch):
 
 def test_platform_audita_plano_e_assinatura_sem_dados_livres(monkeypatch):
     app, admin_id = make_app()
+    _as_global(app, admin_id)
     monkeypatch.setenv("PLATFORM_ADMIN_EMAILS", "global@example.com")
     client = app.test_client()
     with client.session_transaction() as session:
@@ -239,7 +254,7 @@ def test_platform_audita_plano_e_assinatura_sem_dados_livres(monkeypatch):
     with app.app_context():
         events = EventoLog.query.filter_by(modulo="platform").order_by(EventoLog.id).all()
         assert [event.tipo for event in events] == ["criacao", "assinatura"]
-        assert events[0].organization_id == 1
+        assert events[0].organization_id is None
         assert events[0].operacao == f"Plano #{plan_id} criado"
         assert events[0].descricao == "code=plano-privado"
         assert events[1].organization_id == 1
@@ -305,6 +320,7 @@ def test_checkout_e_cancelamento_asaas_geram_auditoria_sem_documento(monkeypatch
 
 def test_platform_gera_subdominio_automatico_com_wildcard(monkeypatch):
     app, admin_id = make_app()
+    _as_global(app, admin_id)
     app.config.update(TENANT_DNS_MODE="wildcard")
     monkeypatch.setenv("PLATFORM_ADMIN_EMAILS", "global@example.com")
     client = app.test_client()
@@ -318,7 +334,7 @@ def test_platform_gera_subdominio_automatico_com_wildcard(monkeypatch):
         "name": "Assistencia Acao",
         "owner_name": "Dono Acao",
         "owner_email": "dono-acao@loja.test",
-        "owner_password": "Senha!123",
+        "owner_password": "Senha!123",  # pragma: allowlist secret — credencial fictícia de teste
         "trial_days": "7",
         "active": "on",
         "provision_dns": "on",
@@ -333,6 +349,7 @@ def test_platform_gera_subdominio_automatico_com_wildcard(monkeypatch):
 
 def test_platform_cria_admin_e_reseta_senha_de_tenant(monkeypatch):
     app, admin_id = make_app()
+    _as_global(app, admin_id)
     monkeypatch.setenv("PLATFORM_ADMIN_EMAILS", "global@example.com")
     client = app.test_client()
     with client.session_transaction() as session:
@@ -344,7 +361,7 @@ def test_platform_cria_admin_e_reseta_senha_de_tenant(monkeypatch):
         "_csrf_token": "csrf",
         "owner_name": "Admin Loja",
         "owner_email": "admin-loja@test.local",
-        "owner_password": "Senha!123",
+        "owner_password": "Senha!123",  # pragma: allowlist secret — credencial fictícia de teste
     })
     assert created.status_code == 302
     with app.app_context():
@@ -370,7 +387,7 @@ def test_resolve_tenant_por_subdominio_e_bloqueio_central():
             slug="tenant-host",
             owner_name="Dono Host",
             owner_email="host-owner@test.local",
-            owner_password="Senha!123",
+            owner_password="Senha!123",  # pragma: allowlist secret — credencial fictícia de teste
             provision_dns=False,
         )
         subscription = OrganizationSubscription.query.filter_by(organization_id=organization.id).one()
@@ -380,7 +397,7 @@ def test_resolve_tenant_por_subdominio_e_bloqueio_central():
 
     client = app.test_client()
     response = client.get("/", headers={"Host": "tenant-host.tamanini.dev.br"})
-    assert response.status_code in {200, 302}
+    assert response.status_code == 404  # Sem ZIP publicado não há landing automática.
     with client.session_transaction() as session:
         session["usuario_id"] = owner_id
         session["nivel"] = "admin"

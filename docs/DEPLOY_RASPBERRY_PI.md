@@ -1,0 +1,27 @@
+# Deploy Zokyo no Raspberry Pi
+
+## Host e endereços
+
+O deploy do Pi `192.168.100.9` usa o MariaDB e Nginx já existentes e o Cloudflare Tunnel ativo. O hostname de entrada do produto é `zokyo.tamanini.dev.br`; empresas usam subdomínios de um nível, como `empresa.tamanini.dev.br`. O código mantém `TENANT_BASE_DOMAIN=tamanini.dev.br`, e reserva `zokyo`, `www` e `pietro` para os sites da plataforma já existentes.
+
+O Cloudflare Tunnel encaminha ambos os hosts ao Nginx local. O TLS público termina no Cloudflare; o Nginx só aceita conexões locais e encaminha para Gunicorn em `127.0.0.1:8000`. DNS exige um CNAME do host `zokyo` e um wildcard `*.tamanini.dev.br` para o tunnel.
+
+## Arquitetura do Pi
+
+- Raspberry Pi 3B+, Debian 13 arm64, 905 MiB de RAM visíveis e 9,7 GiB livres na inspeção de 17/11/2026.
+- Deploy nativo, sem Docker: o Pi já tinha Nginx, MariaDB, Cloudflare Tunnel e o serviço systemd `zokyo`.
+- O release fica em `~/sites/Zokyo/releases/<revisão>`; `.env` e `instance` são symlinks para a instalação persistente. `~/sites/Zokyo/current` aponta para o release ativo; trocar esse symlink permite rollback sem mover o banco ou uploads.
+- Gunicorn usa um worker por causa dos recursos do Pi. Backups locais ficam em `~/backups/zokyo-deploy-<data>` com modo restrito.
+
+## Procedimento de atualização
+
+1. Salvar dump MariaDB, configuração `.env`, código atual e configurações de Nginx/tunnel.
+2. Extrair o release em diretório separado e instalar `requirements-prod.lock` no arm64.
+3. Verificar `flask db current`, `flask db heads`, compilação e configuração de produção.
+4. Aplicar `flask db upgrade`, confirmar `flask db check` e conferir contagens de registros.
+5. Trocar `WorkingDirectory` e `ExecStart` do serviço `zokyo` por um drop-in systemd reversível.
+6. Instalar este virtual host, validar `nginx -t` e recarregar Nginx.
+7. Adicionar o hostname e wildcard à ingress list do tunnel, validar a configuração e criar os registros DNS com `cloudflared tunnel route dns`.
+8. Validar HTTPS externo, login, portal público e um subdomínio de empresa; acompanhar logs antes de remover qualquer release anterior.
+
+Não remova a versão anterior, o dump nem uploads até concluir um ciclo de uso. O deploy técnico não substitui teste com assistência real, política de backup externo nem aprovação comercial.

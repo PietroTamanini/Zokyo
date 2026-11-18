@@ -38,7 +38,8 @@ const DJValidators = (() => {
 
   /* ── Utilitários ─────────────────────────────────────────────── */
 
-  const soDigitos = v => (v || '').replace(/\D/g, '');
+  // Os chamadores fornecem o valor textual já validado por validateField.
+  const soDigitos = v => v.replace(/\D/g, '');
 
   function showError(el, msg) {
     el.classList.add('input-error');
@@ -273,7 +274,7 @@ const DJValidators = (() => {
   /* ── Validar formulário completo ─────────────────────────────── */
   function validate(form) {
     const fields = form.querySelectorAll(
-      '.validate-required, .validate-email, .validate-cpf, ' +
+      '[required], .validate-required, .validate-email, .validate-cpf, ' +
       '.validate-cnpj, .validate-cpf-cnpj, .validate-phone, .validate-cep, .validate-password, ' +
       '[data-min], [data-max], [data-match]'
     );
@@ -292,7 +293,7 @@ const DJValidators = (() => {
   /* ── Auto-validação em blur/input ────────────────────────────── */
   document.addEventListener('DOMContentLoaded', () => {
     const selector = [
-      '.validate-required', '.validate-email', '.validate-cpf',
+      '[required]', '.validate-required', '.validate-email', '.validate-cpf',
       '.validate-cnpj', '.validate-cpf-cnpj', '.validate-phone', '.validate-cep', '.validate-password',
       '[data-min]', '[data-max]', '[data-match]',
     ].join(', ');

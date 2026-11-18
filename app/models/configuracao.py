@@ -2,7 +2,7 @@
 import json
 
 from app.extensions import db
-from app.utils.field_crypto import EncryptedText
+from app.utils.field_crypto import EncryptedJSON, EncryptedText
 
 DEFAULT_OS_STATUS_OPTIONS = [
     {"key": "recepcao", "label": "Recepção"},
@@ -118,6 +118,8 @@ class Configuracao(db.Model):
         default=False,
         server_default=db.text("0"),
     )
+
+    onboarding_data = db.Column(EncryptedJSON)
 
     dashboard_widgets = db.Column(
         db.Text,

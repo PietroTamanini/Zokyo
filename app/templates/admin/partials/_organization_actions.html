@@ -73,13 +73,13 @@
     </div>
     <div class="admin-section-heading admin-domain-heading"><h2>Arquivos do site</h2><span class="muted-xs">{{ sites_by_org.get(org.id).site_bundle_file_count if sites_by_org.get(org.id) and sites_by_org.get(org.id).site_mode == 'upload' else 0 }} arquivos publicados</span></div>
     <p class="input-hint">O super admin pode publicar ou retirar o site desta empresa. O ZIP deve conter <code>index.html</code> na raiz.</p>
-    <form method="POST" action="{{ url_for('platform.upload_site', organization_id=org.id) }}" enctype="multipart/form-data" class="admin-form" style="margin-top: 12px">
+    <form method="POST" action="{{ url_for('platform.upload_site', organization_id=org.id) }}" enctype="multipart/form-data" class="admin-form mt12">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
       <div class="form-group"><label for="platform-site-bundle">ZIP do site</label><input id="platform-site-bundle" type="file" name="site_bundle" accept=".zip,application/zip" required></div>
       <button class="btn btn-primary" type="submit"><svg class="ui-icon" aria-hidden="true"><use href="#i-upload"></use></svg> Publicar site</button>
     </form>
     {% if sites_by_org.get(org.id) and sites_by_org.get(org.id).site_mode == 'upload' %}
-    <form method="POST" action="{{ url_for('platform.unpublish_site', organization_id=org.id) }}" style="margin-top: 10px" data-confirm="Despublicar o site desta empresa? O domínio passará a responder 404.">
+    <form method="POST" action="{{ url_for('platform.unpublish_site', organization_id=org.id) }}" class="admin-site-unpublish" data-confirm="Despublicar o site desta empresa? O domínio passará a responder 404.">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-danger" type="submit">Despublicar site</button>
     </form>
     {% endif %}

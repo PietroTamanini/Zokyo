@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>Avaliação do atendimento</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components/public.css') }}">
+</head>
+<body class="public-page">
+<main class="public-shell">
+  <div class="public-brand"><img src="{{ url_for('static', filename='img/icons/zokyo-icon.svg') }}" alt=""><span>{{ APP_NAME }}</span></div>
+  <article class="public-card">
+    <header class="public-header"><div class="public-kicker">Sua opinião ajuda a assistência</div><h1 class="public-title">Avaliação do atendimento</h1><p class="public-subtitle">Pesquisa rápida e anônima.</p></header>
+    <div class="public-body">
+      {% if erro %}<div class="public-error">{{ erro }}</div>{% endif %}
+      {% if portal_token.usado_em %}
+      <div class="public-notice">Obrigado pela avaliação. Registramos somente indicadores mensais agregados, sem vínculo com você ou com a ordem de serviço.</div>
+      {% elif not feedback_eligible %}
+      <div class="public-notice">A avaliação fica disponível após a entrega do equipamento.</div>
+      {% else %}
+      <p>Não pedimos nome nem comentário livre. As respostas são somadas por mês e por assistência e não podem ser associadas à sua ordem.</p>
+      <form method="POST" class="public-feedback-form">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <fieldset><legend>Qual nota você dá ao serviço?</legend><div class="public-rating-options">
+          {% for value in range(1, 6) %}<label><input type="radio" name="servico" value="{{ value }}" required><span>{{ value }}</span></label>{% endfor %}
+        </div></fieldset>
+        <fieldset><legend>Como avalia a comunicação?</legend><div class="public-rating-options">
+          {% for value in range(1, 6) %}<label><input type="radio" name="comunicacao" value="{{ value }}" required><span>{{ value }}</span></label>{% endfor %}
+        </div></fieldset>
+        <fieldset><legend>Você recomendaria esta assistência?</legend><div class="public-rating-options public-yes-no">
+          <label><input type="radio" name="recomendaria" value="sim" required><span>Sim</span></label>
+          <label><input type="radio" name="recomendaria" value="nao" required><span>Não</span></label>
+        </div></fieldset>
+        <button class="public-button" type="submit">Enviar avaliação</button>
+      </form>
+      {% endif %}
+    </div>
+  </article>
+</main>
+</body>
+</html>

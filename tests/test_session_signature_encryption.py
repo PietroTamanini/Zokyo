@@ -12,7 +12,7 @@ from app import create_app
 from app.extensions import db
 from app.models import OrderSignature, Organization, UserSession, Usuario
 from app.services.privacy_encryption_audit import scan_privacy_encryption
-from app.utils.field_crypto import FieldDecryptionError, PREFIX, decrypt_value, encrypt_value
+from app.utils.field_crypto import PREFIX, FieldDecryptionError, decrypt_value, encrypt_value
 
 
 def test_new_session_and_signature_metadata_is_encrypted_and_readable():
@@ -69,7 +69,7 @@ def test_new_session_and_signature_metadata_is_encrypted_and_readable():
 def test_legacy_session_and_signature_rows_are_encrypted_by_migration():
     engine = create_engine("sqlite:///:memory:")
     app = Flask(__name__)
-    app.config.update(TESTING=True, SECRET_KEY="session-signature-migration-test")
+    app.config.update(TESTING=True, SECRET_KEY="session-signature-migration-test")  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
     with app.app_context(), engine.begin() as connection:
         connection.execute(text(
             "CREATE TABLE user_sessions (id INTEGER PRIMARY KEY, ip_address VARCHAR(45), user_agent VARCHAR(300))"

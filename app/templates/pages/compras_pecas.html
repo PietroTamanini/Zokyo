@@ -7,7 +7,7 @@
 <div class="page-header">
   <div>
     <div class="page-title">Compras de peças</div>
-    <div class="page-sub">Peças vinculadas em OS, links de compra e sugestões por estoque baixo.</div>
+    <div class="page-sub">Peças vinculadas em OS, sugestões por estoque baixo e pedidos com aprovação antes do recebimento.</div>
   </div>
 </div>
 
@@ -35,11 +35,45 @@
   </div>
 </div>
 
+<section class="card mb20">
+  <div class="card-header"><div class="card-title">Solicitações de compra</div></div>
+  <div class="card-body"><p>A equipe operacional solicita; um administrador aprova ou recusa. O recebimento de um pedido aprovado cria um lote e atualiza o estoque em uma única transação. Esta tela não registra pagamento.</p></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Pedido</th><th>Peça</th><th>Fornecedor</th><th>Qtd.</th><th>Custo unitário</th><th>Status</th><th>Ação</th></tr></thead>
+    <tbody>
+      {% for item in purchase_requests %}
+      {% set line = item.lines[0] if item.lines else none %}
+      <tr>
+        <td class="td-mono">#{{ item.id }}</td>
+        <td>{{ line.part.nome if line and line.part else 'Peça removida' }}</td>
+        <td>{{ item.supplier.nome if item.supplier else 'Fornecedor indisponível' }}</td>
+        <td>{{ line.quantity if line else '—' }}</td>
+        <td>{{ line.unit_cost|moeda if line else '—' }}</td>
+        <td>{% if item.status == 'requested' %}Aguardando aprovação{% elif item.status == 'approved' %}Aprovado{% elif item.status == 'rejected' %}Recusado{% else %}Recebido{% endif %}</td>
+        <td>
+          {% if nivel_usuario == 'admin' and item.status == 'requested' %}
+          <div class="flex-gap">
+            <form method="POST" action="{{ url_for('pages.aprovar_solicitacao_compra', request_id=item.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary btn-xs" type="submit">Aprovar</button></form>
+            <form method="POST" action="{{ url_for('pages.recusar_solicitacao_compra', request_id=item.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger btn-xs" type="submit">Recusar</button></form>
+          </div>
+          {% elif nivel_usuario in ('admin', 'operacional') and item.status == 'approved' %}
+          <form method="POST" action="{{ url_for('pages.receber_solicitacao_compra', request_id=item.id) }}" data-confirm="Receber o pedido e adicionar o lote ao estoque?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary btn-xs" type="submit">Receber estoque</button></form>
+          {% elif line and line.received_lot %}<span class="muted-xs">Lote {{ line.received_lot.code }}</span>
+          {% else %}<span class="muted-xs">Sem ação</span>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="td-empty">Nenhuma solicitação de compra.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
 <div class="card">
   <div class="card-header"><div class="card-title">Sugestões por estoque baixo</div></div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Peça</th><th>Código</th><th>Atual</th><th>Mínimo</th><th>Sugerido</th></tr></thead>
+      <thead><tr><th>Peça</th><th>Código</th><th>Atual</th><th>Mínimo</th><th>Qtd. a comprar</th><th>Fornecedor</th><th>Custo unitário</th><th></th></tr></thead>
       <tbody>
         {% for p in suggestions %}
         <tr>
@@ -47,10 +81,21 @@
           <td>{{ p.codigo or '-' }}</td>
           <td class="td-mono txt-red">{{ p.quantidade }}</td>
           <td class="td-mono">{{ p.estoque_minimo }}</td>
-          <td class="td-mono">{{ [p.estoque_minimo - p.quantidade, 1]|max }}</td>
+          <td colspan="4">
+            {% if suppliers %}
+            <form method="POST" action="{{ url_for('pages.criar_solicitacao_compra') }}" class="flex-gap">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="peca_id" value="{{ p.id }}">
+              <input type="number" name="quantidade" min="1" max="2147483647" value="{{ [p.estoque_minimo - p.quantidade, 1]|max }}" required aria-label="Quantidade de {{ p.nome }}">
+              <select name="fornecedor_id" required aria-label="Fornecedor de {{ p.nome }}"><option value="">Fornecedor</option>{% for supplier in suppliers %}<option value="{{ supplier.id }}">{{ supplier.nome }}</option>{% endfor %}</select>
+              <input type="number" name="custo_unitario" min="0" max="9999999.99" step="0.01" value="{{ '%.2f'|format(p.custo or 0) }}" required aria-label="Custo unitário de {{ p.nome }}">
+              <button class="btn btn-primary btn-xs" type="submit">Solicitar</button>
+            </form>
+            {% else %}<span class="muted-xs">Cadastre um fornecedor antes de solicitar.</span>{% endif %}
+          </td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="td-empty">Estoque sem alertas.</td></tr>
+        <tr><td colspan="8" class="td-empty">Estoque sem alertas.</td></tr>
         {% endfor %}
       </tbody>
     </table>

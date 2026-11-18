@@ -1,0 +1,15 @@
+{% extends 'client_portal/base.html' %}
+{% block heading %}OS {{ order.codigo_os }}{% endblock %}
+{% block content %}
+<dl class="client-details">
+  <dt>Equipamento</dt><dd>{{ order.tipo_aparelho or '' }} {{ order.marca or '' }} {{ order.modelo or '' }}</dd>
+  <dt>Status</dt><dd>{{ status_labels.get(order.status, order.status) }}</dd>
+  <dt>Entrada</dt><dd>{{ order.data_entrada|fmtdata }}</dd><dt>Previsão</dt><dd>{{ order.data_prev|fmtdata }}</dd><dt>Saída</dt><dd>{{ order.data_saida|fmtdata }}</dd>
+  <dt>Valor total</dt><dd>{{ order.valor_total|moeda }}</dd><dt>Defeito informado</dt><dd class="client-text">{{ order.defeito_alegado or 'Não informado' }}</dd>
+  {% if order.solucao %}<dt>Serviço realizado</dt><dd class="client-text">{{ order.solucao }}</dd>{% endif %}
+  <dt>Garantia</dt><dd>{{ 'Dentro do prazo registrado' if order.em_garantia else 'Sem garantia vigente registrada' }}{% if order.data_saida %} — {{ order.garantia_dias or 0 }} dias a partir da saída{% endif %}</dd>
+</dl>
+<p>A aprovação de orçamento continua pelo link específico enviado pela assistência. Confirme as condições e o orçamento antes de autorizar um serviço.</p>
+<a class="public-button" href="{{ url_for('client_portal.receipt', id=order.id) }}">Baixar resumo da OS em PDF</a>
+<h2 class="public-section-title">Cobranças deste serviço</h2>{% include 'client_portal/_payments.html' %}
+{% endblock %}

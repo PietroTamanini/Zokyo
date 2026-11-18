@@ -28,6 +28,7 @@ from app.models import (
     OSHistorico,
     Peca,
     ServiceChecklistTemplate,
+    ServiceExecution,
     StockReservation,
     Transacao,
     Usuario,
@@ -35,13 +36,14 @@ from app.models import (
     registrar,
 )
 from app.services.billing import assert_limit, assert_write_allowed
+from app.services.equipment import equipment_for_order
 from app.services.inventory import cancel_reservation, consume_reservation, record_movement, reserve_stock
 from app.services.order_signatures import capture_signature, signature_path
+from app.services.technician_profiles import resolve_active_technician_id
 from app.utils.auth import api_login_required, nivel_required
 from app.utils.pdf_gen import gerar_pdf_os
 from app.utils.request_data import get_request_data
 from app.utils.sanitizers import sanitize_text
-from app.utils.whatsapp import enviar_whatsapp, mensagem_os_pronta
 
 os_bp = Blueprint("os", __name__)
 
@@ -297,12 +299,23 @@ def criar():
         if val and len(str(val)) > MAX_TEXT:
             return jsonify({"erro": f"{campo} excede {MAX_TEXT} caracteres"}), 400
 
+    equipment_id = warranty_origin.equipamento_id if warranty_origin else None
+    if data.get("equipamento_id") not in (None, ""):
+        try:
+            equipment = equipment_for_order(user.organization_id, data["cliente_id"], data["equipamento_id"])
+        except ValueError as exc:
+            return jsonify({"erro": str(exc)}), 400
+        if equipment_id is not None and equipment_id != equipment.id:
+            return jsonify({"erro": "O equipamento deve ser o mesmo da OS de garantia."}), 400
+        equipment_id = equipment.id
+
     category = sanitize_text(data.get("tipo_aparelho", ""), max_length=100) or "geral"
     checklist_template = _active_checklist_for_category(category, user.organization_id)
     os_obj = OrdemServico(
         numero=proximo_numero_os(user.organization_id),
         organization_id=user.organization_id,
         cliente_id=data["cliente_id"],
+        equipamento_id=equipment_id,
         usuario_id=session["usuario_id"],
         tipo_aparelho=sanitize_text(data.get("tipo_aparelho", ""), max_length=100) or None,
         marca=sanitize_text(data.get("marca", ""), max_length=100) or None,
@@ -321,6 +334,9 @@ def criar():
         prio=prio,
         tipo_atendimento=tipo_atendimento,
         tecnico_nome=sanitize_text(data.get("tecnico_nome", ""), max_length=120) or None,
+        tecnico_id=resolve_active_technician_id(
+            user.organization_id, data.get("tecnico_nome", ""),
+        ),
         garantia_dias=garantia_dias,
         data_entrada=_parse_date(data.get("data_entrada")) or _now(),
         data_saida=_parse_date(data.get("data_saida")),
@@ -461,6 +477,10 @@ def atualizar(id):
     for campo in _CAMPOS_CURTOS:
         if campo in data:
             setattr(os_obj, campo, sanitize_text(data[campo], max_length=120) or None)
+    if "tecnico_nome" in data:
+        os_obj.tecnico_id = resolve_active_technician_id(
+            os_obj.organization_id, data["tecnico_nome"],
+        )
     for campo in _CAMPOS_LONGOS:
         if campo in data:
             setattr(os_obj, campo, sanitize_text(data[campo], max_length=5000) or None)
@@ -558,7 +578,7 @@ def atualizar(id):
 @nivel_required("admin", "operacional")
 def atualizar_desconto(id):
     os_obj = (
-        OrdemServico.query.filter_by(id=id)
+        OrdemServico.query.filter_by(id=id, organization_id=g.organization_id)
         .filter(OrdemServico.deletado_em.is_(None))
         .first_or_404()
     )
@@ -567,6 +587,8 @@ def atualizar_desconto(id):
         desconto = float(data.get("desconto", 0))
     except (TypeError, ValueError):
         return jsonify({"erro": "desconto deve ser numérico"}), 400
+    if not math.isfinite(desconto):
+        return jsonify({"erro": "desconto deve ser finito"}), 400
     if desconto < 0:
         return jsonify({"erro": "desconto não pode ser negativo"}), 400
     total_bruto = float(os_obj.valor_servico or 0) + float(os_obj.valor_pecas or 0)
@@ -768,21 +790,24 @@ def remover_peca(id, peca_id):
 @os_bp.route("/api/v1/os/<int:id>/servicos", methods=["GET", "POST"])
 @nivel_required("admin", "operacional", "consulta")
 def servicos_os(id):
+    if request.method == "POST" and session.get("nivel") == "consulta":
+        return jsonify({"erro": "Acesso negado"}), 403
     os_obj = (
-        OrdemServico.query.filter_by(id=id)
+        OrdemServico.query.filter_by(id=id, organization_id=g.organization_id)
         .filter(OrdemServico.deletado_em.is_(None))
         .first_or_404()
     )
     if request.method == "GET":
+        items = ServiceExecution.query.filter_by(
+            organization_id=g.organization_id, order_id=os_obj.id,
+        ).order_by(ServiceExecution.id).all()
         return jsonify({
-            "items": [],
+            "items": [item.to_dict() for item in items],
             "valor_servico": float(os_obj.valor_servico or 0),
             "observacoes": os_obj.observacoes or "",
-            "mensagem": "Serviços ficam consolidados no valor e nas observações da OS.",
+            "mensagem": "Serviços antigos sem itens vinculados não são detalhados neste histórico.",
         })
 
-    if session.get("nivel") == "consulta":
-        return jsonify({"erro": "Acesso negado"}), 403
     data, _ = get_request_data()
     servico_id = data.get("servico_id") or data.get("idServico") or data.get("defeito_id")
     try:
@@ -790,11 +815,15 @@ def servicos_os(id):
     except (TypeError, ValueError):
         return jsonify({"erro": "servico_id deve ser numerico"}), 400
     servico = (
-        DefeitoPadrao.query.filter_by(id=servico_id_int, ativo=True)
+        DefeitoPadrao.query.filter_by(
+            id=servico_id_int, organization_id=g.organization_id, ativo=True,
+        )
         .filter(DefeitoPadrao.deletado_em.is_(None))
         .first()
         if servico_id_int else None
     )
+    if servico_id_int and not servico:
+        return jsonify({"erro": "serviço não encontrado nesta empresa"}), 404
     descricao = sanitize_text(
         data.get("descricao") or data.get("nome") or (servico.sintoma if servico else ""),
         max_length=300,
@@ -804,17 +833,29 @@ def servicos_os(id):
         quantidade = int(data.get("quantidade") or 1)
     except (TypeError, ValueError):
         return jsonify({"erro": "valor e quantidade devem ser numericos"}), 400
+    if not math.isfinite(valor):
+        return jsonify({"erro": "valor deve ser finito"}), 400
     if valor < 0 or quantidade <= 0:
         return jsonify({"erro": "valor não pode ser negativo e quantidade deve ser positiva"}), 400
     if not descricao:
         return jsonify({"erro": "descrição ou servico_id é obrigatório"}), 400
     incremento = valor * quantidade
+    execution = ServiceExecution(
+        organization_id=os_obj.organization_id,
+        order_id=os_obj.id,
+        catalog_service_id=servico.id if servico else None,
+        created_by_id=session.get("usuario_id"),
+        service_name=descricao,
+        quantity=quantidade,
+        unit_price=valor,
+    )
+    db.session.add(execution)
     os_obj.valor_servico = float(os_obj.valor_servico or 0) + incremento
     nota = f"Serviço adicionado: {descricao} x{quantidade} - R$ {incremento:.2f}"
     os_obj.observacoes = "\n".join(part for part in [os_obj.observacoes, nota] if part)
     registrar("edicao", "ordens_servico", f"Serviço adicionado na OS #{os_obj.id}")
     db.session.commit()
-    return jsonify(os_obj.to_dict()), 200
+    return jsonify({**os_obj.to_dict(), "servico_executado": execution.to_dict()}), 200
 
 
 @os_bp.route("/api/v1/os/<int:id>/servicos/<int:servico_id>", methods=["DELETE"])
@@ -980,6 +1021,22 @@ def whatsapp(id):
               .first_or_404())
     if not os_obj.cliente or not os_obj.cliente.telefone:
         return jsonify({"erro": "Cliente sem telefone cadastrado."}), 400
-    resultado = enviar_whatsapp(
-        os_obj.cliente.telefone, mensagem_os_pronta(os_obj))
+    from uuid import uuid4
+
+    from app.services.message_templates import render_template
+    from app.services.notifications import enqueue_whatsapp, process_notification
+    from app.services.order_notifications import _context
+    context = _context(os_obj)
+    event_type = f"os_status_{os_obj.status}"
+    _, message = render_template(
+        event_type, "whatsapp", context,
+        default_body=f"Olá, {context['cliente']}! A OS #{context['os_id']} está em: {context['status']}.",
+        organization_id=os_obj.organization_id,
+    )
+    notification, _ = enqueue_whatsapp(
+        os_obj.organization_id, os_obj.cliente.telefone, message, event_type,
+        f"manual-os-{os_obj.id}-{uuid4().hex}", os_id=os_obj.id, template_context=context,
+    )
+    notification = process_notification(notification.id)
+    resultado = notification.payload.get("last_result", {})
     return jsonify(resultado), 200

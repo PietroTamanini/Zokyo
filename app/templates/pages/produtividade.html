@@ -30,8 +30,10 @@
   .tech-name { color: var(--text); font-weight: 700; }
   .tech-sub { display: block; margin-top: 2px; color: var(--text-3); font-size: 11px; font-weight: 500; }
   .productivity-progress { min-width: 92px; }
-  .productivity-progress-bar { height: 6px; margin-bottom: 5px; overflow: hidden; border-radius: 99px; background: var(--surface3); }
-  .productivity-progress-bar span { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
+  .productivity-progress-bar { display: block; appearance: none; border: 0; width: 100%; height: 6px; margin-bottom: 5px; overflow: hidden; border-radius: 99px; background: var(--surface3); }
+  .productivity-progress-bar::-webkit-progress-bar { background: var(--surface3); }
+  .productivity-progress-bar::-webkit-progress-value { background: var(--blue); }
+  .productivity-progress-bar::-moz-progress-bar { background: var(--blue); }
   .productivity-progress-label { color: var(--text-3); font-size: 11px; }
   .productivity-status-list { display: grid; gap: 9px; padding: 16px 20px 20px; }
   .productivity-status-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); transition: border-color .15s, background .15s; }
@@ -59,6 +61,10 @@
     <div class="productivity-context">Acompanhamento da operação</div>
   </header>
 
+  <form method="get" class="filter-bar mb20"><label for="productivity-period">Período de entrada das OS</label><select name="period" id="productivity-period">
+    {% for value,label in [('all','Todo o histórico'),('hoje','Hoje'),('this_month','Este mês'),('last_month','Mês anterior'),('this_year','Este ano')] %}<option value="{{ value }}" {% if period == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select><button class="btn btn-primary" type="submit">Filtrar</button></form>
+  <p class="muted-sm">Tempo médio entre entrada e saída efetivas das OS entregues, incluindo períodos de espera. Datas ausentes ou inconsistentes não entram na média.</p>
   <section class="stats-grid productivity-stats" aria-label="Resumo da produtividade">
     <div class="stat-card c-blue">
       <div class="stat-icon"><svg class="ui-icon" aria-hidden="true"><use href="#i-clipboard"></use></svg></div>
@@ -85,12 +91,12 @@
       <div class="card-header">
         <div>
           <div class="card-title" id="technicians-title"><svg class="ui-icon" aria-hidden="true"><use href="#i-users"></use></svg>Desempenho por técnico</div>
-          <small>Volume de ordens e receita paga acumulada</small>
+          <small>Volume de ordens e tempo de atendimento</small>
         </div>
       </div>
       <div class="table-wrap productivity-table">
         <table>
-          <thead><tr><th>Técnico</th><th>Total</th><th>Abertas</th><th>Entregues</th><th>Atrasadas</th><th>Receita paga</th></tr></thead>
+          <thead><tr><th>Técnico</th><th>Total</th><th>Abertas</th><th>Entregues</th><th>Atrasadas</th><th>Tempo médio</th>{% if can_permission('financeiro.view') %}<th>Recebimentos das OS selecionadas</th>{% endif %}</tr></thead>
           <tbody>
             {% for nome, row in by_tech.items()|sort %}
             {% set completion = ((row.entregues / row.total * 100) if row.total else 0)|round(0) %}
@@ -98,12 +104,12 @@
               <td><div class="tech-cell"><span class="tech-avatar" aria-hidden="true">{{ nome[:1] }}</span><span><span class="tech-name">{{ nome }}</span><span class="tech-sub">{{ completion|int }}% entregues</span></span></div></td>
               <td class="td-mono td-strong">{{ row.total }}</td>
               <td class="td-mono">{{ row.abertas }}</td>
-              <td class="productivity-progress"><div class="productivity-progress-bar" aria-label="{{ completion|int }}% das ordens entregues"><span style="width: {{ completion }}%"></span></div><span class="productivity-progress-label">{{ row.entregues }} entregues</span></td>
+              <td class="productivity-progress"><progress class="productivity-progress-bar" value="{{ completion|int }}" max="100" aria-label="{{ completion|int }}% das ordens entregues"></progress><span class="productivity-progress-label">{{ row.entregues }} entregues</span></td>
               <td class="td-mono {{ 'txt-red' if row.atrasadas else '' }}">{{ row.atrasadas }}</td>
-              <td class="td-mono">{{ row.receita|moeda }}</td>
+              <td class="td-mono">{{ row.tempo_medio_horas }} h ({{ row.concluidas_com_tempo }} OS)</td>{% if can_permission('financeiro.view') %}<td class="td-mono">{{ row.receita|moeda }}</td>{% endif %}
             </tr>
             {% else %}
-            <tr><td colspan="6"><div class="productivity-empty"><strong>Nenhum técnico com ordens</strong>Os dados aparecerão aqui quando houver movimentação.</div></td></tr>
+            <tr><td colspan="{{ 7 if can_permission('financeiro.view') else 6 }}"><div class="productivity-empty"><strong>Nenhum técnico com ordens</strong>Os dados aparecerão aqui quando houver movimentação.</div></td></tr>
             {% endfor %}
           </tbody>
         </table>

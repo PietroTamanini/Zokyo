@@ -23,6 +23,7 @@
         </div>
       </div>
 
+      {% if produto.localizacao %}<p>Localização livre: {{ produto.localizacao }}</p>{% endif %}
       <div class="zokyo-detail-grid">
         <div>
           <span>Código</span>
@@ -34,7 +35,7 @@
         </div>
         <div>
           <span>Localização</span>
-          <strong>{{ produto.localizacao or '-' }}</strong>
+          <strong>{{ produto.localizacao_formatada or '-' }}</strong>
         </div>
         <div>
           <span>Fornecedor</span>

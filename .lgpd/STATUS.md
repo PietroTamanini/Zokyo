@@ -3,7 +3,7 @@
 **Projeto:** Zokyo  
 **Cenário:** C — híbrido (legado + novas funcionalidades)  
 **Início:** 2026-11-06  
-**Última atualização:** 2026-11-06  
+**Última atualização:** 2026-11-08
 **Encarregado:** pendente de designação
 
 **Contexto informado:** assistências previstas como controladoras dos próprios dados; Zokyo principalmente como operadora; infraestrutura local no Brasil planejada; acesso possível por menores.
@@ -48,6 +48,12 @@
 ## Gaps abertos
 
 Ver `.lgpd/gaps.md` — 7 críticos, 9 altos e 4 médios; a implementação do ECA Digital continua pendente.
+
+## Continuidade — 2026-11-08
+
+- Corrigida a retenção de tokens: prazo após expiração/uso para recuperação e expiração/revogação para portal. Criação antiga não basta; tokens válidos, encerrados recentemente, no limite exato e de outra assistência são preservados. Contagem e limpeza usam os mesmos critérios; execução exige política ativa e aprovada.
+- Corrigida a permissão do endpoint global `privacy.platform_retention`, que impedia salvar a política já implementada. O administrador tenant continua bloqueado; a migration `0056` já existe, mas não foi aplicada/verificada nesta revisão.
+- 30 testes focados aprovados em SQLite: retenção, workflows LGPD, recuperação de senha e portal. Sem ativação de retenção, eliminação operacional, publicação jurídica ou deploy. Validação MariaDB e suíte geral não executadas nesta revisão.
 
 ## Histórico do checkpoint L1
 

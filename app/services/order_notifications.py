@@ -77,6 +77,7 @@ def queue_order_event(order, event_type: str, idempotency_key: str) -> list:
             event_type,
             f"{idempotency_key}-whatsapp",
             os_id=order.id,
+            template_context=context,
         )
         queued.append(item)
     return queued

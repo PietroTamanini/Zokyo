@@ -55,6 +55,8 @@ Estado revisado em 2026-11-02. As páginas principais foram auditadas com Playwr
 - `/api/defeitos`
 - `/api/logs`
 - `/api/whatsapp/status`
+- `/api/whatsapp/conexao` — POST administrativo, consulta Meta sem enviar
+- `/api/whatsapp/webhook` — GET de verificação e POST assinado pela Meta
 - `/api/whatsapp/teste`
 - `/api/public/os-consulta`
 - `/api/cash/*`
@@ -73,3 +75,31 @@ Requisicoes mutantes exigem CSRF.
 - `POST /platform/companies/<organization_id>/settings/privacy/clients/<client_id>/remove-registration` — exige CSRF e motivo categorizado; remove identificadores cadastrais quando não há OS, laudo ou coleta vinculada, sem declarar anonimização integral.
 
 Essas rotas exigem super admin sem vínculo com empresa. O `organization_id` da URL é validado junto ao `client_id` em todas as operações.
+
+## Equipamentos e manutenção local — 2026-11-14
+
+Migration necessária: `20261114_0060`. O módulo usa as permissões de clientes, com permissão adicional de OS nos vínculos. Ver [regras e rotas detalhadas](EQUIPAMENTOS_MANUTENCAO.md).
+
+- `GET /equipamentos`: cadastro, busca, filtro por cliente e lembretes locais.
+- `GET/POST /equipamentos/novo` e `/equipamentos/<id>/editar`: cadastro e programação opcional.
+- `GET /equipamentos/<id>`: ficha e histórico vinculado.
+- `POST /equipamentos/<id>/ativar`, `/desativar` e `/manutencao`: disponibilidade e conclusão de manutenção vencida/de hoje.
+- `POST /equipamentos/<id>/vincular-os`: vínculo explícito sem substituir associação existente.
+- `GET /equipamentos/<id>/nova-os`: formulário preenchido; criação continua no POST de OS existente.
+- `POST /api/os` e `/api/v1/os`: aceitam `equipamento_id` opcional; retornos em garantia preservam identidade da origem.
+
+O dashboard apresenta validade dos lotes e ranking por unidades consumidas. `/produtividade?period=...` filtra por período de entrada e apresenta tempo médio efetivo por técnico. Os relatórios HTML/Excel/PDF incluem comparação com período anterior.
+
+## Área web do cliente — 2026-11-14
+
+- `GET /cliente`: entrada pública ou histórico mediante sessão própria.
+- `GET /cliente/acesso/<chave>` e `POST /cliente/entrar`: confirmação e admissão com token `client`.
+- `POST /cliente/sair`: encerra a sessão.
+- `GET /cliente/os/<id>`, `/cliente/cobrancas` e `/cliente/os/<id>/comprovante`: dados/documento públicos autorizados ao cliente.
+- `GET/POST /cliente/solicitar`: formulário e criação de solicitação numerada.
+
+A finalidade `client` também é obrigatória na API `/api/v1/client/*`; links `tracking`/`budget` não abrem histórico completo. Toda mutação web exige CSRF. Ver [contrato e limites](AREA_CLIENTE.md).
+
+## Filtros de endereço do estoque — 2026-11-14
+
+`/estoque` e `/produtos` aceitam `corredor`, `prateleira` e `posicao`, combinados e preservados na paginação; não há rota nova. Cadastro/edição de produtos e seus aliases de API recebem os campos opcionais. [Contrato](LOCALIZACAO_ESTOQUE.md).

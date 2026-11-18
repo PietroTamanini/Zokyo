@@ -30,6 +30,10 @@
 
 <form method="POST" action="{{ url_for('pages.os_atualizar', id=os.id) if os else url_for('pages.os_criar') }}" data-os-form>
 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+{% if not os and fd.get('equipamento_id') %}
+<input type="hidden" name="equipamento_id" value="{{ fd.get('equipamento_id') }}">
+<div class="alert a-blue">Esta OS será vinculada ao equipamento cadastrado #{{ fd.get('equipamento_id') }}. Os dados desta entrada serão preservados no histórico.</div>
+{% endif %}
 <input type="hidden" name="opening_duration_seconds" id="opening-duration-seconds" value="">
 
 <div class="os-fastbar" data-fastbar>

@@ -5,7 +5,9 @@ from .coleta import STATUS_COLETA, STATUS_COLETA_LABELS, ColetaAgendada
 from .configuracao import Configuracao
 from .defeito_padrao import DefeitoPadrao
 from .empresa import Organization
+from .equipamento import Equipamento
 from .evento_log import EventoLog, registrar
+from .feedback import FeedbackAggregate
 from .fornecedor import Fornecedor
 from .inventario import InventarioAjuste, InventarioItem, InventarioSessao, pecas_inventario
 from .inventory import InventoryLot, InventoryMovement, StockReservation
@@ -33,10 +35,18 @@ from .password_reset import PasswordResetToken
 from .peca import Peca
 from .platform_setting import PlatformSetting
 from .portal import PortalToken
-from .privacy import ConsentRecord, DataSubjectRequest, DataSubjectRequestRevision, PrivacyIncident, PrivacyIncidentRevision
+from .privacy import (
+    ConsentRecord,
+    DataSubjectRequest,
+    DataSubjectRequestRevision,
+    PrivacyIncident,
+    PrivacyIncidentRevision,
+)
+from .purchase_request import PurchaseRequest, PurchaseRequestLine
 from .retention import PlatformRetentionPolicy, RetentionPolicy
 from .saved_report import SavedReport
 from .service_checklist import ServiceChecklistTemplate
+from .service_execution import ServiceExecution
 from .tenant_site import TenantSite
 from .transacao import Transacao
 from .user_invite import UserInvite
@@ -53,7 +63,7 @@ __all__ = [
     "LAUDO_STATUS","LAUDO_STATUS_LABELS","LAUDO_TIPOS","LAUDO_TIPOS_LABELS",
     "LAUDO_FOTO_TIPOS","LAUDO_FOTO_TIPOS_LABELS",
     "PasswordResetToken",
-    "Organization",
+    "Organization", "Equipamento",
     "PortalToken",
     "PlatformSetting",
     "BillingEvent","OrganizationSubscription","Plan",
@@ -65,11 +75,14 @@ __all__ = [
     "InventoryLot","InventoryMovement","StockReservation",
     "InventarioSessao","InventarioItem","InventarioAjuste","pecas_inventario",
     "ServiceChecklistTemplate",
+    "ServiceExecution",
     "MessageTemplate",
     "UserInvite",
     "SavedReport",
     "OperationalAlert","OperationalHeartbeat",
     "OrderSignature",
+    "FeedbackAggregate",
+    "PurchaseRequest", "PurchaseRequestLine",
     "TenantSite",
     "CaixaSessao","CaixaMovimento","STATUS_CAIXA","TIPO_CAIXA_MOVIMENTO",
 ]

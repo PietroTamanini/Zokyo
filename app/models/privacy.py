@@ -1,6 +1,7 @@
 """Registros operacionais de privacidade e atendimento ao titular."""
 import json
 from datetime import datetime, timezone
+
 from sqlalchemy import event
 
 from app.extensions import db

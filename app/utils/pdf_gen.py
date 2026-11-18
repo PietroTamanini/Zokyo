@@ -22,7 +22,7 @@ def _pdf_via_reportlab(os_obj) -> bytes:
     from reportlab.pdfgen import canvas
 
     models = __import__("app.models", fromlist=["Configuracao"])
-    cfg = models.Configuracao.get()
+    cfg = models.Configuracao.get(getattr(os_obj, "organization_id", None))
     cliente = getattr(os_obj, "cliente", None)
     codigo_os = getattr(os_obj, "codigo_os", f"{getattr(os_obj, 'id', 0):04d}")
     page_w, page_h = landscape(A4)
@@ -127,8 +127,9 @@ def _pdf_via_reportlab(os_obj) -> bytes:
                         break
                 current = chunk
             else:
-                if current:
-                    lines.append(current)
+                # Aqui current nunca esta vazio: com current vazio, candidate
+                # seria a propria palavra e cairia em um dos ramos acima.
+                lines.append(current)
                 current = word
             if len(lines) >= max_lines:
                 break
@@ -181,17 +182,17 @@ def _pdf_via_reportlab(os_obj) -> bytes:
                 if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
                     return None
             import requests
-            response = requests.get(raw, timeout=2, allow_redirects=False, stream=True)
-            content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-            content_length = int(response.headers.get("content-length") or 0)
-            if response.status_code != 200 or content_type not in {"image/png", "image/jpeg", "image/webp"}:
-                return None
-            if content_length and content_length > 1_000_000:
-                return None
-            data = response.raw.read(1_000_001, decode_content=True)
-            return io.BytesIO(data) if len(data) <= 1_000_000 else None
-        except Exception as exc:
-            logger.warning("Logo externo da OS não pôde ser carregado: %s", exc)
+            with requests.get(raw, timeout=2, allow_redirects=False, stream=True) as response:
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                content_length = int(response.headers.get("content-length") or 0)
+                if response.status_code != 200 or content_type not in {"image/png", "image/jpeg", "image/webp"}:
+                    return None
+                if content_length and content_length > 1_000_000:
+                    return None
+                data = response.raw.read(1_000_001, decode_content=True)
+                return io.BytesIO(data) if len(data) <= 1_000_000 else None
+        except Exception:
+            logger.warning("Logo externo da OS não pôde ser carregado.")
             return None
 
     resolved_logo = logo_path()

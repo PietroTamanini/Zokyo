@@ -36,6 +36,13 @@
           </div>
         </div>
 
+        <div class="form-row fr3">
+          {% for name,label in [('corredor','Corredor'),('prateleira','Prateleira'),('posicao','Posição')] %}
+          <div class="form-group"><label>{{ label }}</label><input type="text" name="{{ name }}" maxlength="50" value="{{ (produto|attr(name) or '') if editando else '' }}"></div>
+          {% endfor %}
+        </div>
+        <p>Endereço principal da peça. Os campos são opcionais; a localização livre continua preservada separadamente.</p>
+
         <div class="form-row fr4">
           {% if not editando %}
           <div class="form-group">

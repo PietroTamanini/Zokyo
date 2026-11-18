@@ -26,7 +26,7 @@ class SecureBackupTests(unittest.TestCase):
                 with patch.object(backup_secure.backup_database, "resolve_mysqldump", return_value="mysqldump"):
                     with patch.object(backup_secure.backup_database, "run_dump", side_effect=fake_dump):
                         encrypted = backup_secure.create_secure_database_backup(
-                            "mysql+pymysql://user:pass@db/zokyo", output,
+                            "mysql+pymysql://user:pass@db/zokyo", output,  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
                         )
                 self.assertTrue(encrypted.name.endswith(".sql.gz.enc"))
                 self.assertEqual({path.name for path in output.iterdir()}, {

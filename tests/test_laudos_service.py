@@ -169,7 +169,8 @@ def test_usuario_de_outra_organizacao_nao_acessa_laudo_por_id():
     assert client.get(f"/laudos/{laudo_id}").status_code == 404
 
 
-def test_finaliza_gera_pdf_hash_e_numero():
+@pytest.mark.parametrize("preassigned", [False, True])
+def test_finaliza_gera_pdf_hash_e_numero(preassigned):
     app = make_app()
     with app.app_context():
         db.drop_all()
@@ -197,11 +198,16 @@ def test_finaliza_gera_pdf_hash_e_numero():
             ))
         db.session.commit()
 
+        if preassigned:
+            laudo.numero = "LAU-2026-000999"
+            laudo.ano = 2026
         finalizar_laudo(laudo, usuario)
         pdf = safe_file_path(laudo.pdf_path).read_bytes()
 
         assert laudo.status == "finalized"
         assert laudo.numero.startswith("LAU-")
+        if preassigned:
+            assert laudo.numero == "LAU-2026-000999"
         assert len(laudo.pdf_sha256) == 64
         assert pdf.startswith(b"%PDF")
 
@@ -840,3 +846,41 @@ def test_guardas_de_foto_pdf_finalizacao_e_cancelamento(monkeypatch):
         with pytest.raises(ValueError, match="dados completos"):
             laudo.motivo_cancelamento = ""
             gerar_comprovante_cancelamento(laudo)
+
+
+def test_cleanup_failure_logs_without_masking_original_error(monkeypatch, tmp_path):
+    from pathlib import Path
+    from unittest.mock import Mock
+
+    app = make_app()
+    app.config["REPORTS_UPLOAD_FOLDER"] = str(tmp_path)
+    with app.app_context():
+        db.create_all()
+        usuario, _, order = seed_base()
+        laudo = criar_rascunho(order.id, usuario)
+        atualizar_laudo(laudo, {"inspecao_visual": "Integro", "testes_realizados": "Teste", "diagnostico_tecnico": "Diagnostico", "conclusao_tecnica": "Conclusao", "estado_final": "Aguardando"}, usuario)
+        db.session.flush()
+        for index, kind in enumerate(LAUDO_FOTOS_OBRIGATORIAS):
+            db.session.add(LaudoFoto(laudo_id=laudo.id, tipo=kind, ordem=index, storage_key=f"1/{laudo.public_uuid}/{kind}.jpg", mime_type="image/jpeg", tamanho_bytes=1, sha256="0" * 64, usuario_id=usuario.id))
+        db.session.commit()
+        record_id = laudo.id
+        monkeypatch.setattr("app.services.laudos.gerar_pdf_laudo", lambda *_: b"synthetic-pdf")
+        def fail_upload(*_):
+            raise RuntimeError("upstream unavailable")
+        monkeypatch.setattr("app.services.object_storage.put", fail_upload)
+        warning = Mock()
+        monkeypatch.setattr("app.services.laudos.logger.warning", warning)
+        original = Path.unlink
+        def fail_cleanup(path, *args, **kwargs):
+            if path.suffix == ".pdf":
+                raise OSError("filesystem unavailable")
+            return original(path, *args, **kwargs)
+        monkeypatch.setattr(Path, "unlink", fail_cleanup)
+        with pytest.raises(RuntimeError, match="upstream unavailable"):
+            finalizar_laudo(laudo, usuario)
+        warning.assert_called_once()
+        assert "Falha ao limpar PDF apos rollback" in warning.call_args.args[0]
+        db.session.expire_all()
+        assert db.session.get(type(laudo), record_id).status == "draft"
+        db.session.remove()
+        db.drop_all()

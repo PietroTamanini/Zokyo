@@ -6,11 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts import backup_storage
 from scripts.secure_storage import (
     create_encrypted_storage_backup,
     restore_encrypted_storage_backup,
 )
-from scripts import backup_storage
 
 
 class SecureStorageTests(unittest.TestCase):

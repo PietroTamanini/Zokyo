@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Equipamento #{{ equipment.id }} — Zokyo{% endblock %}
+{% block breadcrumb %}Equipamentos / Detalhe{% endblock %}
+{% block content %}
+<div class="page-header"><div><h1 class="page-title">{{ equipment.tipo_aparelho }} {{ equipment.marca or '' }} {{ equipment.modelo or '' }}</h1><p>{{ equipment.cliente.nome }} — {{ 'Ativo' if equipment.ativo else 'Inativo' }}</p></div><a class="btn btn-ghost" href="{{ url_for('equipment.index') }}">Voltar</a></div>
+<section class="card card-body mb20"><p>Número de série: {{ equipment.numero_serie or 'Não informado' }}</p>
+<p>Última manutenção: {{ equipment.ultima_manutencao.strftime('%d/%m/%Y') if equipment.ultima_manutencao else 'Não registrada' }}</p><p>Próxima manutenção: {{ equipment.proxima_manutencao.strftime('%d/%m/%Y') if equipment.proxima_manutencao else 'Não programada' }}</p><p>Intervalo: {{ equipment.intervalo_manutencao_dias or 'Sem repetição' }}{% if equipment.intervalo_manutencao_dias %} dias{% endif %}</p>
+{% if can_permission('clientes.manage') %}<div class="flex-gap"><a class="btn btn-outline" href="{{ url_for('equipment.edit', id=equipment.id) }}">Editar cadastro e programação</a>
+<form method="post" action="{{ url_for('equipment.action', id=equipment.id, action='desativar' if equipment.ativo else 'ativar') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline" type="submit">{{ 'Desativar' if equipment.ativo else 'Reativar' }}</button></form>
+{% if equipment.ativo and equipment.proxima_manutencao %}<form method="post" action="{{ url_for('equipment.action', id=equipment.id, action='manutencao') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary" type="submit">Registrar manutenção concluída</button></form>{% endif %}</div>{% endif %}</section>
+{% if can_permission('os.manage') and equipment.ativo %}<a class="btn btn-primary mb20" href="{{ url_for('equipment.new_order', id=equipment.id) }}">Abrir OS deste equipamento</a>{% endif %}
+{% if can_permission('os.view') %}<section class="card mb20"><div class="card-header"><h2 class="card-title">Histórico de ordens de serviço</h2></div><div class="card-body"><p>As informações registradas em cada entrada são preservadas, mesmo quando este cadastro é atualizado.</p>
+{% for order in orders %}<p><a href="{{ url_for('pages.os_detalhe', id=order.id) }}">OS {{ order.codigo_os }} — {{ order.status }} — {{ order.data_entrada.strftime('%d/%m/%Y') }}</a></p>{% else %}<p>Nenhuma OS vinculada.</p>{% endfor %}</div></section>{% endif %}
+{% if can_permission('clientes.manage') and can_permission('os.manage') and equipment.ativo %}<section class="card card-body"><h2 class="card-title">Vincular OS anterior</h2><p>Confira o aparelho antes de vincular. A OS deve ser do mesmo cliente e assistência. Um vínculo existente não será substituído.</p>
+<form method="post" action="{{ url_for('equipment.attach', id=equipment.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><div class="form-group"><label for="equipment-order">ID interno da OS</label><input type="number" id="equipment-order" name="os_id" min="1" max="2147483647" required></div><button class="btn btn-outline" type="submit">Vincular ao histórico</button></form></section>{% endif %}
+{% endblock %}

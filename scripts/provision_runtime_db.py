@@ -4,7 +4,6 @@ import re
 
 import pymysql
 
-
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 
 

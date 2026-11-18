@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import uuid
 from dataclasses import dataclass
@@ -126,7 +127,11 @@ def _asaas_base_url() -> str:
 
 
 def _asaas_timeout() -> float:
-    return float(current_app.config.get("ASAAS_TIMEOUT", 15))
+    try:
+        timeout = float(current_app.config.get("ASAAS_TIMEOUT", 15))
+    except (TypeError, ValueError):
+        return 15.0
+    return timeout if math.isfinite(timeout) and timeout > 0 else 15.0
 
 
 def _asaas_headers() -> dict[str, str]:
@@ -148,23 +153,25 @@ def _asaas_request(method: str, path: str, **kwargs) -> dict:
             f"{_asaas_base_url()}{path}",
             headers=_asaas_headers(),
             timeout=_asaas_timeout(),
+            allow_redirects=False,
             **kwargs,
         )
     except requests.RequestException as exc:
         raise PaymentGatewayError("Falha de comunicação com o Asaas.") from exc
 
-    if response.status_code >= 400:
-        try:
-            payload = response.json()
-        except ValueError:
-            payload = {"message": response.text[:300]}
-        errors = payload.get("errors") if isinstance(payload, dict) else None
-        message = "; ".join(item.get("description", "") for item in errors or [] if isinstance(item, dict))
-        raise PaymentGatewayError(message or payload.get("message") or "Asaas recusou a cobrança.")
     try:
-        return response.json()
+        payload = response.json()
     except ValueError as exc:
         raise PaymentGatewayError("Asaas retornou uma resposta inválida.") from exc
+    if response.status_code >= 300:
+        errors = payload.get("errors") if isinstance(payload, dict) else None
+        errors = errors if isinstance(errors, list) else []
+        message = "; ".join(str(item.get("description") or "") for item in errors if isinstance(item, dict))
+        fallback = payload.get("message") if isinstance(payload, dict) else None
+        raise PaymentGatewayError(str(message or fallback or "Asaas recusou a cobrança.")[:400])
+    if not isinstance(payload, dict):
+        raise PaymentGatewayError("Asaas retornou uma resposta inválida.")
+    return payload
 
 
 def _billing_customer(transacao: Transacao):

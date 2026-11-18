@@ -1,4 +1,5 @@
 """Planos e assinaturas no admin global."""
+import math
 
 from flask import abort
 
@@ -18,8 +19,10 @@ PLAN_BILLING_CYCLES = {
 def _hosting_percentage(form, current: Plan | None = None) -> float:
     value = form.get("hospedagem_percentual", type=float)
     if value is None:
+        if form.get("hospedagem_percentual", "").strip():
+            raise ValueError("Informe um percentual de hospedagem numérico.")
         value = float(current.hospedagem_percentual or 0) if current else 0
-    if value is None or value < 0 or value > 1000:
+    if value is None or not math.isfinite(value) or value < 0 or value > 1000:
         raise ValueError("Informe um percentual de hospedagem entre 0 e 1000.")
     return value
 
@@ -41,8 +44,12 @@ def create_plan_from_form(form) -> Plan:
         value = form.get(key, type=int)
         if value is not None and value >= 0:
             limits[key] = value
-    price = form.get("preco_mensal", type=float) or 0
-    if price < 0:
+    price = form.get("preco_mensal", type=float)
+    if price is None:
+        if form.get("preco_mensal", "").strip():
+            abort(400)
+        price = 0
+    if not math.isfinite(price) or not 0 <= price <= 99_999_999.99:
         abort(400)
     try:
         hosting_percentage = _hosting_percentage(form)
@@ -76,7 +83,7 @@ def _plan_values_from_form(form, current: Plan | None = None) -> tuple[str, str,
         if value is not None and value >= 0:
             limits[key] = value
     price = form.get("preco_mensal", type=float)
-    if price is None or price < 0:
+    if price is None or not math.isfinite(price) or not 0 <= price <= 99_999_999.99:
         raise ValueError("Informe uma mensalidade válida.")
     hosting_percentage = _hosting_percentage(form, current)
     cycle = _billing_cycle(form, current)

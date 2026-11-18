@@ -18,15 +18,34 @@
   </form>
 </div>
 
+{% if nivel_usuario == 'admin' %}
+<div class="card mb20">
+  <div class="card-body">
+    <form id="agenda-bulk-assign" method="POST" action="{{ url_for('pages.agenda_atribuir') }}" class="flex-gap">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <label for="agenda-tecnico">Atribuir manualmente</label>
+      <select id="agenda-tecnico" name="tecnico_id">
+        <option value="">Escolha o técnico</option>
+        {% for item in tecnicos %}<option value="{{ item.id }}">{{ item.nome }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-primary btn-sm" type="submit" name="modo" value="manual">Atribuir ao técnico</button>
+      <button class="btn btn-outline btn-sm" type="submit" name="modo" value="automatico">Distribuir por especialidade e capacidade</button>
+    </form>
+    <p class="muted-xs mt10">Selecione até 100 ordens abertas nas listas abaixo. A distribuição automática usa os técnicos ativos, suas especialidades e o limite de OS abertas. Cada operação fica na auditoria.</p>
+  </div>
+</div>
+{% endif %}
+
 {% for title, rows, tone in [('Atrasadas', overdue, 'red'), ('Hoje', today, 'blue'), ('Próximas', upcoming, 'gray')] %}
 <div class="card mb20">
   <div class="card-header"><div class="card-title">{{ title }} · {{ rows|length }}</div></div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>OS</th><th>Cliente</th><th>Equipamento</th><th>Técnico</th><th>Status</th><th>Previsão</th><th>Tempo</th></tr></thead>
+      <thead><tr>{% if nivel_usuario == 'admin' %}<th>Selecionar</th>{% endif %}<th>OS</th><th>Cliente</th><th>Equipamento</th><th>Técnico</th><th>Status</th><th>Previsão</th><th>Tempo</th></tr></thead>
       <tbody>
         {% for os in rows %}
         <tr>
+          {% if nivel_usuario == 'admin' %}<td><input type="checkbox" name="os_ids" value="{{ os.id }}" form="agenda-bulk-assign" aria-label="Selecionar OS {{ os.codigo_os }}"></td>{% endif %}
           <td class="td-strong"><a href="{{ url_for('pages.os_detalhe', id=os.id) }}">#{{ os.codigo_os }}</a></td>
           <td>{{ os.cliente.nome if os.cliente else '-' }}</td>
           <td>{{ os.tipo_aparelho or '-' }} {{ os.marca or '' }} {{ os.modelo or '' }}</td>
@@ -36,7 +55,7 @@
           <td>{{ waiting_days(os) }} dia(s)</td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="td-empty">Nenhuma OS nesta faixa.</td></tr>
+        <tr><td colspan="{{ 8 if nivel_usuario == 'admin' else 7 }}" class="td-empty">Nenhuma OS nesta faixa.</td></tr>
         {% endfor %}
       </tbody>
     </table>

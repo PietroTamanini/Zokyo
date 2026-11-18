@@ -8,6 +8,7 @@
 __pycache__/
 *.pyc
 .coverage
+.coverage.*
 htmlcov/
 /.codex-tools/
 *.pyo

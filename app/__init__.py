@@ -13,13 +13,14 @@ Fixes aplicados:
   V-06 — APScheduler limpa tabelas de rate limit a cada 24h
   V-09 — Flag em memória evita SELECT em cada request após primeiro usuário criado
 """
+import os
 import secrets
 import threading
 import time
-import click
 from datetime import timedelta
 from pathlib import Path
 
+import click
 from flask import Flask, abort, g, jsonify, redirect, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -37,6 +38,13 @@ def create_app(config_name="default"):
     app = Flask(__name__)
     cfg_obj = config_map[config_name]
     app.config.from_object(cfg_obj)
+
+    from config import ProductionConfig, validate_database_backend
+    if cfg_obj is not ProductionConfig:
+        validate_database_backend(
+            app.config.get("SQLALCHEMY_DATABASE_URI", ""),
+            allow_test_sqlite=os.environ.get("ZOKYO_TEST_MODE") == "1",
+        )
 
     # Chama init_app da config (ProductionConfig valida segredos)
     if hasattr(cfg_obj, "init_app"):
@@ -144,9 +152,10 @@ def create_app(config_name="default"):
                 "platform.reset_tenant_admin_password", "platform.assign_subscription",
                 "platform.dashboard", "platform.companies", "platform.subscriptions", "platform.audit",
                 "platform.operations", "platform.company_settings", "platform.company_settings_save",
+                "platform.company_site_settings", "platform.company_site_action", "platform.company_site_preview",
                 "platform.company_settings_dashboard", "platform.company_settings_os_options",
                 "platform.company_settings_importacao",
-            } or bool(usuario and usuario.is_platform_admin and not usuario.organization_id),
+            } or can_manage_platform(usuario),
         )
 
     @app.context_processor
@@ -229,6 +238,10 @@ def create_app(config_name="default"):
         """CSRF protection para métodos mutantes."""
         if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
             return
+        payload = request.get_json(silent=True)
+        if (request.is_json and request.get_data() and request.endpoint != "whatsapp.webhook"
+                and not isinstance(payload, dict)):
+            abort(400, description="O corpo JSON deve ser um objeto válido.")
         if request.endpoint in app.config.get("CSRF_EXEMPT_ENDPOINTS", set()):
             return
         if (request.path or "").startswith("/api/v1/") and request.headers.get("Authorization", "").lower().startswith("bearer "):
@@ -237,14 +250,14 @@ def create_app(config_name="default"):
             return
         if request.path.startswith("/api/") and session.get("nivel") == "consulta":
             return _error_response(403, "Acesso negado")
-        token    = session.get("_csrf_token")
+        token = session.get("_csrf_token")
         supplied = (
             request.form.get("_csrf_token")
             or request.headers.get("X-CSRFToken")
             or request.headers.get("X-CSRF-Token")
-            or (request.get_json(silent=True) or {}).get("_csrf_token")
+            or (payload.get("_csrf_token") if isinstance(payload, dict) else None)
         )
-        if not token or not supplied or not secrets.compare_digest(
+        if not isinstance(token, str) or not isinstance(supplied, str) or not token or not supplied or not secrets.compare_digest(
             token.encode(), supplied.encode()
         ):
             abort(400, description="CSRF token inválido ou ausente.")
@@ -274,13 +287,14 @@ def create_app(config_name="default"):
             return
         if organization:
             g.organization_id = organization.id
+            g.host_organization_id = organization.id
             g.current_organization = organization
 
     @app.before_request
     def verificar_inatividade():
         """M06: invalida sessão após 30 minutos de inatividade."""
         INACTIVITY_SECONDS = 30 * 60
-        if "usuario_id" not in session:
+        if (request.endpoint or "").startswith("client_portal.") or "usuario_id" not in session:
             return
         last_active = session.get("_last_active", 0)
         now = time.time()
@@ -309,7 +323,7 @@ def create_app(config_name="default"):
 
         # Pula para rotas que não precisam de usuário carregado
         ep = request.endpoint or ""
-        if ep.startswith("static") or ep in (
+        if ep.startswith(("static", "client_portal.")) or ep in (
             "auth.login_page", "auth.login_post", "auth.platform_login_page", "auth.platform_login_post",
             "auth.primeiro_acesso_page", "auth.primeiro_acesso_post",
             "auth.logout",
@@ -340,7 +354,8 @@ def create_app(config_name="default"):
         if u.organization_id and (not organization or not organization.ativo):
             session.clear()
             return redirect(url_for("auth.login_page"))
-        if not u.organization_id and not u.is_platform_admin:
+        from app.admin.security import can_manage_platform
+        if not u.organization_id and not can_manage_platform(u):
             session.clear()
             return redirect(url_for("auth.login_page"))
 
@@ -369,6 +384,14 @@ def create_app(config_name="default"):
             g.organization_id = None
             g.current_organization = None
 
+        if u.must_change_password and ep not in {
+            "auth.primeiro_login_senha", "auth.logout", "auth.recuperar_senha",
+            "auth.redefinir_senha", "usuarios.alterar_senha",
+        } and not ep.startswith("static"):
+            if (request.path or "").startswith("/api/"):
+                return _error_response(403, "Altere sua senha temporária para continuar.")
+            return redirect(url_for("auth.primeiro_login_senha"))
+
         # Never turn a stale session into a privilege escalation. A session
         # with a lower role remains restricted until the user signs in again.
         role_rank = {"consulta": 0, "operacional": 1, "financeiro": 1, "admin": 2}
@@ -379,6 +402,7 @@ def create_app(config_name="default"):
         if (
             app.config.get("REQUIRE_ADMIN_2FA")
             and u.nivel == "admin"
+            and not u.must_change_password
             and not u.totp_enabled
             and ep not in {"auth.two_factor_setup", "auth.logout"}
         ):
@@ -411,6 +435,7 @@ def create_app(config_name="default"):
         # Fast path — sem DB após setup inicial
         skip = (
             (request.endpoint or "").startswith("static")
+            or (request.endpoint or "").startswith("client_portal.")
             or request.endpoint in (
                 "auth.primeiro_acesso_page", "auth.primeiro_acesso_post", "auth.register_page",
                 "auth.login_page", "auth.login_post", "auth.platform_login_page", "auth.platform_login_post",
@@ -419,6 +444,7 @@ def create_app(config_name="default"):
                 "client_api.consulta_os_publica",
                 "public_tracking.index",
                 "platform.sandbox_webhook", "platform.asaas_webhook",
+                "whatsapp.webhook",
                 "privacy.subject_request", "privacy.subject_request_for_organization",
                 "pages.service_worker", "health.healthz", "health.readyz", "health.metrics",
             )
@@ -447,6 +473,7 @@ def create_app(config_name="default"):
             "auth.platform_login_page",
             "auth.platform_login_post",
             "auth.logout",
+            "client_portal.login", "client_portal.logout",
             "auth.two_factor_challenge",
             "auth.two_factor_setup",
             "auth.primeiro_acesso_post",
@@ -493,7 +520,12 @@ def create_app(config_name="default"):
         # X-Frame-Options
         response.headers["X-Frame-Options"] = "SAMEORIGIN" if allow_same_origin_frame else "DENY"
         # Referrer-Policy
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if (request.path == "/cliente" or request.path.startswith("/cliente/")
+                or request.path == "/api/v1/client" or request.path.startswith("/api/v1/client/")):
+            response.headers["Cache-Control"] = "no-store, private"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
         # X-XSS-Protection (browsers legados)
         response.headers["X-XSS-Protection"] = "1; mode=block"
         # Permissions-Policy
@@ -578,9 +610,11 @@ def create_app(config_name="default"):
     from app.routes.auth import auth_bp
     from app.routes.cash import cash_bp
     from app.routes.client_api import client_api_bp
+    from app.routes.client_portal import client_portal_bp
     from app.routes.clientes import clientes_bp
     from app.routes.configuracoes import cfg_bp
     from app.routes.defeitos_padrao import defeitos_bp
+    from app.routes.equipment import equipment_bp
     from app.routes.fornecedores import fornecedores_bp
     from app.routes.health import health_bp
     from app.routes.importacao import importacao_bp
@@ -600,12 +634,13 @@ def create_app(config_name="default"):
     from app.routes.site_config import site_config_bp
     from app.routes.transacoes import transacoes_bp
     from app.routes.usuarios import usuarios_bp
+    from app.routes.whatsapp import whatsapp_bp
 
     for bp in (
-        auth_bp, public_site_bp, pages_bp, clientes_bp, os_bp, pecas_bp,
+        auth_bp, public_site_bp, pages_bp, clientes_bp, os_bp, pecas_bp, equipment_bp,
         fornecedores_bp, transacoes_bp, usuarios_bp, defeitos_bp,
         cfg_bp, logs_bp, importacao_bp, laudos_bp, health_bp, portal_bp, relatorios_bp, platform_bp, privacy_bp,
-        client_api_bp, public_tracking_bp, site_config_bp, cash_bp, inventario_bp, onboarding_bp,
+        client_api_bp, client_portal_bp, public_tracking_bp, site_config_bp, cash_bp, inventario_bp, onboarding_bp, whatsapp_bp,
     ):
         app.register_blueprint(bp)
 
@@ -691,13 +726,13 @@ def create_app(config_name="default"):
     try:
         from apscheduler.schedulers.background import BackgroundScheduler
 
-        from app.services.notifications import process_pending_notifications
         from app.services.audit_integrity import assert_event_chain
+        from app.services.notifications import process_pending_notifications
         from app.services.privacy_deadlines import monitor_privacy_deadlines
         from app.services.retention import apply_active_policies
         from app.services.scheduled_reports import process_scheduled_reports
-        from app.utils.rate_limit import limpar_rate_limit_antigos
         from app.utils.import_files import cleanup_expired_imports
+        from app.utils.rate_limit import limpar_rate_limit_antigos
 
         scheduler = BackgroundScheduler(daemon=True)
         scheduler.add_job(

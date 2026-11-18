@@ -27,12 +27,12 @@ jobs:
           DATABASE_URL: "sqlite:///:memory:"
           SECRET_KEY: release-validation-secret  # pragma: allowlist secret
         run: |
-          pip install -r requirements-dev.txt
+          pip install -r requirements-prod.lock -r requirements-dev.txt
           npm ci
           ruff check app tests scripts
           pytest -q
           npm test
-          pip-audit -r requirements-prod.txt
+          pip-audit -r requirements-prod.lock
           npm audit --audit-level=low
       - name: Validate production readiness contract
         env:
@@ -46,12 +46,16 @@ jobs:
           METRICS_TOKEN: mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm  # pragma: allowlist secret
           BACKUP_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=  # pragma: allowlist secret
           REPORTS_UPLOAD_FOLDER: /var/lib/zokyo/uploads/reports
+          REDIS_URL: redis://redis:6379/0
           ALERT_EMAIL: ops@example.com
           SMTP_HOST: smtp.example.com
           MAIL_FROM: no-reply@example.com
           WHATSAPP_CLOUD_API_TOKEN: meta-release-token  # pragma: allowlist secret
           WHATSAPP_CLOUD_PHONE_NUMBER_ID: "1234567890"
           WHATSAPP_CLOUD_API_VERSION: v23.0
+          WHATSAPP_APP_SECRET: release-app-secret  # pragma: allowlist secret
+          WHATSAPP_WEBHOOK_VERIFY_TOKEN: release-verify-token  # pragma: allowlist secret
+          WHATSAPP_CLOUD_TEMPLATES: '{"os_status_pronto":{"name":"os_pronta"}}'
         run: python -m flask --app wsgi:app production-check --strict-integrations
       - name: Build container
         run: docker build -t zokyo:${GITHUB_REF_NAME} .

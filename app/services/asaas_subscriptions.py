@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+import math
 import os
 from datetime import date, timedelta
 
@@ -27,7 +28,7 @@ def _request(method: str, path: str, *, json=None, params=None):
     base, token = _settings()
     try:
         timeout = float(os.environ.get("ASAAS_TIMEOUT", "15"))
-        if timeout <= 0:
+        if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError
     except ValueError:
         timeout = 15.0
@@ -47,10 +48,13 @@ def _request(method: str, path: str, *, json=None, params=None):
         payload = response.json()
     except ValueError:
         payload = {}
-    if response.status_code >= 400:
-        errors = payload.get("errors") or []
-        detail = "; ".join(str(item.get("description", "")) for item in errors) or f"HTTP {response.status_code}"
+    if response.status_code >= 300:
+        errors = payload.get("errors") if isinstance(payload, dict) else None
+        errors = errors if isinstance(errors, list) else []
+        detail = "; ".join(str(item.get("description") or "") for item in errors if isinstance(item, dict)) or f"HTTP {response.status_code}"
         raise AsaasSubscriptionError(f"Asaas recusou a operação: {detail[:400]}")
+    if not isinstance(payload, dict):
+        raise AsaasSubscriptionError("Asaas retornou uma resposta inválida.")
     return payload
 
 
@@ -78,17 +82,17 @@ def ensure_customer(subscription, organization, admin, document: str) -> str:
 
 
 def create_subscription(subscription, organization, admin, document: str, billing_type="UNDEFINED", trial_days=7):
-    customer_id = ensure_customer(subscription, organization, admin, document)
-    plan = subscription.plan
-    monthly_price = subscription.preco_mensal_cobrado
-    if monthly_price <= 0:
-        raise AsaasSubscriptionError("O plano não possui preço recorrente configurado.")
     if billing_type not in {"UNDEFINED", "BOLETO", "CREDIT_CARD", "PIX"}:
         raise AsaasSubscriptionError("Forma de pagamento invalida.")
     try:
         trial_days = max(0, min(int(trial_days), 90))
     except (TypeError, ValueError):
         raise AsaasSubscriptionError("Periodo de teste invalido.") from None
+    plan = subscription.plan
+    monthly_price = subscription.preco_mensal_cobrado
+    if monthly_price <= 0:
+        raise AsaasSubscriptionError("O plano não possui preço recorrente configurado.")
+    customer_id = ensure_customer(subscription, organization, admin, document)
     result = _request("POST", "/subscriptions", json={
         "customer": customer_id,
         "billingType": billing_type,
@@ -98,7 +102,10 @@ def create_subscription(subscription, organization, admin, document: str, billin
         "description": f"Zokyo - plano {plan.nome}{' + hospedagem do site' if subscription.site_hospedado else ''}",
         "externalReference": f"zokyo-org-{organization.id}",
     })
-    subscription.external_id = result.get("id")
+    subscription_id = result.get("id")
+    if not subscription_id:
+        raise AsaasSubscriptionError("Asaas não retornou o identificador da assinatura.")
+    subscription.external_id = subscription_id
     subscription.provider = "asaas"
     subscription.status = "trialing" if trial_days else "pending"
     subscription.checkout_url = None

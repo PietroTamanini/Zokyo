@@ -52,17 +52,19 @@ jobs:
           DATABASE_URL: "sqlite:///:memory:"
           SECRET_KEY: ci-secret-key  # pragma: allowlist secret
         run: |
+          coverage erase
           coverage run -m pytest -q
-          coverage report --fail-under=65
-          coverage report --include="app/models/*,app/services/*" --omit="app/services/cplus_firebird_importer.py" --fail-under=80
+          coverage combine
+          coverage report --fail-under=100
+          coverage report --include="app/models/*,app/services/*" --fail-under=100
       - name: Validate migrations command
         env:
           DATABASE_URL: "sqlite:///:memory:"
           SECRET_KEY: ci-secret-key  # pragma: allowlist secret
         run: |
           python -m flask --app wsgi:app db current
-          DATABASE_URL="sqlite:///ci-migrations.db" python -m flask --app wsgi:app db upgrade
-          test -f ci-migrations.db
+          DATABASE_URL="sqlite:///${RUNNER_TEMP}/zokyo-ci-migrations.db" python -m flask --app wsgi:app db upgrade
+          test -f "${RUNNER_TEMP}/zokyo-ci-migrations.db"
       - name: Validate production readiness contract
         env:
           FLASK_ENV: production
@@ -82,6 +84,9 @@ jobs:
           WHATSAPP_CLOUD_API_TOKEN: meta-ci-token  # pragma: allowlist secret
           WHATSAPP_CLOUD_PHONE_NUMBER_ID: "1234567890"
           WHATSAPP_CLOUD_API_VERSION: v23.0
+          WHATSAPP_APP_SECRET: ci-app-secret  # pragma: allowlist secret
+          WHATSAPP_WEBHOOK_VERIFY_TOKEN: ci-verify-token  # pragma: allowlist secret
+          WHATSAPP_CLOUD_TEMPLATES: '{"os_status_pronto":{"name":"os_pronta"}}'
         run: python -m flask --app wsgi:app production-check --strict-integrations
       - name: Upgrade clean MariaDB schema
         env:

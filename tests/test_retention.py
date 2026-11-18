@@ -1,10 +1,97 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app import create_app
 from app.extensions import db
-from app.models import EventoLog, Notification, Organization, PlatformRetentionPolicy, RetentionPolicy, UserSession, Usuario
-from app.services.retention import apply_active_policies, apply_platform_policy, apply_policy, count_candidates, count_platform_candidates
+from app.models import (
+    EventoLog,
+    Notification,
+    Organization,
+    PlatformRetentionPolicy,
+    RetentionPolicy,
+    UserSession,
+    Usuario,
+)
 from app.services.notifications import enqueue_email
+from app.services.retention import (
+    RESET_TOKEN_CATEGORY,
+    apply_active_policies,
+    apply_platform_policy,
+    apply_policy,
+    count_candidates,
+    count_platform_candidates,
+)
+
+
+@pytest.mark.parametrize("category", [RESET_TOKEN_CATEGORY, "portal_tokens"])
+def test_retencao_tokens_conta_prazo_desde_expiracao_ou_encerramento(category):
+    from app.models import Cliente, OrdemServico, PasswordResetToken, PortalToken
+
+    app = create_app("development")
+    app.config.update(TESTING=True)
+    with app.app_context():
+        db.drop_all()
+        db.create_all()
+        db.session.add_all([
+            Organization(id=1, nome="Teste", slug="teste"),
+            Organization(id=2, nome="Outra", slug="outra"),
+        ])
+        users = []
+        for org_id in (1, 2):
+            user = Usuario(organization_id=org_id, nome="Teste",
+                           email=f"token{org_id}@example.test", nivel="admin")
+            user.set_senha("Senha!123")
+            db.session.add(user)
+            db.session.flush()
+            customer = Cliente(organization_id=org_id, nome="Teste")
+            db.session.add(customer)
+            db.session.flush()
+            order = OrdemServico(organization_id=org_id, cliente_id=customer.id, usuario_id=user.id)
+            db.session.add(order)
+            db.session.flush()
+            users.append((user.id, order.id))
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(days=90)
+        old = now - timedelta(days=120)
+        recent = now - timedelta(days=1)
+        future = now + timedelta(days=1)
+        model = PasswordResetToken if category == RESET_TOKEN_CATEGORY else PortalToken
+        terminal_field = "usado_em" if model is PasswordResetToken else "revogado_em"
+        cases = [
+            ("expired", 1, old, None),
+            ("ended", 1, future, old),
+            ("active", 1, future, None),
+            ("recent-expiry", 1, recent, None),
+            ("recent-end", 1, future, recent),
+            ("boundary", 1, cutoff, None),
+            ("boundary-end", 1, future, cutoff),
+            ("other", 2, old, None),
+        ]
+        for key, org_id, expires, ended in cases:
+            user_id, order_id = users[org_id - 1]
+            fields = {"usuario_id": user_id} if model is PasswordResetToken else {
+                "organization_id": org_id, "os_id": order_id, "criado_por_id": user_id,
+            }
+            db.session.add(model(token_hash=key, criado_em=old, expira_em=expires,
+                                 **{terminal_field: ended}, **fields))
+        policy = RetentionPolicy(organization_id=1, category=category,
+                                 retention_days=90, active=True)
+        db.session.add(policy)
+        db.session.commit()
+        assert count_candidates(policy, now) == 2
+        assert apply_policy(policy, now) == 0  # Ainda não aprovada.
+        policy.approved_at = now
+        db.session.commit()
+        assert apply_policy(policy, now) == 2
+        assert count_candidates(policy, now) == 0
+        assert apply_policy(policy, now) == 0
+        remaining = {row.token_hash for row in model.query.execution_options(
+            include_all_tenants=True
+        ).all()}
+        assert remaining == {case[0] for case in cases} - {"expired", "ended"}
+        event = EventoLog.query.filter_by(modulo="privacy", tipo="retencao").one()
+        assert event.organization_id == 1
 
 
 def test_retencao_remove_apenas_notificacoes_terminais_antigas_e_aprovadas():

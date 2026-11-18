@@ -239,3 +239,8 @@ a.admin-status-row:hover { color: var(--blue-text); }
   .users-toolbar { align-items: flex-start; flex-direction: column; }
   .admin-company-form { padding: 20px 16px; }
 }
+
+.admin-operation-heading { margin-top: 28px; }
+.admin-operation-detail { display: block; }
+.admin-operation-events { margin-top: 30px; }
+.admin-site-unpublish { margin-top: 10px; }

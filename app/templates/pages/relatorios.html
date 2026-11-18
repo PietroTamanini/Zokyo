@@ -5,6 +5,8 @@
 <div class="page-header">
   <div><div class="page-title">Relatórios gerenciais</div><div class="page-sub">Período máximo de 366 dias</div></div>
   <div class="flex-gap">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.supplier_prices') }}">Preços por fornecedor</a>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.service_profitability', inicio=dados.inicio, fim=dados.fim) }}">Rentabilidade de serviços</a>
     <a class="btn btn-outline btn-sm" href="{{ url_for('relatorios.ordens_csv', inicio=dados.inicio, fim=dados.fim) }}">CSV</a>
     <a class="btn btn-outline btn-sm" href="{{ url_for('relatorios.gerencial_xlsx', inicio=dados.inicio, fim=dados.fim) }}">Excel</a>
     <a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.gerencial_pdf', inicio=dados.inicio, fim=dados.fim) }}">PDF</a>
@@ -12,16 +14,25 @@
 </div>
 
 <div class="stats-grid">
-  <div class="stat-card c-green"><div class="stat-label">Margem estimada</div><div class="stat-value stat-money">{{ dados.margem_estimada|moeda }}</div></div>
-  <div class="stat-card c-blue"><div class="stat-label">Tempo médio</div><div class="stat-value">{{ '%.1f'|format(dados.tempo_medio_horas) }} h</div></div>
+  <div class="stat-card c-green"><div class="stat-label">Lucro projetado das OS</div><div class="stat-value stat-money">{{ dados.margem_estimada|moeda }}</div></div>
+  <div class="stat-card c-blue"><div class="stat-label">Tempo médio de reparo</div><div class="stat-value">{{ '%.1f'|format(dados.tempo_medio_horas) }} h</div></div>
   <div class="stat-card c-amber"><div class="stat-label">Conversão de orçamentos</div><div class="stat-value">{{ '%.1f'|format(dados.conversao_orcamento) }}%</div></div>
   <div class="stat-card c-red"><div class="stat-label">OS em garantia</div><div class="stat-value">{{ dados.os_em_garantia }}</div></div>
 </div>
 
+<section class="card mb20"><div class="card-body">
+<p>Projeção das OS com entrada no período, sem canceladas ou excluídas: valores após descontos, menos custo histórico de peças (custo atual quando ausente), mão de obra registrada e comissões dos recebimentos pagos. Não é lucro líquido contábil e não deduz despesas gerais.</p>
+<p>Faturamento projetado: {{ dados.faturamento_projetado|moeda }} · Peças: {{ dados.custos_pecas|moeda }} · Mão de obra: {{ dados.custos_mao_obra|moeda }} · Comissões pagas: {{ dados.comissoes_pagas|moeda }} · Margem: {{ '%.2f'|format(dados.margem_percentual) }}%</p>
+<p>Tempo entre entrada e saída de {{ dados.concluidas_com_tempo }} OS entregues com datas válidas. Inclui esperas; datas ausentes ou invertidas são desconsideradas.</p>
+</div></section>
+
 <div class="stats-grid">
   <div class="stat-card c-blue"><div class="stat-label">Clientes recorrentes</div><div class="stat-value">{{ dados.clientes_recorrentes }}</div></div>
   <div class="stat-card c-amber"><div class="stat-label">Clientes inativos (90 dias)</div><div class="stat-value">{{ dados.clientes_inativos }}</div></div>
+  <div class="stat-card c-green"><div class="stat-label">Nota do serviço · 12 meses</div><div class="stat-value">{{ '%.2f'|format(dados.satisfacao.service_average) if dados.satisfacao.service_average is not none else '—' }}<small> / 5</small></div></div>
+  <div class="stat-card c-blue"><div class="stat-label">Comunicação · 12 meses</div><div class="stat-value">{{ '%.2f'|format(dados.satisfacao.communication_average) if dados.satisfacao.communication_average is not none else '—' }}<small> / 5</small></div></div>
 </div>
+<p class="muted-sm">{% if dados.satisfacao.suppressed %}Respostas recebidas nos últimos 12 meses; médias ocultas até atingir 5 avaliações, para reduzir risco de identificação.{% else %}{{ dados.satisfacao.responses }} avaliações anônimas recebidas nos últimos 12 meses. Recomendação: {{ '%.1f'|format(dados.satisfacao.recommend_percent) ~ '%' if dados.satisfacao.recommend_percent is not none else 'sem respostas' }}.{% endif %} Solicite o link de avaliação na OS após a entrega.</p>
 
 <form method="GET" class="card filter-card">
   <div class="card-body form-row fr3">
@@ -31,6 +42,12 @@
   </div>
 </form>
 
+<section class="card mb20"><div class="card-header"><h2 class="card-title">Comparativo entre períodos</h2></div><div class="card-body">
+<p>Receitas e despesas lançadas, pagas ou pendentes, sem cancelamentos. Saldo é a diferença entre esses lançamentos, não o saldo bancário.</p>
+{% if dados.comparativo.previous_last %}<p>Período anterior: {{ dados.comparativo.previous_start.strftime('%d/%m/%Y') }} a {{ dados.comparativo.previous_last.strftime('%d/%m/%Y') }}. Usa a duração do período selecionado, limitada ao calendário disponível.</p>{% else %}<p>Sem período anterior disponível no calendário.</p>{% endif %}
+<div class="table-wrap"><table><thead><tr><th>Indicador</th><th>Atual</th><th>Anterior</th><th>Diferença</th></tr></thead><tbody>
+{% for key,label in [('receitas','Receitas lançadas'),('despesas','Despesas lançadas'),('saldo','Saldo dos lançamentos'),('ordens','OS com entrada no período')] %}<tr><th scope="row">{{ label }}</th>{% for column in ['current','previous','delta'] %}<td>{{ dados.comparativo[column][key]|int if key == 'ordens' else dados.comparativo[column][key]|moeda }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div></div></section>
 <div class="card mb20"><div class="card-header"><div class="card-title">Filtros salvos e agendamentos</div></div><div class="card-body">
   <form method="POST" action="{{ url_for('relatorios.save_report') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="inicio" value="{{ dados.inicio }}"><input type="hidden" name="fim" value="{{ dados.fim }}"><div class="form-row fr3"><div class="form-group"><label>Nome</label><input type="text" name="nome" required maxlength="120"></div><div class="form-group"><label>Frequência</label><select name="frequencia"><option value="">Somente salvar filtro</option><option value="daily">Diária</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option></select></div><div class="form-group"><label>E-mail do agendamento</label><input type="email" name="destinatario"></div></div><button class="btn btn-primary btn-sm" type="submit">Salvar</button></form>
   {% if saved_reports %}<div class="table-wrap mt16"><table><thead><tr><th>Nome</th><th>Período</th><th>Frequência</th><th>Próxima execução</th><th></th></tr></thead><tbody>{% for item in saved_reports %}<tr class="tr-static"><td class="td-strong">{{ item.name }}</td><td>{{ item.filters.inicio }} a {{ item.filters.fim }}</td><td>{{ item.frequency or 'manual' }}</td><td>{{ item.next_run_at|fmtdata if item.next_run_at else '-' }}</td><td><form method="POST" action="{{ url_for('relatorios.delete_saved_report', report_id=item.id) }}" data-confirm="Remover este filtro?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger btn-xs" type="submit">Remover</button></form></td></tr>{% endfor %}</tbody></table></div>{% endif %}

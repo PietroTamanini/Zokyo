@@ -4,7 +4,7 @@ import re
 from app.models import MessageTemplate
 
 VARIABLE_RE = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}", re.I)
-ALLOWED_VARIABLES = {"cliente", "os_id", "status", "equipamento", "total", "empresa"}
+ALLOWED_VARIABLES = {"cliente", "os_id", "status", "equipamento", "total", "empresa", "coleta_id", "data_agendada"}
 
 DEFAULT_TEMPLATES = (
     ("os_status_recepcao", "whatsapp", "", "Olá, {{cliente}}! A OS #{{os_id}} foi aberta para {{equipamento}} na {{empresa}}."),
@@ -14,6 +14,12 @@ DEFAULT_TEMPLATES = (
     ("os_status_entregue", "whatsapp", "", "Olá, {{cliente}}! A OS #{{os_id}} foi entregue. Guarde esta mensagem para referência da garantia."),
     ("payment_due", "email", "Cobrança da OS #{{os_id}}", "Olá, {{cliente}}. Há um pagamento de {{total}} referente à OS #{{os_id}}."),
     ("warranty_return", "whatsapp", "", "Olá, {{cliente}}! Registramos o retorno em garantia da OS #{{os_id}} na {{empresa}}."),
+    ('coleta_agendada', 'email', 'Coleta #{{coleta_id}} agendada', 'Olá, {{cliente}}! Sua coleta #{{coleta_id}} foi agendada na {{empresa}}. Horário: {{data_agendada}}.'),
+    ('coleta_agendada', 'whatsapp', 'Coleta #{{coleta_id}} agendada', 'Olá, {{cliente}}! Sua coleta #{{coleta_id}} foi agendada na {{empresa}}. Horário: {{data_agendada}}.'),
+    ('coleta_cancelada', 'email', 'Coleta #{{coleta_id}} cancelada', 'Olá, {{cliente}}. A coleta #{{coleta_id}} foi cancelada na {{empresa}}. Entre em contato para combinar um novo agendamento.'),
+    ('coleta_cancelada', 'whatsapp', 'Coleta #{{coleta_id}} cancelada', 'Olá, {{cliente}}. A coleta #{{coleta_id}} foi cancelada na {{empresa}}. Entre em contato para combinar um novo agendamento.'),
+    ('coleta_concluida', 'email', 'Coleta #{{coleta_id}} recebida', 'Olá, {{cliente}}! Recebemos sua coleta #{{coleta_id}} na {{empresa}} e abrimos a OS #{{os_id}} para acompanhar o serviço.'),
+    ('coleta_concluida', 'whatsapp', 'Coleta #{{coleta_id}} recebida', 'Olá, {{cliente}}! Recebemos sua coleta #{{coleta_id}} na {{empresa}} e abrimos a OS #{{os_id}} para acompanhar o serviço.'),
 )
 
 

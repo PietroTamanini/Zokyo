@@ -12,6 +12,8 @@ Regras de negocio:
 """
 from datetime import datetime, timezone
 
+from flask import g, has_request_context, session
+
 from app.extensions import db
 from app.models import (
     InventarioAjuste,
@@ -21,7 +23,6 @@ from app.models import (
     Peca,
     Usuario,
 )
-from app.utils.auth import session as auth_session
 
 MAX_QUANTIDADE_PIECA = 999_999
 
@@ -31,9 +32,13 @@ def _now():
 
 
 def _float(value):
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
+    if isinstance(value, bool):
+        raise ValueError("Quantidade fisica deve ser um inteiro valido") from None
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, str) and value.strip().isdecimal():
+        parsed = int(value.strip())
+    else:
         raise ValueError("Quantidade fisica deve ser um inteiro valido") from None
     if parsed < 0 or parsed > MAX_QUANTIDADE_PIECA:
         raise ValueError(f"Quantidade fisica deve estar entre 0 e {MAX_QUANTIDADE_PIECA}")
@@ -45,7 +50,13 @@ def _quantidade_disponivel_apos(peca, delta):
 
 
 def _organization_id() -> int:
-    return int(getattr(auth_session(), "organization_id", None) or 0) or None
+    if not has_request_context():
+        return None
+    organization_id = getattr(g, "organization_id", None) or session.get("organization_id")
+    try:
+        return int(organization_id) if organization_id else None
+    except (TypeError, ValueError):
+        return None
 
 
 def get_open_inventario(organization_id: int = None):
@@ -63,7 +74,15 @@ def get_open_inventario(organization_id: int = None):
 
 def open_inventario(organization_id: int, responsavel_id=None, responsavel_nome=None, observacoes=None):
     """Abre uma nova sessão de inventário (idempotente enquanto houver aberta)."""
-    org_id = int(organization_id) if organization_id is not None else _organization_id()
+    raw_org_id = organization_id if organization_id is not None else _organization_id()
+    if isinstance(raw_org_id, bool):
+        raise ValueError("Organização inválida para abrir inventário.")
+    try:
+        org_id = int(raw_org_id)
+    except (TypeError, ValueError):
+        raise ValueError("Organização não identificada para abrir inventário.") from None
+    if org_id <= 0:
+        raise ValueError("Organização inválida para abrir inventário.")
     existing = get_open_inventario(org_id)
     if existing:
         return existing
@@ -175,18 +194,19 @@ def informar_quantidade_fisica(
     quantidade_fisica_int = _float(quantidade_fisica)
     divergencia = quantidade_fisica_int - quantidade_sistema
 
-    item.quantidade_fisica = quantidade_fisica_int
-    item.divergencia = divergencia
-
     # Regras de justificativa
     if divergencia != 0:
         if not justificativa or len(str(justificativa).strip()) < 5:
             raise ValueError(
                 "Peça divergente requer justificativa de pelo menos 5 caracteres."
             )
-        item.justificativa = str(justificativa)[:300]
+        justificativa_normalizada = str(justificativa)[:300]
     else:
-        item.justificativa = None
+        justificativa_normalizada = None
+
+    item.quantidade_fisica = quantidade_fisica_int
+    item.divergencia = divergencia
+    item.justificativa = justificativa_normalizada
 
     db.session.add(item)
     db.session.commit()
@@ -281,6 +301,8 @@ def rejeitar_ajuste(organization_id: int, sessao_id: int, peca_id: int, usuario_
     item = InventarioItem.query.filter_by(sessao_id=sessao_id, peca_id=peca_id).first()
     if not item:
         raise ValueError("Peça não encontrada nesta sessão de inventário")
+    if item.aprovado:
+        raise ValueError("Ajuste já aprovado e aplicado não pode ser rejeitado.")
 
     item.aprovado = False
     item.aprovado_em = None

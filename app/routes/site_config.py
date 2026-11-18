@@ -5,7 +5,10 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from app.extensions import db
 from app.models import Organization
+from app.routes.configuracoes import configuration_page_required
 from app.services.domain_resolution import DomainResolutionError
+from app.services.tenant_provisioning import tenant_hostname
+from app.services.tenant_site_bundle import SiteBundleError, publish_bundle, unpublish_bundle
 from app.services.tenant_site_service import (
     TenantSiteError,
     get_domain_status,
@@ -15,11 +18,18 @@ from app.services.tenant_site_service import (
     update_tenant_subdomain,
     verify_custom_domain,
 )
-from app.services.tenant_site_bundle import SiteBundleError, publish_bundle, unpublish_bundle
-from app.services.tenant_provisioning import tenant_hostname
-from app.routes.configuracoes import configuration_page_required
 
 site_config_bp = Blueprint("site_config", __name__, url_prefix="/configuracoes/site")
+
+
+def _site_settings_url(action="index"):
+    # configuration_page_required garante a empresa escolhida no workspace da plataforma.
+    organization_id = g.platform_settings_organization_id
+    if action in {"index", "salvar"}:
+        return url_for("platform.company_site_settings", organization_id=organization_id)
+    if action == "preview":
+        return url_for("platform.company_site_preview", organization_id=organization_id)
+    return url_for("platform.company_site_action", organization_id=organization_id, action=action)
 
 
 def _get_org_or_404(organization_id: int) -> Organization:
@@ -57,6 +67,7 @@ def index():
     return render_template(
         "pages/site_config.html",
         active="site_config",
+        site_action_url=_site_settings_url,
         organization=organization,
         site=site,
         content=content,
@@ -87,8 +98,8 @@ def salvar():
     except TenantSiteError as exc:
         db.session.rollback()
         flash(str(exc), "error")
-        return redirect(url_for("site_config.index"))
-    return redirect(url_for("site_config.index"))
+        return redirect(_site_settings_url())
+    return redirect(_site_settings_url())
 
 
 @site_config_bp.route("/upload", methods=["POST"], strict_slashes=False)
@@ -112,7 +123,7 @@ def upload():
     except Exception:
         db.session.rollback()
         flash("Nao foi possivel publicar o site. Verifique o ZIP e tente novamente.", "error")
-    return redirect(url_for("site_config.index"))
+    return redirect(_site_settings_url())
 
 
 @site_config_bp.route("/unpublish", methods=["POST"], strict_slashes=False)
@@ -127,7 +138,7 @@ def unpublish():
     )
     db.session.commit()
     flash("Site despublicado. Publique outro ZIP para voltar a exibir um site.", "success")
-    return redirect(url_for("site_config.index"))
+    return redirect(_site_settings_url())
 
 
 @site_config_bp.route("/toggle", methods=["POST"], strict_slashes=False)
@@ -144,7 +155,7 @@ def toggle():
     db.session.commit()
     status = "ativado" if site.site_enabled else "desativado"
     flash(f"Site publico {status}.", "success")
-    return redirect(url_for("site_config.index"))
+    return redirect(_site_settings_url())
 
 
 @site_config_bp.route("/subdomain", methods=["POST"], strict_slashes=False)
@@ -164,7 +175,7 @@ def subdomain():
     except (TenantSiteError, DomainResolutionError) as exc:
         db.session.rollback()
         flash(str(exc), "error")
-    return redirect(url_for("site_config.index"))
+    return redirect(_site_settings_url())
 
 
 @site_config_bp.route("/verify", methods=["POST"], strict_slashes=False)
@@ -182,7 +193,7 @@ def verify():
         flash("Dominio verificado com sucesso. Site liberado.", "success")
     else:
         flash("Dominio ainda nao validado. Configure o registro DNS e tente novamente.", "error")
-    return redirect(url_for("site_config.index"))
+    return redirect(_site_settings_url())
 
 
 @site_config_bp.route("/preview", methods=["GET"], strict_slashes=False)
@@ -191,5 +202,5 @@ def preview():
     organization, site, _content = _site_context()
     if site.site_mode != "upload" or not site.site_bundle_version:
         flash("Publique um ZIP antes de abrir a previa do site.", "error")
-        return redirect(url_for("site_config.index"))
+        return redirect(_site_settings_url())
     return redirect(_public_site_url(organization, site))

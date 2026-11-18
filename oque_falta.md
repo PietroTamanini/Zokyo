@@ -1,24 +1,46 @@
 # O que falta para concluir o Zokyo
 
-Atualizado em 2026-11-02 após a estabilização da suíte, migrations de onboarding/caixa/inventário e revisão de domínios e landing pages.
+**2026-11-18 — primeiro acesso com senha temporária:** migration `20261118_0068` e release implantados no Raspberry Pi. Contas com senha temporária agora ficam limitadas à tela de troca até definirem uma senha forte; a operação encerra sessões e pede login novamente. `/healthz` e `/readyz` 200; `flask db check` limpo; 40 testes focados passaram. Conferi no banco de produção quatro contas administrativas ativas: os dois donos estão com troca de senha obrigatória; as duas contas de Pietro (aliases Gmail, uma por empresa) já têm TOTP ativo. Não registrei senhas nem endereços aqui. Backup anterior à migration está em `/home/tamanini/backups/zokyo-deploy-20261118/` com permissões restritas.
 
-Legenda: `[x]` indica implementação existente e verificada. `[ ]` indica trabalho ainda necessário. Itens de infraestrutura, credenciais, validação humana ou decisão comercial não podem ser concluídos somente no repositório.
+**2026-11-18 — auditoria de produção e remoção dos hosts antigos:** suíte Python completa aprovada após corrigir a criação de usuário demo sem hash de senha e refatorar a auditoria de ciphertext: **1.659 testes, 13 subtestes, 3 avisos, 516,73 s**. Ruff, compilação Python, `git diff --check` e `pip-audit` passaram; o Bandit baixou de quatro para dois B608 de baixa confiança: ambos estão nas consultas externas que usam nomes de tabelas obtidos do catálogo, com aspas duplicadas e limite parametrizado; os testes incluem identificadores hostis e confirmam escaping. Os outros dois alertas foram removidos usando SQLAlchemy Core e allowlist estática na auditoria de privacidade. No Raspberry, Zokyo, Respawn, Nginx, MariaDB, Redis e Cloudflare Tunnel estão ativos; Nginx validado, Redis `PONG`, `/healthz` e `/readyz` 200 após reinício, consulta DJTech 200, sem linhas recentes nos logs de erro consultados. Configurei `ALERT_EMAIL` para o endereço autorizado e um envio SMTP real foi aceito pelo servidor; a mensagem de teste não gravou alerta nem alterou o banco. `production-check --strict-integrations` agora reporta somente WhatsApp Cloud sem credenciais Meta. Testes isolados em browser real cobriram os sites permitidos em desktop/tablet/celular e as consultas OS usaram apenas números sintéticos; nenhum dado de cliente foi alterado. Removi da zona Cloudflare o único registro DNS `*.zokyo.tamanini.dev.br`; a consulta DNS externa agora retorna NXDOMAIN para os dois hosts antigos. `djtech.tamanini.dev.br`, `respawntech.tamanini.dev.br` e `zokyo.tamanini.dev.br` continuam com TLS válido e HTTPS 200. O registro anterior está descrito em `/home/tamanini/backups/zokyo-audit-20261118/dns-wildcard-zokyo-before-removal.txt`. Não havia empresas ativas usando o namespace antigo. Removi também o wildcard antigo das configurações Nginx e Cloudflare Tunnel; mantive o bloqueio exato HTTP 410 para os dois nomes. Backups dessas configurações estão em `/home/tamanini/backups/zokyo-audit-20261118/`. Nenhum outro projeto foi excluído. Pendem piloto com usuários reais, recuperação a partir de backup externo, integração Meta e exposição da MariaDB local da estação de desenvolvimento (bind `0.0.0.0`, sem clientes conectados na checagem). A falha de `seed-demo` foi corrigida em código local e retestada; não muda produção porque o comando é bloqueado fora de ambiente não produtivo.
+
+**Runtime adicional — 2026-11-18:** `REPORTS_UPLOAD_FOLDER=instance/reports` resolve para o diretório persistente compartilhado do deploy; criei-o no Pi com modo `700` e um teste de escrita/leitura passou. Redis está configurado, `REQUIRE_ADMIN_2FA` está ativado e `PUBLIC_BASE_URL` está definido. O scheduler segue desativado e não há serviço systemd dedicado; a fila de notificações está vazia, relatórios agendados vencidos = 0 e políticas de retenção ativas = 0. Não o ativei porque o worker pode enviar notificações/e-mails ou aplicar retenção. É necessário autorizar o envio automático para destinatários cadastrados antes de subir esse serviço.
+
+**Hardening de SQL — 2026-11-18:** a auditoria de privacidade agora usa SQLAlchemy Core sobre uma allowlist estática; os leitores de SQLite/MySQL vinculam o limite como parâmetro e escapam nomes de tabelas do catálogo. Foram adicionados cenários de nome hostil e aprovados 80 testes focados, Ruff e a suíte completa (1.659 testes, 13 subtestes). Bandit ainda mostra dois B608 de baixa confiança nessas consultas de importação. Alterações publicadas no Raspberry no release `20261118_1540_sqlhardening`, após cópia do release anterior e backup restrito dos dois arquivos; sem migration. `flask db check` sem operações novas, serviço ativo, health/readiness e sites públicos 200. A auditoria de ciphertext executada contra o MariaDB de produção encontrou **0 valores em claro e 0 ciphertexts ilegíveis**. Os releases anteriores continuam disponíveis para rollback.
+
+**Verificação de continuidade — 2026-11-18:** o primeiro handshake SSH pelo Cloudflare Access expirou; após login no navegador, o SSH conectou. Revalidei diretamente por HTTPS os endpoints de saúde, os logins de DJTech e Respawn Tech e `respawn.tec.br/`; todos retornaram 200. Os tempos variaram de 0,21 s a 3,37 s, numa rodada pontual que não é benchmark. As correções de enumeração e hardening de SQL foram publicadas nos releases descritos acima.
+
+**Enumeração de e-mails — 2026-11-18:** os endpoints autenticados de criação de usuário e convite retornam mensagens genéricas de conflito e têm limite de 20 operações por hora/IP. Mantida a unicidade global do e-mail. Os testes cobriram as respostas duplicadas; 11 testes de rotas/utilitários passaram, Ruff, compilação e `git diff --check` passaram. Publicado no release atual `20261118_1540_sqlhardening` (inclui a correção já presente em `20261118_1529_enumfix`), sem migration; `flask db check` limpo, serviço ativo, hash da rota confere com o arquivo revisado e health/readiness/login dos dois tenants retornaram 200. Os releases anteriores foram preservados para rollback. `production-check --strict-integrations` reporta apenas WhatsApp Cloud sem credenciais Meta.
+
+**2026-11-18 — publicação Respawn e URLs temporárias:** a pasta `respawn-tech/` está no domínio próprio `https://respawn.tec.br/`, servida pelo Raspberry Pi. Site, `/os/`, admin legado e proxy da consulta respondem; o serviço Node legado foi preservado. Para as empresas no Zokyo, o domínio base foi temporariamente definido como `tamanini.dev.br`: [djtech.tamanini.dev.br](https://djtech.tamanini.dev.br/login) e [respawntech.tamanini.dev.br](https://respawntech.tamanini.dev.br/login). Ambos resolvem para a empresa certa e retornam HTTPS/200; Chrome isolado mostrou os títulos de login correspondentes. Os antigos hosts de dois níveis foram retirados: o wildcard DNS `*.zokyo.tamanini.dev.br` foi excluído e esses nomes agora retornam NXDOMAIN; os domínios atuais e `zokyo.tamanini.dev.br` mantêm HTTPS válido. Após comprar/configurar `zokyo.com.br`, será necessário mudar o domínio base e configurar DNS/certificados novos. [Registro técnico](IA.md).
+
+**2026-11-17 — carga e concorrência multiempresa:** 5 empresas, 25 usuários simulados, 12 concorrentes, 1.425 requisições e zero erros na repetição final. A primeira carga revelou colisões na numeração de OS; a repetição intermediária encontrou deadlock de ordem de locks. Ambos foram corrigidos e cobertos pela migration `20261117_0067`, aplicada ao MariaDB local após dump protegido. Suíte completa: 1.651 testes, 10 subtestes; cobertura 100% em 19.160 linhas e 4.928 branches (o harness de carga fica fora da métrica de cobertura e foi executado em MariaDB). Latências e limites: [relatório de carga](docs/BENCHMARK_MULTIEMPRESA_2026_11_17.md). [Auditoria de tenant](docs/ESCOPO_TENANT_CENTRAL.md), [estado local](docs/ESTADO_ATUAL.md). Homologação real, produção e backup externo permanecem pendentes.
+
+**Banco local — 2026-11-14:** atualizado com autorização até `0061`; backup local final, restauração ensaiada e integridade das 54 tabelas anteriores conferida. [Evidências e limites](docs/MIGRACAO_LOCAL_2026_11_14.md). Backup externo e publicação das imagens continuam pendentes.
+
+**Área do cliente — 2026-11-14:** histórico/cobranças/PDF/solicitação implementados em `/cliente`. API também exige finalidade `client`, separada dos links por OS. Aceitação: 1536 testes, 100% em 207 arquivos, smoke MariaDB isolado aprovado. [Compatibilidade e limites](docs/AREA_CLIENTE.md). Naquela etapa não houve migration nova; o banco local já recebeu até `0061` na continuação posterior. Homologação com clientes reais continua aberta.
+
+**Continuação sem provedor externo — 2026-11-14 (registro histórico):** equipamentos/histórico, manutenção preventiva local, validade de lotes, ranking por unidades, tempo médio por técnico e comparativo de períodos entregues. Naquele checkpoint, a migration `20261114_0060` ainda estava pendente. Depois, o banco local avançou até `20261116_0063`; veja o [estado atual e procedimento](docs/MIGRACAO_LOCAL_2026_11_16.md). [Evidências daquela etapa](docs/RECURSOS_INTERNOS_2026_11_14.md). As demais lacunas e homologações continuam no checklist.
+
+**Escopo funcional solicitado em 2026-11-14:** o [checklist geral revisado](docs/CHECKLIST_FUNCIONALIDADES.md) cobre as 13 áreas fornecidas pelo proprietário, corrige itens já existentes e explicita lacunas de desenvolvimento/homologação. O dashboard executivo foi implementado nesta continuação, incluindo proteção de dados financeiros por permissão. Aceitação: 1441 testes Python e 100% de linhas/branches em 201 arquivos; dois módulos JS com 13 testes e 100%. Upgrade limpo/schema/smoke dos indicadores em MariaDB descartável aprovados. [Evidências e limites](docs/CONTINUACAO_FUNCIONALIDADES_2026_11_14.md).
+
+**Continuação JavaScript em 2026-11-14:** nove testes comportamentais de validadores adicionados ao `npm test`, com correção de campos `required` ignorados na validação completa. Sintaxe dos 17 arquivos e testes passaram via Node direto (npm indisponível na sessão). Cobertura JS e verificação em navegador continuam pendentes.
+
+**Cobertura Python concluída em 2026-11-13:** 1430 testes aprovados, 100% de linhas e branches em 200 arquivos, sem lacunas e sem novas exclusões. CI exige 100%. Foram corrigidos portal financeiro, classificação/deduplicação de importação, restore interrompido, migrations e garantia que contornava pagamento/confirmação de prejuízo. Veja [evidências e limites](docs/FECHAMENTO_COBERTURA_2026_11_13.md) e [inventário final](docs/INVENTARIO_COBERTURA_2026_11_13.md). Cobertura de JavaScript, homologação real de MariaDB/integrações e bloqueadores externos de produção continuam pendentes; as verificações de 2026-11-08 abaixo são históricas.
+
+Varredura posterior de 2026-11-08: as 26 falhas de testes foram resolvidas; 424 testes Python aprovados, cobertura 87% geral/domínio e verificações em navegador aprovadas. Banco local em `0058`. Consulte [o relatório da varredura](docs/VARREDURA_2026_11_08.md); os bloqueadores externos de produção abaixo continuam abertos.
+
+Revisão operacional de 2026-11-08: consulte [o relatório de prontidão](docs/PRONTIDAO_2026_11_08.md) para o diagnóstico atual e [WhatsApp](docs/WHATSAPP.md) para a homologação. A implementação ganhou templates Meta, callback assinado, confirmação de entrega e correção das credenciais do scheduler. A migração local chegou a `0057`; credenciais e entrega real ainda pendem. Os números de testes de 2026-11-02 abaixo são históricos, não a validação atual.
+
+Atualizado em **2026-11-18**. Os registros de 2026-11-14 e anteriores abaixo são históricos. [docs/ESTADO_ATUAL.md](docs/ESTADO_ATUAL.md) é o snapshot do ambiente local em 2026-11-17 (revision `20261117_0067`); as atualizações implantadas no Raspberry estão nos blocos de 2026-11-18 acima. A suíte completa após a auditoria deste dia está resumida no bloco mais recente.
+
+Legenda: `[x]` indica implementação existente e verificada; `[~]` indica implementação parcial ou homologação/configuração pendente; `[ ]` indica desenvolvimento pendente. Itens de infraestrutura, credenciais, validação humana ou decisão comercial não podem ser concluídos somente no repositório.
 
 ## Estado atual
 
-O sistema está tecnicamente apto para um piloto controlado. Ainda não está liberado para produção comercial porque o ambiente real, os backups externos, as integrações e as políticas operacionais não foram configurados ou homologados.
+O build local está operacional para continuar um piloto controlado, mas ainda não está liberado para produção comercial. O snapshot local documentado usa a revisão `20261117_0067`; o Raspberry Pi também hospeda a implantação real do site, com a migration `20261118_0068` registrada acima. Não confundir testes automatizados em SQLite isolado com homologação integral de produção. O status detalhado do snapshot local está em [Estado atual](docs/ESTADO_ATUAL.md).
 
-Em 2026-09-23, `production-check --strict-integrations` foi executado no Compose local e reprovou apenas por bloqueadores externos esperados: `FLASK_ENV`, URL HTTPS publica, metricas, chave de backup, alertas, SMTP e WhatsApp automatico. Redis, `SECRET_KEY`, `ENCRYPTION_SALT` e `BLIND_INDEX_KEY` locais ja estao configurados com valores dev-only validos; os segredos reais e Redis de producao continuam pendentes no ambiente real.
-
-Para preparar as pendencias externas, use `scripts/generate_production_env.py` para gerar segredos fortes fora do Git e [Homologacao e evidencias](docs/HOMOLOGACAO_EVIDENCIAS.md) para registrar aprovacoes, testes reais e responsaveis.
-
-- [x] Aplicação, MariaDB, Redis e site público executam em Docker local com healthchecks saudáveis.
-- [x] Schema gerenciado por Alembic até a migration `20261102_0038`.
-- [x] 334 testes Python aprovados em 2026-11-02.
-- [x] Auditoria automatizada dos fluxos principais executada em múltiplos viewports.
-- [x] Auditoria de overflow, runtime, HTTP 500 e WCAG sem defeito reproduzível nas telas isoladas.
-- [x] Teste local de 150 requisições simultâneas aprovado sem erro após correção do rate limit.
-- [x] Ruff, compilação Python, validação JavaScript e auditorias de dependências aprovados.
+Continuam pendentes backup externo criptografado com restauração completa, monitoramento/alertas comprovados, homologações de integrações e validação com uma assistência real. O wildcard DNS antigo foi removido e os hosts atuais seguem com HTTPS 200; SSH voltou a funcionar após login no Cloudflare Access. Isso não equivale a ensaio de recuperação ou piloto operacional. Não tratar credenciais locais dev-only como segredos de produção. Use `scripts/generate_production_env.py` para preparar segredos fora do Git e [Homologação e evidências](docs/HOMOLOGACAO_EVIDENCIAS.md) para registrar testes e responsáveis.
 
 ## Roadmap para superar concorrentes
 
@@ -44,7 +66,14 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [ ] WhatsApp Cloud API homologado em produção.
 - [x] Histórico de mensagens visível dentro da OS, com canal, estado, destino mascarado e conteúdo enviado.
 - [x] Reenvio manual contextual a partir da OS, preservando a tentativa original na trilha.
-- [ ] Mensagens prontas para status, cobrança, garantia e retirada com revisão humana.
+- [~] Templates e eventos de status, cobrança e garantia estão ligados à fila; revisar textos com a assistência, homologar Meta em produção e desenvolver lembretes recorrentes de retirada/cobrança/garantia com cadência e cancelamento após resolução. Ver [checklist de notificações](docs/CHECKLIST_FUNCIONALIDADES.md#6-whatsapp-e-notificações).
+
+### Equipamentos e manutenção local
+
+- [x] Cadastro independente por cliente, busca, edição/desativação e histórico com vínculo explícito a OS anteriores.
+- [x] Abertura de OS pelo equipamento e vínculo opcional pela API, preservando snapshots e identidade em retornos de garantia.
+- [x] Programação única/recorrente e lembretes locais de manutenção, com conclusão auditada e reagendamento.
+- [ ] Homologar esses fluxos com assistência real; mensagens externas continuam fora da continuação atual.
 
 ### C. Financeiro e estoque com lucro real
 
@@ -52,17 +81,19 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Lista direta de OS com pagamento incompleto.
 - [x] Baixa automática de estoque por peça usada na OS.
 - [x] Sugestão de compra e estoque mínimo.
+- [x] Endereço principal de peças por corredor/prateleira/posição, filtros combinados e CSV. [Regras e limites](docs/LOCALIZACAO_ESTOQUE.md).
 - [x] Fechamento de caixa implementado e coberto por testes; falta homologação com responsável financeiro.
 - [x] Inventário físico guiado com divergências e aprovação; falta homologação com dados reais.
+- [x] Alertas locais de validade para lotes com saldo e ranking de peças por unidades consumidas no período.
 - [x] Alertas de OS com risco de prejuízo antes da entrega, com confirmação explícita e auditada no painel e na API.
-- [ ] Dashboard do dono com margem, inadimplência, peças críticas e OS paradas.
+- [x] Dashboard do dono com margem projetada por OS, inadimplência atual, peças críticas e OS sem atualização há sete dias; falta homologação com proprietário real.
 
 ### D. Produto premium
 
 - [x] Laudos técnicos com PDF privado, hash e verificação.
 - [x] Auditoria e permissões multiempresa.
 - [x] PWA responsivo com auditoria visual em múltiplos viewports.
-- [ ] Templates de laudo por tipo de equipamento com fotos obrigatórias.
+- [x] Templates de laudo por equipamento/serviço, seleção automática e fotos obrigatórias por perfil. [Regras e evidências](docs/MODELOS_LAUDO.md); homologação dos textos e impressão continua pendente.
 - [ ] Assistente de texto para orçamento/laudo com revisão humana.
 - [ ] Busca operacional em linguagem natural sobre OS, clientes, peças e financeiro.
 - [ ] NFS-e/NF-e ou integração fiscal definida.
@@ -74,22 +105,25 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Gerador local de variáveis de produção com segredos fortes.
 - [ ] Trial, cobrança real e inadimplência homologados.
 - [x] Onboarding guiado da primeira empresa implementado em 10 etapas; falta apenas homologação com usuários reais.
+- [x] Mensagens genéricas de conflito e limite de 20 criações/convites por hora/IP implantados para reduzir enumeração, preservando a unicidade global; testes focados e healthchecks passaram.
 - [ ] Página de status/saúde operacional para suporte.
 - [ ] Materiais comerciais: demonstração, comparação com concorrentes, contrato e política de suporte.
 
 ## 1. Bloqueadores de produção
 
-- [ ] Configurar o host real com `FLASK_ENV=production`.
+- [x] Configurar o host real com `FLASK_ENV=production`; release de produção ativa no Raspberry Pi, verificação de `/healthz` e `/readyz` registrada em 2026-11-18.
 - [ ] Armazenar `SECRET_KEY`, `ENCRYPTION_SALT`, `BLIND_INDEX_KEY`, `BACKUP_ENCRYPTION_KEY` e `METRICS_TOKEN` fortes fora do repositório.
-- [ ] Configurar domínio, DNS, HTTPS e proxy reverso.
-- [ ] Definir `PUBLIC_BASE_URL` ou `HEALTHCHECK_URL` com a URL HTTPS pública.
-- [ ] Ativar `REQUIRE_ADMIN_2FA=true` e cadastrar o segundo fator dos administradores.
-- [ ] Configurar SMTP e `MAIL_FROM`, então testar recuperação de senha real.
-- [ ] Configurar `ALERT_EMAIL` ou `ALERT_WEBHOOK_URL` e confirmar o recebimento de um alerta de teste.
+- [~] Domínios atuais, DNS, HTTPS e proxy reverso ativos e testados (`zokyo.tamanini.dev.br`, `djtech.tamanini.dev.br`, `respawntech.tamanini.dev.br`, `respawn.tec.br`); compra/configuração futura de `zokyo.com.br` ainda pendente.
+- [x] Definir `PUBLIC_BASE_URL` com a URL HTTPS pública; verificado configurado no `.env` de produção.
+- [~] `REQUIRE_ADMIN_2FA=true` está ativo; falta confirmar a inscrição TOTP de todos os administradores antes do go-live.
+- [x] Configurar SMTP e `MAIL_FROM`; envio real de teste aceito pelo SMTP em 2026-11-18. Ainda falta testar recuperação de senha de uma conta piloto.
+- [x] Configurar `ALERT_EMAIL` para o endereço autorizado e confirmar aceitação SMTP de mensagem de teste; não gravou alerta no banco. Webhook continua opcional/não configurado.
 - [ ] Configurar WhatsApp Cloud API ou aceitar formalmente a operação apenas com fallback manual.
-- [ ] Configurar Redis para sessões e rate limit distribuídos.
-- [ ] Definir `REPORTS_UPLOAD_FOLDER` em volume privado persistente.
-- [ ] Executar `flask --app wsgi:app production-check --strict-integrations` até não haver erros.
+- [x] Configurar Redis para sessões e rate limit distribuídos; URL configurada e serviço respondeu `PONG`.
+- [x] Definir `REPORTS_UPLOAD_FOLDER` em storage privado persistente; diretório `instance/reports` criado sob o symlink persistente de `instance`, modo `700`, teste de escrita/leitura aprovado em 2026-11-18.
+- [ ] Restringir a MariaDB da estação de desenvolvimento a loopback ou documentar o uso remoto; confirmar firewall. Rechecado em 2026-11-18: listener em `0.0.0.0:3306` e `[::]:3306`, sem containers Docker nem clientes TCP conectados; `/etc/my.cnf.d/server.cnf` deixa `bind-address` comentado. A estação não tem `ufw`/`firewalld` instalado e alterar/reiniciar MariaDB requer senha sudo local. O MariaDB do Pi de produção já escuta somente em `127.0.0.1:3306`.
+- [~] `production-check --strict-integrations` executado no Raspberry: não apontou falhas locais depois de configurar SMTP/alerta; resta apenas WhatsApp Cloud sem credenciais Meta.
+- [ ] Ativar processo dedicado `run-scheduler`; está desativado em produção. A fila está vazia, sem relatórios vencidos e sem políticas de retenção ativas na checagem. O worker pode enviar notificações/e-mails e aplicar retenção; ativar após autorizar essas mensagens e instalar o serviço systemd dedicado.
 - [ ] Executar o checklist de [go-live](docs/GO_LIVE.md).
 
 ## 2. Backup e recuperação
@@ -100,8 +134,8 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [ ] Agendar backup diário do MariaDB e dos uploads privados.
 - [ ] Criptografar e enviar cada backup para fora do host da aplicação.
 - [ ] Configurar alerta para backup falho ou vencido.
-- [ ] Restaurar banco e arquivos em ambiente descartável antes do primeiro cliente real.
-- [ ] Registrar evidência do teste de restore e repetir mensalmente.
+- [x] Restaurar dump local em MariaDB isolado e ensaiar migrations com conferência dos registros; essa prova local não representa recuperação externa completa. [Evidências até 0066](docs/MIGRACAO_LOCAL_2026_11_16_0066.md) e [migration 0067](docs/MIGRACAO_LOCAL_2026_11_17_0067.md).
+- [~] Evidência de restore local registrada; repetir o ensaio mensalmente e, após configurar backup externo, homologar recuperação de banco, uploads e segredos fora do host.
 - [ ] Simular recuperação de desastre trimestralmente.
 
 ## 3. Fluxo de ordem de serviço
@@ -111,6 +145,8 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Manter OS baixadas fora da lista operacional principal.
 - [x] Checklist, fotos, assinatura, laudo, peças, serviços e observações internas separados.
 - [x] Fluxo principal coberto por testes automatizados.
+- [x] Reservar números de OS atomicamente por empresa e sincronizar importações; migration `20261117_0067` e carga concorrente local aprovadas. [Evidências](docs/MIGRACAO_LOCAL_2026_11_17_0067.md) e [medição](docs/BENCHMARK_MULTIEMPRESA_2026_11_17.md).
+- [~] Carga técnica de 25 usuários e cinco empresas aprovada no ambiente local; ainda falta medir o fluxo com atendentes reais e infraestrutura de produção.
 - [ ] Medir com atendente real se uma OS pode ser aberta em menos de um minuto.
 - [ ] Homologar a busca de clientes com uma base grande e nomes/documentos semelhantes.
 - [ ] Testar o formulário com atendente e técnico e reduzir etapas que gerarem dúvida.
@@ -127,6 +163,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Calcular lucro por OS usando custo histórico das peças, custo de mão de obra (`horas_trabalho * custo_hora`), comissão de receita e desconto.
 - [x] Exibir inadimplência por cliente e OS, com vencimento e total em atraso.
 - [x] Criar um resumo simplificado para o proprietário conforme o período filtrado.
+- [x] Comparar receitas/despesas/saldo lançados e volume de OS com período anterior, em tela, Excel e PDF.
 - [ ] Homologar valores, estornos, cancelamentos e fechamento de caixa com o responsável financeiro.
 
 ## 5. WhatsApp e notificações
@@ -146,6 +183,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Produtos e serviços inativos não aparecem em novas OS.
 - [x] Bancada por etapa, prioridade, prazo, checklist, laudo e aviso ao cliente.
 - [x] Agenda de coleta/entrega, múltiplos pontos, rota externa, status, confirmação e comprovantes.
+- [x] Tempo médio por técnico usando entrada/saída efetivas, com filtro por período e sem expor recebimentos a perfis sem permissão.
 - [ ] Homologar contagem física e ajuste de estoque com dados reais do piloto.
 - [ ] Confirmar rotas e comprovantes em um aparelho móvel real.
 
@@ -174,6 +212,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Criar uma [matriz formal das mutações](docs/AUDITORIA_MUTACOES.md), distinguindo `EventoLog` e trilhas especializadas.
 - [x] Fechar as lacunas automatizaveis de auditoria rota por rota listadas na matriz e confirmar tenant, tipo, modulo e ausencia de dados sensiveis com testes.
 - [ ] Aprovar juridicamente os prazos de retenção antes de ativá-los.
+- [x] Corrigir a contagem e a limpeza de tokens para considerar o prazo após expiração ou uso/revogação, preservando tokens ativos e o isolamento entre assistências (2026-11-08).
 - [ ] Aprovar termos de uso, política de privacidade e natureza da assinatura eletrônica.
 
 ## 9. Experiência e homologação

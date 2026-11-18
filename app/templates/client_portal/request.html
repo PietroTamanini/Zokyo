@@ -1,0 +1,12 @@
+{% extends 'client_portal/base.html' %}
+{% block heading %}Solicitar atendimento{% endblock %}
+{% block subtitle %}<p class="public-subtitle">Descreva o aparelho e o problema. A assistência confirmará o recebimento e as condições do atendimento.</p>{% endblock %}
+{% block content %}
+{% if error %}<div class="public-error" role="alert">{{ error }}</div>{% endif %}
+<form method="post" class="client-form"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <label for="client-device">Equipamento</label><input id="client-device" name="descricao" maxlength="120" value="{{ data.get('descricao', '') }}" required placeholder="Ex.: notebook, marca e modelo">
+  <label for="client-defect">Problema informado</label><textarea id="client-defect" name="defeito" rows="5" maxlength="5000">{{ data.get('defeito', '') }}</textarea>
+  <label for="client-notes">Informações adicionais para a assistência</label><textarea id="client-notes" name="observacoes" rows="3" maxlength="5000">{{ data.get('observacoes', '') }}</textarea>
+  <p>Não envie senhas, documentos pessoais ou dados de terceiros neste formulário.</p><button class="public-button" type="submit">Registrar solicitação</button>
+</form>
+{% endblock %}

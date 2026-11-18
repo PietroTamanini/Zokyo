@@ -95,6 +95,8 @@ class LaudoTemplate(db.Model):
     nome = db.Column(db.String(120), nullable=False)
     tipo_laudo = db.Column(db.String(30), nullable=False, default="diagnostico")
     versao = db.Column(db.Integer, nullable=False, default=1)
+    categoria_equipamento = db.Column(db.String(100))
+    categoria_servico = db.Column(db.String(100))
     titulo = db.Column(db.String(160), nullable=False, default="Laudo tecnico")
     declaracao_final = db.Column(db.Text)
     rodape = db.Column(db.String(500))
@@ -111,6 +113,8 @@ class LaudoTemplate(db.Model):
             "id": self.id,
             "nome": self.nome,
             "tipo_laudo": self.tipo_laudo,
+            "categoria_equipamento": self.categoria_equipamento,
+            "categoria_servico": self.categoria_servico,
             "versao": self.versao,
             "titulo": self.titulo,
             "declaracao_final": self.declaracao_final,
@@ -142,6 +146,7 @@ class LaudoTecnico(db.Model):
     cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
     equipamento_id = db.Column(db.Integer, nullable=True)
     tipo = db.Column(db.String(30), default="diagnostico", nullable=False)
+    categoria_servico = db.Column(db.String(100))
     numero = db.Column(db.String(30), nullable=True)
     ano = db.Column(db.Integer, nullable=True)
     status = db.Column(db.String(20), default="draft", nullable=False)

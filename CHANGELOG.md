@@ -2,6 +2,83 @@
 
 ## Unreleased
 
+- Reservado `zokyo`, `www` e `pietro` para impedir que subdomínios de clientes colidam com a aplicação/plataforma e sites existentes.
+- Carga MariaDB multiempresa com 5 empresas/25 usuários encontrou e corrigiu colisões de número de OS e deadlocks causados por ordem inconsistente de locks; migration `20261117_0067` aplicada localmente após dump restrito. Repetição: 1.425 requisições, 12 concorrentes, zero erros e isolamento cruzado aprovado. Suíte: 1.651 testes/10 subtestes, 100% de 19.160 linhas e 4.928 branches; sintaxe/testes JS também aprovados. [Medições e limites](docs/BENCHMARK_MULTIEMPRESA_2026_11_17.md).
+- Auditoria complementar de SQL textual: os vínculos de estoque entre OS e peças mantêm escopo explícito por empresa; cenário com associação cruzada foi recusado com 404 sem alterar saldo/vínculo. Exceções globais documentadas. Suíte integral: 1.647 testes, 10 subtestes e cobertura 100% (19.114 linhas/4.912 branches). Sem mudança de app, imagem ou schema nesta rodada. [Escopo e limites](docs/ESCOPO_TENANT_CENTRAL.md).
+- Segurança multiempresa: todos os modelos ORM mapeados com `organization_id` agora estão no filtro central. Incluído teste estrutural para detectar modelos não registrados; rotas de serviços/desconto da OS também restringem a consulta à empresa. Sem alteração de schema.
+- Aceitação da auditoria: 1.646 testes integrais, 10 subtestes, 3 avisos; cobertura 100% em 224 arquivos (19.114 linhas, 4.912 branches). Imagem local atualizada e saudável; schema em `20261116_0066`. [Detalhes e limites](docs/ESCOPO_TENANT_CENTRAL.md).
+- Serviços de OS agora são itens estruturados com snapshot, quantidade, preço e vínculo opcional tenant-scoped ao catálogo. Novo ranking em `/relatorios/rentabilidade-servicos` estima lucro/margem por rateio de custos diretos. Migration `20261116_0066` aplicada localmente com backup e restore ensaiado; exportação LGPD inclui os itens. Serviços legados não são inferidos e o rateio financeiro ainda requer homologação.
+- Aceitação: 1.645 testes integrais, 10 subtestes, 3 avisos; 100% em 224 arquivos (19.112 linhas, 4.912 branches). MariaDB 11, backup restaurado com hashes preservados, `db check`, Ruff, Bandit, compilação e healthchecks aprovados. [Regras e evidências](docs/RENTABILIDADE_SERVICOS.md).
+- Técnicos agora podem ter até 20 especialidades e capacidade de OS abertas. A agenda permite atribuição manual ou distribuição automática por especialidade, menor carga e limite, com isolamento e auditoria; migration `20261116_0065` aplicada localmente.
+- Aceitação final deste lote: 1.636 testes integrais, 10 subtestes e 3 avisos; 19.027 linhas e 4.898 branches em 221 arquivos, 100%. Restore MariaDB descartável, preservação de hashes, Ruff, Bandit `-ll`, compilação, `db check` e healthchecks aprovados. Homologação real permanece pendente. [Procedimento](docs/MIGRACAO_LOCAL_2026_11_16_0065.md).
+- Compras internas: solicitação de reposição por peça/fornecedor, decisão administrativa e recebimento integral aprovado, com lote, custo médio, estoque e movimentação vinculados. Uma compra não é enviada nem paga pelo sistema; pedidos com vários itens, recebimento parcial e cotações seguem pendentes. Migration `20261116_0064` aplicada localmente após backup e ensaio restaurado.
+- Aceitação do fluxo de compras: 1.601 testes Python na suíte integral, 19 focados após fechar três ramos de rota, 10 subtestes, 3 avisos; 18.814 linhas e 4.820 branches a 100% combinados. MariaDB 11, preservação de hashes e metadata sem divergências aprovados.
+- Relatório local de preços por fornecedor apresenta a última entrada registrada para cada peça/fornecedor, com busca, paginação e isolamento por empresa. O relatório identifica os dados como históricos; não substitui fluxo de cotação.
+- Aceitação após o relatório: 1.581 testes Python, 10 subtestes, 3 avisos e 100% de linhas/branches em 215 arquivos (18.609 linhas, 4.790 branches). MariaDB 11 descartável, isolamento e metadata sem diff aprovados.
+- Migration `20261116_0063` aplicada ao banco Compose local depois de backup e ensaio em restauração MariaDB; 55 tabelas/36 linhas antigas preservadas por comparação SHA-256. Imagem local mais recente reconstruída e saudável, schema sem divergência. Não houve publicação remota.
+- Aceitação final Python: 1.581 testes, 10 subtestes e 100% de linhas/branches em 215 arquivos (18.609 linhas, 4.790 branches). MariaDB descartável, runtime local, Ruff, Bandit e compilação aprovados.
+- Avaliação de satisfação por link público de uso único após entrega: notas de serviço/comunicação e recomendação viram apenas totais mensais por empresa. Sem comentários ou pontuações ligadas à OS; médias ficam ocultas abaixo de cinco respostas. Migration `20261116_0063`.
+
+- Confirmações de coleta por evento/canal na mesma transação do agendamento/cancelamento/conclusão, sem envio externo na requisição. Bloqueio de linha evita OS/eventos duplicados por operadores concorrentes; agendamentos obsoletos ficam substituídos e não podem ser reenviados. Templates por empresa/versão e ativação booleana no POST administrativo. Essa etapa não exigiu migration; o schema avançou posteriormente para `20261116_0063` na avaliação de satisfação.
+
+- Aceitação local das confirmações de coleta concluída: 1.559 testes, 10 subtestes e cobertura Python de linhas/branches em 100% (211 arquivos). Imagem local ativada e saudável; scheduler e envios externos continuam desligados. [Contrato e evidências](docs/CONFIRMACOES_COLETA.md).
+
+- Banco e painel Compose locais atualizados em 2026-11-15: migration0062 com backup e integridade conferida, imagem reconstruída/validada e ativada. Evidências finais persistentes; 1551 testes e cobertura Python100%. [Procedimento](docs/MIGRACAO_LOCAL_2026_11_15.md).
+
+- Endereço principal de peças por corredor, prateleira e posição, com formulários, filtros combinados em tela/API, paginação e exportação CSV. Localização livre preservada. Migration `20261114_0062` adiciona campos opcionais/índice e protege downgrade com dados. Corrigido evento de auditoria de edição que era emitido na criação da peça.
+
+- Relatórios gerenciais corrigem lucro projetado para descontar custo histórico de peças, mão de obra e comissões pagas, excluindo OS canceladas/excluídas. Tela, Excel e PDF discriminam os componentes e a margem. Tempo médio considera somente entregues com datas efetivas válidas e informa a amostra. Consultas explicitam a empresa.
+- Banco Compose local atualizado com autorização de `0058` até `0061`, após backup e ensaio de restauração isolado; conferência dos registros anteriores e metadata aprovadas. Imagens em uso preservadas. [Evidências operacionais](docs/MIGRACAO_LOCAL_2026_11_14.md).
+
+- Modelos de laudo com categorias de equipamento/serviço, seleção automática por especificidade e fotos obrigatórias por perfil. Editor mostra pendências reais; finalização recusa mudança incompatível de equipamento e preserva classificação no snapshot. Listas vazias legadas mantêm cinco fotos padrão. Migration `20261114_0061` obrigatória antes de atualizar banco existente.
+
+- Área web do cliente com histórico, cobranças, resumo público em PDF e solicitação de atendimento. Autenticação por chave própria `client`, sessão de 30 minutos, revalidação/revogação e separação do painel de funcionários. **Mudança de compatibilidade:** a API de histórico `/api/v1/client/*` também exige finalidade `client`; integrações que usavam `tracking`/`budget` precisam de nova chave. Links de acompanhamento e aprovação continuam funcionando por OS.
+- Web/API passam a compartilhar criação de solicitações numeradas, limites do plano e auditoria sem conteúdo livre. Páginas/API privadas recebem no-store, no-referrer e noindex inclusive em erros; o middleware preserva políticas de referrer mais restritivas e o service worker bloqueia cliente/portal explicitamente. Sintaxe do service worker incluída no `npm test`.
+
+- Cadastro independente de equipamentos por cliente, com busca, histórico de OS, edição/desativação e vínculo explícito de ordens antigas. Novas OS no formulário/API e retornos em garantia preservam a identidade do equipamento sem reescrever snapshots de entradas anteriores. Migration `20261114_0060` necessária antes de atualizar um banco existente; downgrade recusa perda de cadastros.
+- Manutenção preventiva única/recorrente por equipamento, com lembretes locais no painel, conclusão auditada e atualização condicional. Corrigida a sincronização ORM da última manutenção em equipamentos recém-criados na mesma transação. Exportação do titular inclui cadastro/programação e ID do equipamento nas OS.
+- Dashboard passa a exibir validade de lotes com saldo e ranking de peças por unidades consumidas, incluindo ordens entregues/arquivadas do período. Produtividade ganha filtro e tempo médio por técnico com datas efetivas; canceladas/arquivadas não entram como trabalho aberto/atrasado e recebimentos respeitam permissão financeira.
+- Relatórios ganham comparação com período anterior em tela, Excel e PDF. O reset demonstrativo respeita a nova FK de equipamento e preserva cadastros de outras empresas. Nenhum envio externo foi ativado.
+
+- Dashboard ganha visão executiva com lucro/margem projetados de OS por período, inadimplência atual, peças críticas e OS abertas sem atualização há sete dias. Custos históricos, mão de obra e comissões pagas integram a projeção. Resumo, alertas e valores financeiros do dashboard passam a respeitar a permissão efetiva `financeiro.view`, inclusive concessões/revogações específicas.
+- Corrigidos o filtro Hoje do dashboard, que incluía parte do dia seguinte, e o total A pagar, antes omitido no serviço e apresentado como zero. Checklist geral das 13 áreas reconciliado com as implementações e lacunas existentes.
+- Validação JavaScript e indicador de senha passam a ter 13 testes, com 100% de linhas, branches e funções nos dois módulos. O `npm test` exige execução de todas as funções/ranges V8 desses módulos sem novas dependências. A cobertura dos demais módulos JavaScript continua pendente.
+
+- Validação JavaScript de formulários passa a incluir campos com apenas o atributo `required`, inclusive no feedback ao sair do campo. Nove testes comportamentais de validadores são executados pelo `npm test`, além da checagem de sintaxe.
+
+- Concluída a meta de cobertura Python: 1430 testes aprovados, 100% de linhas e branches em 200 arquivos, sem novas exclusões. CI limpa medições anteriores e exige 100% geral e no domínio. Evidências em `docs/FECHAMENTO_COBERTURA_2026_11_13.md`.
+
+- Garantias deixam de entregar OS com saldo em aberto ou contornar a confirmação de prejuízo; a operação recusa a alteração sem criar recebimento implícito. APIs de serviços/desconto recusam valores não finitos, e o contador de tempo de abertura trata Infinity sem erro interno.
+- Restore passa a recusar pipe interrompido mesmo com saída zero do cliente. Corrigidos downgrade SQLite da migration `0003`, reconhecimento de tabelas existentes em `0036` e comparação de endereço cifrado na detecção de clientes duplicados. Migrations usam a API atual de engine e configuração atual de caminhos do Alembic.
+
+- Importação genérica reconhece `contas_pagar` como despesa quando a coluna de tipo está ausente/vazia; tipos explícitos reconhecidos têm precedência sobre o nome da tabela. Tipos financeiros desconhecidos passam a exigir revisão, impedindo sua conversão silenciosa em receita. Testes cobrem prévia sem gravação, confirmação, repetição sem duplicação e preservação da outra empresa.
+
+- API do portal deixa de expor despesas internas no resumo financeiro e oculta receitas de OS excluídas em resumo, listas e consultas por ID de compras/cobranças. Testes verificam preservação de dados e isolamento entre clientes/empresas, inclusive vínculos inconsistentes, tokens expirados e revogados.
+
+- Ampliada a verificação do callback WhatsApp para configuração ausente, payload excessivo e eventos malformados assinados, com preservação do estado e da auditoria. Corrigidas fixtures/expectativas antigas dos lotes de cobertura sem alterar permissões ou comportamento do produto.
+
+- Administração preserva a senha exata informada e exige plano existente/ativo; reset global de usuário de assistência registra evento sem credencial e revoga sessões. PDF usa a empresa da OS e fecha a resposta do logo remoto em todos os caminhos, sem registrar detalhes sensíveis de URL em falhas. Evidências em `docs/ADMIN_PDF_COBERTURA_2026_11_08.md`.
+
+- Importação externa deixa de duplicar despesas como receitas, preserva datas ISO/garantia zero e exige confirmação booleana. Adicionadas validação de campos, limites explícitos de fontes, rejeição de números inválidos, bind decimal de itens e interrupção em erro de leitura. Logs privados usam arquivos exclusivos, sem sobrescrever resultados no mesmo segundo. Evidências em `docs/IMPORTACAO_COBERTURA_2026_11_08.md`.
+
+- Endurecidos transportes Asaas contra JSON malformado, redirecionamentos e timeout inválido; login e segundo fator recusam organizações inativas. Corrigidos validação/canonicalização de domínio, limites de incidentes de privacidade, destino do primeiro acesso global e diagnóstico de template WhatsApp nulo. Removido login privado obsoleto sem referências; formulários de privacidade usam a API atual de leitura por ID. Evidências em `docs/SEGURANCA_COBERTURA_2026_11_08.md`.
+
+- Corrigidos fluxo e rascunho cifrado do onboarding (migration `0059`), acesso global ao site por empresa e reset demonstrativo com chaves estrangeiras. Teste operacional de laudos usa empresa descartável e preserva contadores existentes. Removidas as exclusões defensivas de cobertura, agora exercitadas por testes. Detalhes em `docs/CONTINUACAO_COBERTURA_2026_11_08.md`.
+
+- Retomada de cobertura com branches e subprocessos, incluindo scripts e migrations; removida a exclusão do importador no recorte do CI. Corrigidos períodos e isolamento financeiro, SQL SQLite, escopo de importação, fechamento de XLSX, falhas do proxy DJ Tech, respostas inválidas de assinaturas Asaas e sessão/proteção de produção do benchmark. Evidências e lacunas completas em `docs/PROGRESSO_COBERTURA_100.md`.
+
+- Corrigidos bloqueios do super admin em 2FA/sessões próprias e edição de planos; adicionada gestão de permissões por empresa e isolamento explícito da API de templates. Eventos globais deixam de ser atribuídos à empresa 1.
+- Corrigidos assets anônimos de sites ZIP, respostas 404/405 do fallback, extração de raiz ambígua, validação de caminhos e limpeza após ZIP inválido.
+- Valores não finitos e fora do limite passam a ser rejeitados; migration `0058` alinha a precisão de hospedagem/margem aos limites aceitos pelo produto. Dados demonstrativos são bloqueados em produção.
+- Corrigidos overflow de tabelas, contraste e violações CSP em progresso, retenção, consulta e operação global; contratos e dependências de CI/release atualizados. Varredura registrada em `docs/VARREDURA_2026_11_08.md`.
+
+- Integração WhatsApp ganha templates oficiais por evento, callback com assinatura Meta para entrega/leitura/falha, diagnóstico de credencial e teste no painel global. O Compose repassa credenciais de envio também ao scheduler; a fila usa tomada atômica para evitar disputa entre consumidores e exige conferência após timeout sem confirmação.
+- Histórico da OS e fila por assistência distinguem aceitação pela Meta de entrega ao telefone; o botão da OS passa pela fila persistente, respeita o status atual e preserva a tentativa.
+- Checkout Asaas valida forma de pagamento, período de teste e preço antes de consultar/criar cliente externo.
+
+- Retenção de tokens de recuperação e portal passa a contar o prazo desde expiração ou uso/revogação, preservando tokens válidos e encerrados recentemente; contagem e limpeza mantêm isolamento por empresa.
+- Corrigida a permissão global para salvar a política de retenção de sessões da plataforma; usuários das assistências continuam impedidos de alterá-la.
+
 - Configuracoes do site agora aceitam publicacao de ZIP estatico por empresa, com `index.html`, CSS, JavaScript e assets servidos no dominio do tenant.
 - A tela de site foi simplificada para operar somente como publicacao de arquivos; a landing padrao nao e mais exibida quando a empresa ainda nao enviou um ZIP.
 - O super admin ganhou publicacao/despublicacao de sites por empresa e auditoria global filtravel por empresa, com eventos de dominio, visibilidade e upload sem registrar conteudo do site ou dados pessoais desnecessarios.

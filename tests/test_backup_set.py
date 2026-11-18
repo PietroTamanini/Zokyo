@@ -6,8 +6,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from scripts.backup_offsite import check_backup_set
 from scripts.audit_anchor import latest_anchor, publish_anchor
+from scripts.backup_offsite import check_backup_set
 
 
 class BackupSetTests(unittest.TestCase):

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from flask import Blueprint, current_app, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, g, jsonify, redirect, request, session, url_for
 from werkzeug.utils import secure_filename
 
 from app.admin.organizations import get_organization_or_404
@@ -24,10 +24,23 @@ importacao_bp = Blueprint("importacao", __name__)
 
 def _credentials_from_request():
     data = request.get_json(silent=True) or request.form
-    try:
-        port = int(data.get("port") or 0) or None
-    except (TypeError, ValueError):
-        port = None
+    for field in ("database_path", "user", "password", "charset", "database_type", "host", "database", "profile", "delimiter", "sheet"):
+        if data.get(field) is not None and not isinstance(data[field], str):
+            raise ExternalImportError(f"Campo {field} deve ser texto.")
+    delimiter = data.get("delimiter") or ","
+    if len(delimiter) != 1 or delimiter in {"\n", "\r", "\0"}:
+        raise ExternalImportError("Separador CSV inválido. Use um único caractere.")
+    raw_port = data.get("port")
+    port = None
+    if raw_port is not None and raw_port != "":
+        try:
+            if isinstance(raw_port, bool) or not isinstance(raw_port, (str, int)):
+                raise ValueError
+            port = int(raw_port)
+            if not 1 <= port <= 65535:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ExternalImportError("Porta inválida. Use um inteiro entre 1 e 65535.") from None
     return FirebirdCredentials(
         database_path=(data.get("database_path") or "").strip(),
         user=(data.get("user") or "SYSDBA").strip(),
@@ -57,7 +70,12 @@ def _set_import_target(data=None, *, required=True):
             raise ExternalImportError("Selecione a empresa de destino nas configurações do super admin.")
         return None
     try:
-        organization = get_organization_or_404(int(raw_id))
+        if isinstance(raw_id, bool) or not isinstance(raw_id, (str, int)):
+            raise ValueError
+        organization_id = int(raw_id)
+        if not 1 <= organization_id <= 2_147_483_647:
+            raise ValueError
+        organization = get_organization_or_404(organization_id)
     except (TypeError, ValueError):
         raise ExternalImportError("Empresa de destino inválida.")
     g.organization_id = organization.id
@@ -67,6 +85,9 @@ def _set_import_target(data=None, *, required=True):
 
 def _safe_error(exc):
     return jsonify({"success": False, "erro": str(exc), "message": str(exc)}), 400
+
+
+importacao_bp.register_error_handler(ExternalImportError, _safe_error)
 
 
 @importacao_bp.route("/api/importacao/bancos/upload", methods=["POST"])
@@ -230,7 +251,7 @@ def bancos_commit():
         and preview.get("sheet") == creds.sheet
         and preview.get("organization_id") == organization.id
     )
-    if not data.get("confirm") or not same_preview:
+    if data.get("confirm") is not True or not same_preview:
         return jsonify({
             "success": False,
             "erro": "Execute a prévia desta mesma conexão antes de confirmar a importação.",

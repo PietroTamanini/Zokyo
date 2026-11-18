@@ -1,4 +1,23 @@
-[report]
+[run]
+branch = True
+source = ${COVERAGE_PROJECT_ROOT-.}
+parallel = True
+relative_files = True
+patch = subprocess
 omit =
     tests/*
     venv/*
+    .venv/*
+    env/*
+    node_modules/*
+    # Standalone load harness is exercised against disposable MariaDB.
+    scripts/benchmark_multitenant.py
+
+[report]
+include_namespace_packages = True
+precision = 2
+show_missing = True
+omit =
+    tests/*
+    venv/*
+    scripts/benchmark_multitenant.py

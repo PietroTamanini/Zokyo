@@ -1,8 +1,22 @@
-from datetime import datetime, timezone
+import csv
+from datetime import datetime, timedelta, timezone
+from io import StringIO
 
 from app import create_app
 from app.extensions import db
-from app.models import Cliente, EventoLog, Notification, OrdemServico, Organization, SavedReport, Transacao, Usuario
+from app.models import (
+    Cliente,
+    EventoLog,
+    Fornecedor,
+    InventoryLot,
+    Notification,
+    OrdemServico,
+    Organization,
+    Peca,
+    SavedReport,
+    Transacao,
+    Usuario,
+)
 from app.services.scheduled_reports import process_scheduled_reports
 
 
@@ -66,6 +80,10 @@ def test_relatorio_e_exportacoes_respeitam_tenant():
     csv_text = csv_response.data.decode("utf-8-sig")
     assert "'=CLIENTE VISIVEL" in csv_text
     assert "CLIENTE OCULTO" not in csv_text
+    csv_rows = list(csv.reader(StringIO(csv_text), delimiter=";"))
+    assert csv_rows[0] == ["OS", "Entrada", "Cliente", "Equipamento", "Status", "Técnico", "Total"]
+    assert len(csv_rows[1]) == len(csv_rows[0])
+    assert csv_rows[1][2:5] == ["'=CLIENTE VISIVEL", "Notebook Dell XPS", "Recepção"]
     assert xlsx.data.startswith(b"PK")
     assert pdf.data.startswith(b"%PDF")
 
@@ -86,6 +104,49 @@ def test_operacional_sem_permissao_nao_acessa_relatorios():
     login(client, operation_id, "operacional")
     assert client.get("/relatorios").status_code == 403
     assert client.get("/relatorios/ordens.csv").status_code == 403
+    assert client.get("/relatorios/precos-fornecedores").status_code == 403
+
+
+def test_comparativo_fornecedores_usa_ultima_entrada_e_isola_tenant():
+    app, finance_id, _ = make_app()
+    client = app.test_client()
+    login(client, finance_id, "financeiro")
+    with app.app_context():
+        org1, org2 = Organization.query.order_by(Organization.id).all()
+        catalog_item = Peca(organization_id=org1.id, nome="Bateria A")
+        foreign_item = Peca(organization_id=org2.id, nome="Peça de Outra Empresa")
+        supplier_a = Fornecedor(organization_id=org1.id, nome="Fornecedor Alfa")
+        supplier_b = Fornecedor(organization_id=org1.id, nome="Fornecedor Beta")
+        foreign_supplier = Fornecedor(organization_id=org2.id, nome="Fornecedor Confidencial")
+        db.session.add_all([catalog_item, foreign_item, supplier_a, supplier_b, foreign_supplier])
+        db.session.flush()
+        now = datetime.now(timezone.utc)
+        db.session.add_all([
+            InventoryLot(organization_id=org1.id, part_id=catalog_item.id, supplier_id=supplier_a.id,
+                code="ALFA-ANTIGO", quantity=2, initial_quantity=2, unit_cost=12, received_at=now - timedelta(days=10)),
+            InventoryLot(organization_id=org1.id, part_id=catalog_item.id, supplier_id=supplier_a.id,
+                code="ALFA-ATUAL", quantity=3, initial_quantity=3, unit_cost=10, received_at=now),
+            InventoryLot(organization_id=org1.id, part_id=catalog_item.id, supplier_id=supplier_b.id,
+                code="BETA-ATUAL", quantity=1, initial_quantity=1, unit_cost=8, received_at=now),
+            InventoryLot(organization_id=org2.id, part_id=foreign_item.id, supplier_id=foreign_supplier.id,
+                code="SEGREDO", quantity=1, initial_quantity=1, unit_cost=1, received_at=now),
+        ])
+        db.session.commit()
+
+    response = client.get("/relatorios/precos-fornecedores")
+    html = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Histórico de preços por fornecedor" in html
+    assert "ALFA-ATUAL" in html and "ALFA-ANTIGO" not in html
+    assert "BETA-ATUAL" in html
+    assert "Fornecedor Confidencial" not in html and "SEGREDO" not in html
+    filtered = client.get("/relatorios/precos-fornecedores?q=Alfa")
+    assert filtered.status_code == 200
+    assert "Fornecedor Alfa" in filtered.get_data(as_text=True)
+    assert "Fornecedor Beta" not in filtered.get_data(as_text=True)
+    empty = client.get("/relatorios/precos-fornecedores?q=inexistente&page=0")
+    assert empty.status_code == 200
+    assert "Nenhuma entrada com fornecedor" in empty.get_data(as_text=True)
 
 
 def test_filtro_salvo_e_relatorio_agendado_entram_na_fila():

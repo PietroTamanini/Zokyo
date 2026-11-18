@@ -14,6 +14,7 @@ from app.models import (
     StockReservation,
     Transacao,
     Usuario,
+    os_pecas,
 )
 
 
@@ -79,6 +80,47 @@ def _json(browser, method, path, payload=None):
     return browser.open(path, method=method, json=payload or {}, headers={"X-CSRFToken": "os-csrf"})
 
 
+def test_cross_tenant_os_part_link_is_rejected_without_stock_change(tmp_path):
+    app, browser, ids = _make_client(tmp_path)
+    with app.app_context():
+        organization = Organization(id=2, nome="Outra OS", slug="outra-os")
+        admin = Usuario(
+            nome="Admin Outra", email="admin@outra-os.test", nivel="admin", ativo=True, organization_id=2,
+        )
+        admin.set_senha("Senha!123")
+        client = Cliente(nome="Cliente Outra", organization_id=2)
+        part = Peca(nome="Peça Outra", quantidade=7, custo=12, organization_id=2)
+        db.session.add_all([organization, admin, client, part])
+        db.session.flush()
+        order = OrdemServico(
+            organization_id=2, cliente_id=client.id, usuario_id=admin.id,
+            tipo_aparelho="Notebook", status="recepcao",
+        )
+        db.session.add(order)
+        db.session.flush()
+        # Simula uma relação histórica/inconsistente que une OS e peça de empresas distintas.
+        db.session.execute(os_pecas.insert().values(
+            os_id=order.id, peca_id=ids["part"], quantidade=2, valor_unitario=10,
+        ))
+        db.session.commit()
+        admin_id = admin.id
+        order_id = order.id
+
+    with browser.session_transaction() as session:
+        session["usuario_id"] = admin_id
+        session["nivel"] = "admin"
+        session["perfil"] = "admin"
+    response = _json(browser, "DELETE", f"/api/v1/os/{order_id}/pecas/{ids['part']}")
+    assert response.status_code == 404
+
+    with app.app_context():
+        assert db.session.get(Peca, ids["part"]).quantidade == 3
+        row = db.session.execute(
+            db.select(os_pecas).where(os_pecas.c.os_id == order_id, os_pecas.c.peca_id == ids["part"])
+        ).one()
+        assert row.quantidade == 2
+
+
 def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(monkeypatch, tmp_path):
     app, browser, ids = _make_client(tmp_path)
     import app.routes.os as os_routes
@@ -135,9 +177,19 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
         {"status": "invalido"},
     ):
         assert _json(browser, "PUT", f"/api/os/{warranty_id}", payload).status_code == 400
+    with app.app_context():
+        technician = Usuario(
+            organization_id=1, nome="Técnico identificado", email="identified-tech@example.com",
+            nivel="operacional", ativo=True, is_technician=True,
+        )
+        technician.set_senha("Senha!123")
+        db.session.add(technician)
+        db.session.commit()
+        technician_id = technician.id
     atualizado = _json(browser, "PUT", f"/api/os/{warranty_id}", {
         "tipo_aparelho": "Notebook Pro",
         "marca": "Dell",
+        "tecnico_nome": "Técnico identificado",
         "defeito_alegado": "Falha intermitente",
         "observacoes": "Observacao tecnica",
         "prio": "urgente",
@@ -146,6 +198,7 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     assert atualizado.status_code == 200
     assert atualizado.get_json()["prio"] == "urgente"
     assert atualizado.get_json()["tipo_atendimento"] == "coleta"
+    assert atualizado.get_json()["tecnico_id"] == technician_id
     with app.app_context():
         db.session.add(Transacao(
             organization_id=1,
@@ -259,8 +312,7 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     assert browser.get(f"/api/os/{ids['order']}/pdf").status_code == 200
 
     assert _json(browser, "POST", f"/api/os/{ids['no_phone_order']}/whatsapp").status_code == 400
-    monkeypatch.setattr(os_routes, "enviar_whatsapp", lambda numero, mensagem: {"sucesso": True, "numero": numero})
-    monkeypatch.setattr(os_routes, "mensagem_os_pronta", lambda order: "mensagem")
+    monkeypatch.setattr("app.services.notifications.enviar_whatsapp", lambda numero, mensagem: {"sucesso": True, "numero": numero})
     assert _json(browser, "POST", f"/api/os/{ids['order']}/whatsapp").get_json()["sucesso"] is True
 
     assert _json(browser, "DELETE", f"/api/os/{warranty_id}").status_code == 200

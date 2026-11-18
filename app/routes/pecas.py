@@ -6,6 +6,7 @@ Segurança:
   - LIKE injection: escapa %, _
   - quantidade e custo não podem ser negativos
 """
+import math
 from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request, session
@@ -14,6 +15,7 @@ from sqlalchemy import func
 from app.extensions import db
 from app.models import Fornecedor, InventoryLot, InventoryMovement, Peca, StockReservation, registrar
 from app.services.inventory import receive_lot, record_movement
+from app.services.stock_location import filter_location, location_values
 from app.utils.auth import api_login_required as login_required
 from app.utils.auth import nivel_required
 from app.utils.sanitizers import sanitize_search_query, sanitize_text
@@ -58,6 +60,10 @@ def listar():
     baixo_estoque = request.args.get("baixo_estoque", type=int)
     limit         = _request_limit()
     query         = Peca.query.filter(Peca.ativo.is_(True), Peca.deletado_em.is_(None))
+    try:
+        query = filter_location(query, request.args)
+    except ValueError as exc:
+        return jsonify({"erro": str(exc)}), 400
     if q:
         qe = _escape_like(q)
         query = query.filter(db.or_(Peca.nome.ilike(f"%{qe}%"), Peca.codigo.ilike(f"%{qe}%")))
@@ -98,6 +104,8 @@ def criar():
     except (ValueError, TypeError):
         return jsonify({"success": False,
                         "erro": "quantidade, custo e margem devem ser numéricos"}), 400
+    if not math.isfinite(custo) or not math.isfinite(margem) or quantidade > 2_147_483_647:
+        return jsonify({"erro": "Valores de estoque inválidos ou fora do limite."}), 400
 
     if quantidade < 0:
         return jsonify({"success": False, "erro": "Quantidade não pode ser negativa"}), 400
@@ -112,6 +120,10 @@ def criar():
         return jsonify({"success": False,
                         "erro": f"Margem não pode exceder {_MAX_MARGEM}%"}), 400
 
+    try:
+        location = location_values(data)
+    except ValueError as exc:
+        return jsonify({"erro": str(exc)}), 400
     codigo = sanitize_text(data.get("codigo", ""), max_length=50) or None
 
     fornecedor_id = data.get("fornecedor_id") or None
@@ -121,13 +133,14 @@ def criar():
         nome=nome, codigo=codigo,
         quantidade=quantidade, custo=custo, margem=margem,
         fornecedor_id=fornecedor_id,
+        localizacao=sanitize_text(data.get("localizacao", ""), max_length=100) or None,
+        **location,
     )
     db.session.add(peca)
     db.session.flush()
     if quantidade:
         record_movement(peca, session["usuario_id"], "initial", 0, quantidade, "Estoque inicial")
     registrar("criacao", "estoque", f"Peça criada: {nome}")
-    registrar("edicao", "estoque", f"Peca #{peca.id} atualizada")
     db.session.commit()
     return jsonify(peca.to_dict()), 201
 
@@ -143,6 +156,11 @@ def atualizar(id):
         .first_or_404()
     )
     data = request.get_json(silent=True) or {}
+
+    try:
+        location = location_values(data)
+    except ValueError as exc:
+        return jsonify({"erro": str(exc)}), 400
 
     if "nome" in data:
         nome = sanitize_text(data["nome"], max_length=200)
@@ -163,6 +181,8 @@ def atualizar(id):
             except (ValueError, TypeError):
                 return jsonify({"success": False,
                                 "erro": f"{campo_num} deve ser numérico"}), 400
+            if not math.isfinite(val):
+                return jsonify({"erro": f"{campo_num} deve ser finito"}), 400
             if val < min_v:
                 return jsonify({"success": False,
                                 "erro": f"{campo_num} não pode ser negativo"}), 400
@@ -177,6 +197,11 @@ def atualizar(id):
             return jsonify({"success": False, "erro": "Fornecedor inválido para esta organização"}), 400
         peca.fornecedor_id = fornecedor_id
 
+    if "localizacao" in data:
+        peca.localizacao = sanitize_text(data["localizacao"], max_length=100) or None
+    for name, value in location.items():
+        setattr(peca, name, value)
+    registrar("edicao", "estoque", f"Peca #{peca.id} atualizada")
     db.session.commit()
     return jsonify(peca.to_dict())
 
@@ -193,8 +218,6 @@ def deletar(id):
         registrar("arquivamento", "estoque", f"Peca arquivada: {peca.nome}")
         db.session.commit()
         return jsonify({"success": True, "mensagem": "Peca removida da lista; historico preservado"})
-    if peca.ordens:
-        return jsonify({"success": False, "erro": "Peça usada em OS deve ser preservada"}), 409
     db.session.delete(peca)
     registrar("exclusao", "estoque", f"Peca #{id} removida")
     db.session.commit()

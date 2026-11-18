@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Privacidade e retenção{% endblock %}
+{% block extra_css %}<style nonce="{{ csp_nonce }}">.retention-company-filter { margin-bottom: 12px; }.retention-company-field { max-width: 460px; }</style>{% endblock %}
 {% block content %}
 <div class="page-header"><div><div class="page-title">Privacidade e retenção</div><div class="page-sub">Prazos auditáveis para limpeza controlada por empresa</div></div></div>
 <div class="alert a-amber">A automação nunca remove OS, laudos, financeiro, clientes ou logs críticos. Para notificações enviadas, remove destinatário e conteúdo, preservando a chave de prevenção de duplicidade. Falhas e envios manuais pendentes não são limpos. Sessões só entram na limpeza depois de expiradas ou revogadas e após o prazo aprovado. Ative somente depois da aprovação jurídica dos prazos.</div>
@@ -19,7 +20,7 @@
   </form>
 </section>
 {% if selected_organization_id %}
-<form method="GET" class="page-section" style="margin-bottom: 12px"><div class="form-group" style="max-width: 460px"><label for="organization_id">Assistência</label><select id="organization_id" name="organization_id" onchange="this.form.submit()">{% for organization in organizations %}<option value="{{ organization.id }}" {{ 'selected' if organization.id == selected_organization_id }}>{{ organization.nome }}</option>{% endfor %}</select></div></form>
+<form method="GET" class="page-section retention-company-filter"><div class="form-group retention-company-field"><label for="organization_id">Assistência</label><select id="organization_id" name="organization_id">{% for organization in organizations %}<option value="{{ organization.id }}" {{ 'selected' if organization.id == selected_organization_id }}>{{ organization.nome }}</option>{% endfor %}</select></div></form>
 <form method="POST" class="page-section">
   <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="organization_id" value="{{ selected_organization_id }}">
@@ -30,4 +31,5 @@
   <button class="btn btn-primary" type="submit">Salvar regras</button>
 </form>
 {% else %}<p class="page-section">Crie uma assistência para configurar a retenção dos dados dela.</p>{% endif %}
+<script nonce="{{ csp_nonce }}">document.getElementById('organization_id')?.addEventListener('change', function () { this.form.submit(); });</script>
 {% endblock %}

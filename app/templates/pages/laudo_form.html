@@ -49,20 +49,28 @@
           </div>
           <div class="form-group">
             <label>Tipo de laudo *</label>
-            <select name="tipo" required>
+            {% if obj and obj.template_id %}
+            <input type="hidden" name="tipo" value="{{ obj.tipo }}"><input value="{{ tipo_labels.get(obj.tipo, obj.tipo) }}" disabled>
+            {% else %}<select name="tipo" required>
               {% for key, label in tipo_labels.items() %}
               <option value="{{ key }}" {{ 'selected' if obj and obj.tipo == key }}>{{ label }}</option>
               {% endfor %}
-            </select>
+            </select>{% endif %}
           </div>
+        </div>
+        <div class="form-group"><label for="report-service">Categoria do serviço</label>
+          {% if modo == 'novo' %}<input id="report-service" name="categoria_servico" maxlength="100" list="report-service-options" placeholder="Opcional; ex.: limpeza">
+          <datalist id="report-service-options">{% for category in template_options|map(attribute='categoria_servico')|select|unique|sort %}<option value="{{ category }}">{% endfor %}</datalist>
+          <small>A seleção automática prioriza equipamento e serviço, depois equipamento, serviço e modelo genérico. Sem categoria, modelos específicos de serviço não são escolhidos automaticamente.</small>
+          {% else %}<input id="report-service" value="{{ obj.categoria_servico or 'Não especificada' }}" disabled>{% endif %}
         </div>
         <div class="form-group">
           <label>Template do documento</label>
           {% if modo == 'novo' %}
           <select name="template_id">
-            <option value="">Padrão do sistema ou automático pelo tipo</option>
+            <option value="">Automático por equipamento, serviço e tipo de laudo</option>
             {% for template in template_options %}
-            <option value="{{ template.id }}">{{ template.nome }} v{{ template.versao }} - {{ tipo_labels.get(template.tipo_laudo, template.tipo_laudo) }}</option>
+            <option value="{{ template.id }}">{{ template.nome }} v{{ template.versao }} - {{ tipo_labels.get(template.tipo_laudo, template.tipo_laudo) }} · {{ template.categoria_equipamento or 'todos os equipamentos' }} / {{ template.categoria_servico or 'todos os serviços' }}</option>
             {% endfor %}
           </select>
           {% else %}
@@ -116,8 +124,9 @@
     <div class="card mt20 laudo-photo-panel">
       <div class="card-header"><div class="card-title">Fotografias</div></div>
       <div class="card-body">
+        <p>Fotografias obrigatórias para este modelo: {{ fotos_obrigatorias|length }}. Pendentes: {{ fotos_pendentes|length }}. A finalização fica bloqueada enquanto houver pendências.</p>
         <div class="laudo-photo-requirements">
-          {% for key, label in foto_labels.items() if key != 'adicional' %}
+          {% for key, label in foto_labels.items() if key in fotos_obrigatorias %}
           <span class="badge {{ 'b-green' if key in foto_presentes else 'b-amber' }}"><span class="dot"></span>{{ label }}</span>
           {% endfor %}
         </div>

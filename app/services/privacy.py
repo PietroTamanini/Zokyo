@@ -9,21 +9,24 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import current_app
+
 from app.extensions import db
-from app.utils.validators import validar_email
 from app.models import (
     Cliente,
     ColetaAgendada,
     ConsentRecord,
     DataSubjectRequest,
+    Equipamento,
     LaudoFoto,
     LaudoTecnico,
-    OSFoto,
     OrdemServico,
+    OSFoto,
+    ServiceExecution,
     Transacao,
     Usuario,
     registrar,
 )
+from app.utils.validators import validar_email
 
 REQUEST_TYPE_LABELS = {
     "confirmation": "Confirmação de tratamento",
@@ -49,8 +52,9 @@ def _check_client_operator_scope(cliente: Cliente, user: Usuario, target_organiz
     if target_organization_id is None:
         allowed = bool(user.organization_id and cliente.organization_id == user.organization_id)
     else:
+        from app.admin.security import can_manage_platform
         allowed = bool(
-            user.is_platform_admin and user.organization_id is None
+            can_manage_platform(user)
             and cliente.organization_id == target_organization_id
         )
     if not allowed:
@@ -122,7 +126,7 @@ def has_active_consent(organization_id: int, cliente_id: int, purpose: str) -> b
 
 
 _SUBJECT_ORDER_FIELDS = (
-    "id", "numero", "codigo_os", "cliente_id", "tipo_aparelho", "marca",
+    "id", "numero", "codigo_os", "cliente_id", "equipamento_id", "tipo_aparelho", "marca",
     "modelo", "numero_serie", "defeito_alegado", "defeito_encontrado",
     "solucao", "observacoes", "valor_servico", "valor_pecas", "desconto",
     "valor_total", "status", "tipo_atendimento", "garantia_dias",
@@ -136,7 +140,7 @@ _SUBJECT_TRANSACTION_FIELDS = (
 )
 
 _SUBJECT_REPORT_FIELDS = (
-    "id", "numero", "tipo", "status", "versao", "criado_em", "emitido_em",
+    "id", "numero", "tipo", "categoria_servico", "status", "versao", "criado_em", "emitido_em",
     "defeito_relatado", "inspecao_visual", "testes_realizados", "instrumentos_metodos",
     "medicoes", "diagnostico_tecnico", "causa_provavel", "servicos_realizados",
     "pecas_utilizadas", "conclusao_tecnica", "estado_final", "recomendacoes",
@@ -170,6 +174,9 @@ def export_subject_data(cliente: Cliente, user: Usuario, *, target_organization_
     orders = OrdemServico.query.filter_by(
         organization_id=organization_id, cliente_id=cliente.id,
     ).order_by(OrdemServico.id).all()
+    equipment = Equipamento.query.filter_by(
+        organization_id=organization_id, cliente_id=cliente.id,
+    ).order_by(Equipamento.id).all()
     order_ids = [order.id for order in orders]
     reports = LaudoTecnico.query.filter_by(
         organization_id=organization_id, cliente_id=cliente.id,
@@ -184,6 +191,10 @@ def export_subject_data(cliente: Cliente, user: Usuario, *, target_organization_
         Transacao.organization_id == organization_id,
         Transacao.os_id.in_(order_ids),
     ).order_by(Transacao.id).all() if order_ids else []
+    service_executions = ServiceExecution.query.filter(
+        ServiceExecution.organization_id == organization_id,
+        ServiceExecution.order_id.in_(order_ids),
+    ).order_by(ServiceExecution.id).all() if order_ids else []
     consents = ConsentRecord.query.filter_by(
         organization_id=organization_id, cliente_id=cliente.id,
     ).order_by(ConsentRecord.registrado_em).all()
@@ -201,9 +212,16 @@ def export_subject_data(cliente: Cliente, user: Usuario, *, target_organization_
     payload = {
         "exported_at": _now().isoformat(),
         "cliente": client_data,
+        "equipamentos": [{
+            field: _export_value(getattr(item, field)) for field in (
+                "id", "tipo_aparelho", "marca", "modelo", "numero_serie", "ativo",
+                "intervalo_manutencao_dias", "proxima_manutencao", "ultima_manutencao", "criado_em",
+            )
+        } for item in equipment],
         "ordens_servico": [
             _selected_fields(order.to_dict(), _SUBJECT_ORDER_FIELDS) for order in orders
         ],
+        "servicos_executados": [item.to_dict() for item in service_executions],
         "laudos": [
             {field: _export_value(getattr(report, field)) for field in _SUBJECT_REPORT_FIELDS}
             for report in reports

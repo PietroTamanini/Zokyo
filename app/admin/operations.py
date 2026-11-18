@@ -7,8 +7,16 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func
 
 from app.extensions import db
-from app.models import DataSubjectRequest, EventoLog, Notification, OperationalAlert, OperationalHeartbeat, Organization, PrivacyIncident, TenantSite
-
+from app.models import (
+    DataSubjectRequest,
+    EventoLog,
+    Notification,
+    OperationalAlert,
+    OperationalHeartbeat,
+    Organization,
+    PrivacyIncident,
+    TenantSite,
+)
 
 _JOB_MAX_AGE = {
     "processar_notificacoes": timedelta(minutes=5),

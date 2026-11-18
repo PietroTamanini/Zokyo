@@ -13,10 +13,10 @@ V-02 FIX: register_fail usa INSERT … ON DUPLICATE KEY UPDATE atômico no MySQL
           requisições paralelas (múltiplos workers Gunicorn lendo falhas=4 ao
           mesmo tempo, ambos incrementando para 5 e commitando sem bloquear).
 """
+import hmac
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from hashlib import sha256
-import hmac
 from time import sleep
 
 from flask import abort, current_app, jsonify, request
@@ -242,7 +242,8 @@ def hit_rate_limit(ip: str, endpoint: str, max_hits: int, window_seconds: int) -
             "now": now,
             "window_seconds": window_seconds,
         }
-        for attempt in range(8):
+        attempt = 0
+        while True:
             try:
                 db.session.execute(statement, params)
                 db.session.commit()
@@ -256,6 +257,7 @@ def hit_rate_limit(ip: str, endpoint: str, max_hits: int, window_seconds: int) -
                 # ha forte disputa pela mesma chave. Uma espera curta e
                 # limitada preserva a requisicao sem esconder outros erros.
                 sleep(0.002 * (attempt + 1))
+                attempt += 1
         db.session.expire_all()
         rec = ApiRateLimit.query.filter_by(ip=ip, endpoint=endpoint).one()
         if rec.hits <= max_hits:

@@ -1,8 +1,12 @@
 import os
 from datetime import datetime
 
+import pytest
+
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
+
+from zokyo_test_support import platform_client
 
 from app import create_app
 from app.extensions import db
@@ -16,6 +20,7 @@ from app.models import (
     StockReservation,
     Transacao,
     Usuario,
+    proximo_numero_os,
 )
 
 
@@ -39,6 +44,29 @@ def make_client():
         session["_last_active"] = 9999999999
         session["_csrf_token"] = "csrf-api"
     return app, client
+
+
+def test_os_number_reservation_increments_atomically_per_organization():
+    app = create_app("development")
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    with app.app_context():
+        db.create_all()
+        first = Organization(nome="Primeira", slug="primeira")
+        second = Organization(nome="Segunda", slug="segunda")
+        db.session.add_all([first, second])
+        db.session.flush()
+
+        assert proximo_numero_os(first.id) == 1
+        assert proximo_numero_os(first.id) == 2
+        assert proximo_numero_os(second.id) == 1
+        with pytest.raises(LookupError, match="não encontrada"):
+            proximo_numero_os(999999)
+        db.session.commit()
+        assert proximo_numero_os(first.id) == 3
+        assert proximo_numero_os(second.id) == 2
+        db.session.rollback()
+        db.session.remove()
+        db.drop_all()
 
 
 def request_json(client, method, path, payload=None):
@@ -276,19 +304,20 @@ def test_checklist_versionado_snapshot_e_aceite_da_os():
 
 
 def test_template_de_mensagem_e_versionado_por_evento_e_canal():
-    _app, client = make_client()
+    app, _tenant = make_client()
+    client = platform_client(app, "csrf-api")
     first = request_json(client, "POST", "/api/message-templates", {
-        "event_type": "os_status_pronto", "channel": "email",
+        "organization_id": 1, "event_type": "os_status_pronto", "channel": "email",
         "subject": "OS {{os_id}} pronta", "body": "Ola {{cliente}}, seu {{equipamento}} esta pronto.",
     })
     second = request_json(client, "POST", "/api/message-templates", {
-        "event_type": "os_status_pronto", "channel": "email",
+        "organization_id": 1, "event_type": "os_status_pronto", "channel": "email",
         "subject": "Atualizacao {{os_id}}", "body": "Novo texto para {{cliente}}.",
     })
     assert first.status_code == second.status_code == 201
     assert first.get_json()["version"] == 1
     assert second.get_json()["version"] == 2
-    templates = client.get("/api/message-templates").get_json()
+    templates = client.get("/api/message-templates?organization_id=1").get_json()
     assert sum(item["active"] for item in templates) == 1
 
 
@@ -330,8 +359,9 @@ def test_convite_e_uso_unico_com_token_armazenado_por_hash():
 
 
 def test_branding_por_organizacao_valida_cores():
-    app, client = make_client()
-    response = client.post("/configuracoes/salvar", data={
+    app, _tenant = make_client()
+    client = platform_client(app, "csrf-api")
+    response = client.post("/platform/companies/1/settings/save", data={
         "_csrf_token": "csrf-api", "nome_empresa": "Marca Tenant",
         "primary_color": "#123456", "accent_color": "#abcdef",
         "subtitulo_empresa": "Assistência técnica premium",
@@ -352,7 +382,7 @@ def test_branding_por_organizacao_valida_cores():
         assert config.instagram_url == "https://instagram.com/marcateste"
         assert config.whatsapp_publico == "47999998888"
 
-    invalid = client.post("/configuracoes/salvar", data={
+    invalid = client.post("/platform/companies/1/settings/save", data={
         "_csrf_token": "csrf-api", "nome_empresa": "Marca Tenant",
         "primary_color": "#123456", "accent_color": "#abcdef",
         "site_url": "ftp://example.com",

@@ -4,6 +4,8 @@
 
 ## Resumo
 
+Atualização técnica de 2026-11-08: LGPD-09 ganhou correção do marco temporal de tokens (expiração/uso/revogação), com preservação de válidos e isolamento entre empresas. A retenção independente de sessões da plataforma já está implementada em `0056`; corrigido o acesso do super admin ao POST, mantendo bloqueio para tenant. Trinta testes focados passaram em SQLite. Prazos aprovados, operação do scheduler e validação atual no MariaDB permanecem pendentes; o status de LGPD-09 continua YELLOW.
+
 - **7 críticos:** governança/ROPA/base legal, canal DSAR, resposta a incidentes, operadores/transferências, retenção ampla e proteção de menores.
 - **9 altos:** política pública, encarregado, imutabilidade de auditoria, exportação completa, eliminação/anonimização, criptografia, storage/backups e dados sensíveis.
 - **4 médios:** minimização, treinamento, inventário de acessos e evidências de segurança.

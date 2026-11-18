@@ -28,6 +28,7 @@ from app.services.domain_resolution import (
     normalize_host,
     resolve_organization_from_host,
     validate_unique_domain,
+    validate_unique_subdomain,
 )
 from app.services.tenant_site_service import get_public_site_by_host
 
@@ -213,6 +214,12 @@ class TenantDomainUniquenessTestCase(unittest.TestCase):
         with self.app.app_context():
             with self.assertRaises(DomainResolutionError):
                 validate_unique_domain("beta.tamanini.dev.br", organization_id=self.ids["org_a_id"], base_domain="tamanini.dev.br")
+
+    def test_subdominios_da_plataforma_sao_reservados(self):
+        with self.app.app_context():
+            for subdomain in ("zokyo", "www", "pietro"):
+                with self.subTest(subdomain=subdomain), self.assertRaises(DomainResolutionError):
+                    validate_unique_subdomain(subdomain)
 
     def test_dominio_invalido_e_rejeitado(self):
         with self.app.app_context():

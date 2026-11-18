@@ -17,14 +17,24 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
             self.end_headers()
             return
-        super().do_OPTIONS()
+        self.send_error(405)
 
     def do_POST(self):
         if not self.path.startswith("/api/public/"):
             self.send_error(404)
             return
 
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            self.send_error(400)
+            return
+        if length < 0:
+            self.send_error(400)
+            return
+        if length > 1024 * 1024:
+            self.send_error(413)
+            return
         body = self.rfile.read(length)
         request = urllib.request.Request(
             PANEL_API + self.path,
@@ -40,6 +50,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self._copy_response(response.status, response.headers, response.read())
         except urllib.error.HTTPError as error:
             self._copy_response(error.code, error.headers, error.read())
+        except urllib.error.URLError:
+            self.send_error(502)
 
     def _copy_response(self, status, headers, body):
         self.send_response(status)

@@ -38,7 +38,7 @@ def generate_lines(public_base_url: str, database_url: str, redis_url: str) -> l
         f"BLIND_INDEX_KEY={_b64_secret(urlsafe=True)}",
         f"PUBLIC_BASE_URL={public_base_url}",
         "PROXY_COUNT=1",
-        "REPORTS_UPLOAD_FOLDER=/var/lib/zokyo/uploads/reports",
+        "REPORTS_UPLOAD_FOLDER=/var/lib/zokyo/uploads/reports",  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
         "REPORTS_PUBLIC_VERIFICATION=true",
         "SCHEDULER_ENABLED=false",
         f"METRICS_TOKEN={_hex_secret()}",
@@ -84,7 +84,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--database-url",
-        default="mysql+pymysql://zokyo:SUBSTITUA_SENHA_FORTE@db:3306/zokyo?charset=utf8mb4",
+        default="mysql+pymysql://zokyo:SUBSTITUA_SENHA_FORTE@db:3306/zokyo?charset=utf8mb4",  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
         help="SQLAlchemy MariaDB/MySQL URL. Replace the password before using.",
     )
     parser.add_argument(
@@ -101,5 +101,5 @@ def main(argv: Iterable[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":
     raise SystemExit(main())

@@ -17,6 +17,7 @@ class Organization(db.Model):
     dns_status = db.Column(db.String(30), nullable=False, default="pending")
     dns_last_error = db.Column(db.String(500))
     ativo = db.Column(db.Boolean, nullable=False, default=True)
+    next_os_number = db.Column(db.Integer, nullable=False, default=1, server_default="1")
     criado_em = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
     @property

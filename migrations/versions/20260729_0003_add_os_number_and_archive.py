@@ -50,6 +50,7 @@ def downgrade():
         if name in indexes:
             op.drop_index(name, table_name="ordens_servico")
     existing = _existing_columns("ordens_servico")
-    for name in ("baixa_observacao", "baixada_por_id", "baixada_em", "numero"):
-        if name in existing:
-            op.drop_column("ordens_servico", name)
+    with op.batch_alter_table("ordens_servico") as batch:
+        for name in ("baixa_observacao", "baixada_por_id", "baixada_em", "numero"):
+            if name in existing:
+                batch.drop_column(name)

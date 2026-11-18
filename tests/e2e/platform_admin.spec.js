@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
 
 const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
@@ -53,7 +54,7 @@ for (const [name, url, heading] of [
     const response = await page.goto(url, { waitUntil: 'networkidle' });
     expect(response.status(), url).toBeLessThan(500);
     await expect(page.locator('body')).toHaveClass(/platform-workspace/);
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Navegação principal' }).getByText('Admin global')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Clientes' })).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
@@ -70,4 +71,17 @@ test('menu responsivo do admin abre os modulos da plataforma', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Fechar menu' })).toBeFocused();
   await expect(page.getByRole('link', { name: 'Empresas', exact: true })).toBeVisible();
   await assertNoHorizontalOverflow(page);
+});
+
+test('operacao global respeita CSP e acessibilidade', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  const response = await page.goto('/platform/operations', { waitUntil: 'networkidle' });
+  expect(response.status()).toBe(200);
+  await assertNoHorizontalOverflow(page);
+  const runtimeErrors = [...errors];
+  const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(runtimeErrors).toEqual([]);
+  expect(accessibility.violations.filter(item => ['critical', 'serious'].includes(item.impact)).map(item => item.id)).toEqual([]);
 });

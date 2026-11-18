@@ -52,9 +52,11 @@
 
 <nav class="settings-quick-links" aria-label="Configurações relacionadas">
   {% if platform_mode %}
-  <a class="settings-quick-link" href="{{ url_for('platform.index', view='company', organization_id=platform_org.id) }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-globe"></use></svg><span><strong>Site e domínio</strong><span>Publicação, DNS e endereço</span></span></a>
+  <a class="settings-quick-link" href="{{ url_for('platform.company_site_settings', organization_id=platform_org.id) }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-globe"></use></svg><span><strong>Site e domínio</strong><span>Publicação, DNS e endereço</span></span></a>
   <a class="settings-quick-link" href="{{ url_for('platform.index', view='company', organization_id=platform_org.id) }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-users"></use></svg><span><strong>Responsáveis</strong><span>Administradores da empresa</span></span></a>
   <a class="settings-quick-link" href="{{ url_for('platform.company_settings_importacao', organization_id=platform_org.id) }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-upload"></use></svg><span><strong>Importar dados</strong><span>Trazer dados de outro sistema</span></span></a>
+  <a class="settings-quick-link" href="{{ url_for('platform.company_notifications', organization_id=platform_org.id) }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-mail"></use></svg><span><strong>Mensagens</strong><span>Fila e notificações desta empresa</span></span></a>
+  <a class="settings-quick-link" href="{{ url_for('platform.company_permissions', organization_id=platform_org.id) }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-lock"></use></svg><span><strong>Permissões</strong><span>Acessos dos usuários desta empresa</span></span></a>
   <a class="settings-quick-link" href="{{ url_for('platform.company_privacy_clients', organization_id=platform_org.id) }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-database"></use></svg><span><strong>Privacidade dos clientes</strong><span>Consulta e exportação por empresa</span></span></a>
   {% else %}
   <a class="settings-quick-link" href="{{ url_for('site_config.index') }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-globe"></use></svg><span><strong>Meu site</strong><span>Domínio e publicação</span></span></a>
@@ -256,6 +258,13 @@
         <div id="wpp-status-msg" class="wpp-status">Verificando...</div>
         <div class="wpp-actions">
           <button type="button" class="btn btn-ghost btn-sm" data-action="wpp-status">Verificar status</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="wpp-connection">Validar credencial na Meta</button>
+        </div>
+        <div class="form-group mt16">
+          <label for="wpp-test-number">Número para teste de envio</label>
+          <input id="wpp-test-number" type="tel" autocomplete="off" placeholder="DDD e telefone">
+          <p class="muted-xs">Use um número seu para homologação. O teste usa o modelo configurado; sem modelo, depende de conversa recente com o remetente.</p>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="wpp-test">Enviar mensagem de teste</button>
         </div>
       </div>
     </div>
@@ -303,8 +312,8 @@ async function verificarWpp() {
     const d = await r.json();
     if (d.status === 'configurado') {
       badge.className = 'badge b-green';
-      badge.innerHTML = '<span class="dot"></span> Conectado';
-      msg.textContent = 'Meta WhatsApp Cloud API configurada. Mensagens automáticas ativas.';
+      badge.innerHTML = '<span class="dot"></span> Configurado';
+      msg.textContent = 'Credenciais presentes. Confirme a conexão, os templates e a entrega de uma mensagem de homologação antes de operar.';
     } else if (d.status === 'desconectado') {
       badge.className = 'badge b-gray';
       badge.innerHTML = '<span class="dot"></span> Manual';
@@ -318,6 +327,40 @@ async function verificarWpp() {
     badge.innerHTML = '<span class="dot"></span> Offline';
     msg.textContent = 'Não foi possível consultar o status.';
   }
+}
+
+async function validarConexaoWpp() {
+  const msg = document.getElementById('wpp-status-msg');
+  msg.textContent = 'Consultando a Meta...';
+  try {
+    const response = await fetch('/api/whatsapp/conexao', {
+      method: 'POST', credentials: 'include',
+      headers: {'X-CSRFToken': '{{ csrf_token() }}'}
+    });
+    const result = await response.json();
+    msg.textContent = result.aviso || result.erro || 'Não foi possível validar a conexão.';
+  } catch {
+    msg.textContent = 'Não foi possível validar a conexão.';
+  }
+}
+
+async function testarEnvioWpp(button) {
+  const msg = document.getElementById('wpp-status-msg');
+  const numero = document.getElementById('wpp-test-number').value.trim();
+  if (!numero) { msg.textContent = 'Informe seu número para o teste.'; return; }
+  button.disabled = true;
+  msg.textContent = 'Enviando teste...';
+  try {
+    const response = await fetch('/api/whatsapp/teste', {
+      method: 'POST', credentials: 'include',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}'},
+      body: JSON.stringify({numero})
+    });
+    const result = await response.json();
+    msg.textContent = result.sucesso ? 'Teste aceito pela Meta. Confirme o recebimento no telefone.' : (result.erro || result.aviso || 'Falha no teste.');
+  } catch {
+    msg.textContent = 'Sem confirmação do teste. Confira o telefone antes de tentar novamente.';
+  } finally { button.disabled = false; }
 }
 
 const initialTab = window.location.hash.slice(1) || sessionStorage.getItem('zokyo-config-tab') || 'geral';
@@ -345,6 +388,8 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (action === 'wpp-status') return verificarWpp();
+  if (action === 'wpp-connection') return validarConexaoWpp();
+  if (action === 'wpp-test') return testarEnvioWpp(el);
 });
 </script>
  </div>

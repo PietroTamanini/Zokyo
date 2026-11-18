@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
-from flask import flash, g, has_app_context, jsonify, redirect, request, session, url_for
+from flask import abort, flash, g, has_app_context, jsonify, redirect, request, session, url_for
 
 # Top-50 senhas mais comuns — expandir conforme necessário
 _SENHAS_COMUNS = frozenset({
@@ -109,6 +109,14 @@ def api_login_required(f):
     def decorated(*args, **kwargs):
         if not _ensure_api_auth():
             return jsonify({"erro": "Autenticação necessária"}), 401
+        from app.extensions import db
+        from app.models import Usuario
+
+        user = db.session.get(
+            Usuario, session.get("usuario_id"), execution_options={"include_all_tenants": True}
+        )
+        if user and user.must_change_password and request.endpoint != "usuarios.alterar_senha":
+            return jsonify({"erro": "Altere sua senha temporária para continuar."}), 403
         return f(*args, **kwargs)
     return decorated
 
@@ -162,7 +170,7 @@ def page_nivel_required(*niveis):
 
 
 def platform_controlled_page_required(function):
-    """Bloqueia áreas administrativas controladas pelo super admin para tenants."""
+    """Restringe áreas globais a administradores de plataforma válidos."""
     @wraps(function)
     def decorated(*args, **kwargs):
         if "usuario_id" not in session:
@@ -175,12 +183,15 @@ def platform_controlled_page_required(function):
         if user and user.organization_id:
             flash("Esta área é controlada exclusivamente pelo super admin.", "error")
             return redirect(url_for("pages.dashboard"))
+        from app.admin.security import can_manage_platform
+        if not can_manage_platform(user):
+            abort(403)
         return function(*args, **kwargs)
     return decorated
 
 
 def platform_controlled_api_required(function):
-    """Equivalente JSON do bloqueio de áreas administrativas do super admin."""
+    """Equivalente JSON: exige um administrador de plataforma válido."""
     @wraps(function)
     def decorated(*args, **kwargs):
         if not _ensure_api_auth():
@@ -192,5 +203,8 @@ def platform_controlled_api_required(function):
         )
         if user and user.organization_id:
             return jsonify({"erro": "Área controlada exclusivamente pelo super admin"}), 403
+        from app.admin.security import can_manage_platform
+        if not can_manage_platform(user):
+            return jsonify({"erro": "Acesso restrito ao administrador da plataforma"}), 403
         return function(*args, **kwargs)
     return decorated

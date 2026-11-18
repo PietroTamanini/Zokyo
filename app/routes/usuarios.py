@@ -11,15 +11,17 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, session, url_for
 
+from app.admin.security import temporary_password
 from app.extensions import db
 from app.models import Organization, Usuario, registrar
 from app.models.usuario import PERFIS
-from app.admin.security import temporary_password
 from app.services.billing import assert_limit, assert_write_allowed
-from app.services.user_invites import create_invite, find_valid_invite
+from app.services.technician_profiles import normalize_technician_profile
 from app.services.user_credentials import send_initial_credentials
+from app.services.user_invites import create_invite, find_valid_invite
 from app.utils.auth import api_login_required, nivel_required, page_nivel_required, validar_senha_forte
 from app.utils.permissions import KNOWN_PERMISSIONS
+from app.utils.rate_limit import rate_limit_route
 from app.utils.request_data import get_request_data
 from app.utils.sanitizers import sanitize_email, sanitize_text
 from app.utils.validators import validar_email
@@ -30,10 +32,9 @@ usuarios_bp = Blueprint("usuarios", __name__)
 def _organization_id():
     if getattr(g, "organization_id", None):
         return g.organization_id
+    # O guard global sempre popula g.current_user para sessões válidas; sem ele,
+    # -1 mantém a consulta fechada em vez de confiar apenas no cookie.
     usuario = getattr(g, "current_user", None)
-    if usuario:
-        return usuario.organization_id
-    usuario = db.session.get(Usuario, session.get("usuario_id"))
     return usuario.organization_id if usuario else -1
 
 
@@ -82,6 +83,7 @@ def obter(id):
 @usuarios_bp.route("/api/usuarios", methods=["POST"])
 @usuarios_bp.route("/api/v1/usuarios", methods=["POST"])
 @nivel_required("admin")
+@rate_limit_route(max_hits=20, window_seconds=3600, methods={"POST"})
 def criar():
     data, _ = get_request_data()
     organization_id = _organization_id()
@@ -113,9 +115,13 @@ def criar():
 
     # Unicidade do e-mail
     if Usuario.query.filter_by(email=email).first():
-        return jsonify({"success": False, "erro": "E-mail já cadastrado"}), 409
+        return jsonify({
+            "success": False,
+            "erro": "Não foi possível cadastrar esta conta com os dados informados.",
+        }), 409
 
     # Se o responsável não informar senha, gere uma temporária e envie por e-mail.
+    senha_informada = bool(data.get("senha"))
     senha = data.get("senha") or temporary_password()
     erros_senha = validar_senha_forte(senha)
     if erros_senha:
@@ -125,9 +131,16 @@ def criar():
     try:
         u.permissoes_extra = _permission_list(data.get("permissoes_extra"))
         u.permissoes_negadas = _permission_list(data.get("permissoes_negadas"))
+        technician_profile = normalize_technician_profile(
+            data.get("is_technician", False), data.get("technician_specialties", []),
+            data.get("max_open_orders", 5), nivel,
+        )
     except ValueError as exc:
         return jsonify({"success": False, "erro": str(exc)}), 400
+    for field, value in technician_profile.items():
+        setattr(u, field, value)
     u.set_senha(senha)
+    u.must_change_password = not senha_informada
     db.session.add(u)
     registrar("criacao", "usuarios", f"Usuário criado: {nome}")
     db.session.commit()
@@ -142,6 +155,7 @@ def criar():
 
 @usuarios_bp.route("/api/usuarios/convites", methods=["POST"])
 @nivel_required("admin")
+@rate_limit_route(max_hits=20, window_seconds=3600, methods={"POST"})
 def criar_convite():
     data, _ = get_request_data()
     email = sanitize_email(data.get("email", ""))
@@ -149,7 +163,9 @@ def criar_convite():
     if not validar_email(email) or role not in PERFIS:
         return jsonify({"erro": "E-mail ou perfil inválido"}), 400
     if Usuario.query.execution_options(include_all_tenants=True).filter_by(email=email).first():
-        return jsonify({"erro": "E-mail já cadastrado"}), 409
+        return jsonify({
+            "erro": "Não foi possível criar o convite com os dados informados.",
+        }), 409
     organization_id = _organization_id()
     try:
         assert_write_allowed(organization_id)
@@ -250,6 +266,7 @@ def atualizar(id):
             return jsonify({"success": False,
                             "erro": erros_senha[0], "errors": erros_senha}), 400
         u.set_senha(data["senha"])
+        u.must_change_password = True
         u.security_version += 1
 
     try:
@@ -257,6 +274,16 @@ def atualizar(id):
             u.permissoes_extra = _permission_list(data["permissoes_extra"])
         if "permissoes_negadas" in data:
             u.permissoes_negadas = _permission_list(data["permissoes_negadas"])
+        profile_fields = {"is_technician", "technician_specialties", "max_open_orders"}
+        if profile_fields.intersection(data) or ("nivel" in data and u.is_technician):
+            technician_profile = normalize_technician_profile(
+                data.get("is_technician", u.is_technician),
+                data.get("technician_specialties", u.technician_specialties or []),
+                data.get("max_open_orders", u.max_open_orders),
+                u.nivel,
+            )
+            for field, value in technician_profile.items():
+                setattr(u, field, value)
     except ValueError as exc:
         return jsonify({"success": False, "erro": str(exc)}), 400
 
@@ -315,6 +342,7 @@ def alterar_senha():
                         "erro": "A nova senha deve ser diferente da senha atual"}), 400
 
     u.set_senha(nova_senha)
+    u.must_change_password = False
     u.security_version += 1
     registrar("senha", "usuarios", f"Senha alterada pelo usuario #{u.id}")
     db.session.commit()

@@ -124,6 +124,7 @@ ROLE_PERMISSIONS = {
 KNOWN_PERMISSIONS = frozenset(BASE_PERMISSIONS)
 
 PUBLIC_ENDPOINTS = {
+    "whatsapp.webhook",
     "auth.login_page",
     "auth.login_post",
     "auth.platform_login_page",
@@ -145,6 +146,8 @@ PUBLIC_ENDPOINTS = {
     "portal.publico",
     "portal.publico_pdf",
     "laudos.verificar",
+    "client_portal.home", "client_portal.entry", "client_portal.login", "client_portal.logout",
+    "client_portal.detail", "client_portal.payments", "client_portal.receipt", "client_portal.new_order",
     "client_api.auth",
     "client_api.consulta_os_publica",
     "client_api.index",
@@ -153,6 +156,7 @@ PUBLIC_ENDPOINTS = {
     "client_api.compras",
     "client_api.cobrancas",
     "public_site.index",
+    "public_site.uploaded_asset",
     "public_site.sitemap",
     "public_site.robots",
     "public_tracking.index",
@@ -168,6 +172,7 @@ PUBLIC_ENDPOINT_PREFIXES = ("static",)
 
 PREFIX_POLICIES: tuple[tuple[str, str, str], ...] = (
     ("clientes.", "clientes.view", "clientes.manage"),
+    ("equipment.", "clientes.view", "clientes.manage"),
     ("fornecedores.", "fornecedores.view", "fornecedores.manage"),
     ("pecas.", "estoque.view", "estoque.manage"),
     ("defeitos.", "servicos.view", "servicos.manage"),
@@ -251,7 +256,22 @@ LAUDOS_EXACT_POLICIES = {
 }
 
 GLOBAL_PLATFORM_ENDPOINTS = {
+    "configuracoes.message_templates_list",
+    "configuracoes.message_templates_create",
+    "configuracoes.whatsapp_status",
+    "configuracoes.whatsapp_teste",
+    "configuracoes.whatsapp_connection",
     "auth.logout",
+    "auth.two_factor_setup",
+    "auth.two_factor_disable",
+    "auth.sessions_page",
+    "auth.session_revoke",
+    "auth.sessions_revoke_others",
+    "usuarios.alterar_senha",
+    "usuarios.conta_v1",
+    "pages.zokyo_minha_conta",
+    "pages.zokyo_alterar_senha",
+    "pages.zokyo_mine_conta",
     "platform.index",
     "platform.create_organization",
     "platform.update_organization",
@@ -268,9 +288,16 @@ GLOBAL_PLATFORM_ENDPOINTS = {
     "platform.audit",
     "platform.operations",
     "platform.company_settings",
+    "platform.company_site_settings",
+    "platform.company_site_action",
+    "platform.company_site_preview",
     "platform.company_settings_save",
     "platform.company_settings_dashboard",
     "platform.company_settings_os_options",
+    "platform.company_notifications",
+    "platform.company_permissions",
+    "platform.company_permission_update",
+    "platform.company_notification_retry",
     "platform.company_settings_importacao",
     "platform.company_privacy_clients",
     "platform.company_client_privacy",
@@ -286,8 +313,11 @@ GLOBAL_PLATFORM_ENDPOINTS = {
     "importacao.bancos_logs",
     "importacao.bancos_commit",
     "platform.create_plan",
+    "platform.update_plan",
+    "platform.delete_plan",
     "platform.assign_subscription",
     "privacy.retention",
+    "privacy.platform_retention",
     "privacy.client_privacy",
     "privacy.consent",
     "privacy.export",
@@ -411,6 +441,7 @@ def _model_name_for_resource(endpoint: str, arg_name: str) -> str | None:
     rules = (
         (("pages.os_", "os."), "OrdemServico"),
         (("pages.cliente", "clientes."), "Cliente"),
+        (("equipment.",), "Equipamento"),
         (("pages.fornecedor", "fornecedores."), "Fornecedor"),
         (("pages.estoque", "pages.produtos", "pages.peca_", "pecas."), "Peca"),
         (("pages.financeiro", "pages.transacao_", "pages.cobrancas", "pages.vendas", "transacoes."), "Transacao"),
@@ -448,7 +479,8 @@ def _resource_visible_to_user(user, endpoint: str, arg_name: str, value: Any) ->
 
 def abac_allows_request(user) -> bool:
     endpoint = request.endpoint or ""
-    if getattr(user, "is_platform_admin", False) and not getattr(user, "organization_id", None):
+    from app.admin.security import can_manage_platform
+    if can_manage_platform(user):
         return endpoint in GLOBAL_PLATFORM_ENDPOINTS
     if not user or not getattr(user, "organization_id", None):
         return False
@@ -485,7 +517,8 @@ def _deny(status_code: int, message: str, permission: str | None = None):
 
 
 def _is_platform_admin_without_tenant(user) -> bool:
-    return bool(getattr(user, "is_platform_admin", False) and not getattr(user, "organization_id", None))
+    from app.admin.security import can_manage_platform
+    return can_manage_platform(user)
 
 
 def _is_platform_endpoint(endpoint: str | None) -> bool:

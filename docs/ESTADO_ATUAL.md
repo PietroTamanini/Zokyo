@@ -1,48 +1,47 @@
 # Estado atual do Zokyo
 
-Atualizado em **2026-11-02** após a estabilização da suíte e revisão da documentação.
+Atualizado em **2026-11-17** após carga multiempresa e correção da numeração concorrente de OS. Esta página resume o estado verificado; registros anteriores estão nos documentos históricos ligados abaixo.
 
-## Validação técnica
+## Aplicação local
 
-- **334 testes Python aprovados** com `.venv\Scripts\python.exe -m pytest -q`.
-- `compileall` aprovado para aplicação, migrations e `wsgi.py`.
-- `git diff --check` aprovado; os avisos restantes são apenas conversões de CRLF do Git.
-- Migration atual: **`20261102_0038` (head)**.
-- `flask --app wsgi:app db upgrade` e `flask --app wsgi:app db check` executados com sucesso no banco local.
-- A aplicação possui escopo multiempresa, autenticação, RBAC, 2FA, auditoria, rate limit, portal público, landing por empresa, caixa e inventário físico.
+- MariaDB Compose no schema Alembic `20261117_0067`.
+- App Flask, MariaDB, Redis e painel local executando com healthchecks saudáveis.
+- Imagem `zokyo-app:latest`: `sha256:65869142bc76ba821a52624c70701197d0e293f92bbe456af3813afdd22b059a`.
+- `/healthz` e `/readyz` retornaram HTTP 200; `/` redirecionou ao login (302), como esperado.
+- `SCHEDULER_ENABLED=false` e `DISABLE_CREATE_ALL=true` foram conferidos no runtime.
+- `flask db check`: `No new upgrade operations detected.`
+- Migration `20261117_0067` adiciona reserva atômica de número de OS por empresa. Foi aplicado dump protegido antes da atualização; o MariaDB local não tinha empresas nem OS no momento, e a migração de dados existentes foi exercitada em SQLite descartável.
+- `/relatorios/precos-fornecedores` e o fluxo `/compras-pecas` estão na imagem local atual. `/healthz` e `/readyz` retornaram 200; a raiz redireciona ao login (302), como esperado. MariaDB, Redis, app e painel estão healthy.
+- Perfis de técnico definem até 20 especialidades e capacidade de OS abertas. A agenda mantém atribuição manual e distribui OS automaticamente por especialidade/carga/capacidade. O relatório `/relatorios/rentabilidade-servicos` registra serviços futuros como itens e estima a margem rateando os custos da OS; validar esse rateio com o financeiro e operadores. [Atribuição](ATRIBUICAO_OS.md), [rentabilidade](RENTABILIDADE_SERVICOS.md).
+- A imagem local foi reconstruída com a correção de concorrência; healthchecks, `/healthz` e `/readyz` estão saudáveis. O app foi recriado sem reiniciar os demais serviços.
 
-## Ambiente local validado
+## Aceitação automatizada
 
-- Painel Flask: `http://127.0.0.1:8000`.
-- Site público: `http://127.0.0.1:5500`.
-- Banco local: MySQL/MariaDB em `127.0.0.1:3306` quando o XAMPP/MariaDB está ativo.
-- Redis é opcional no desenvolvimento e recomendado para sessões e rate limit distribuído.
-- Docker permanece suportado pela documentação, mas não é requisito para o fluxo local validado nesta máquina.
+- 1.651 testes Python, 10 subtestes e 3 avisos conhecidos; um teste adicional de configuração passou isoladamente.
+- 19.160 linhas e 4.928 branches com 100% de cobertura; zero linhas ou branches ausentes. O script autônomo de benchmark multiempresa fica fora dessa métrica e foi exercitado contra MariaDB descartável.
+- Carga local: 5 empresas, 25 usuários simulados, 12 concorrentes, 1.425 requisições e zero erros; isolamento cruzado passou. Latências e limites em [relatório do benchmark](BENCHMARK_MULTIEMPRESA_2026_11_17.md).
+- Ruff e healthchecks passaram. Evidências em `backups/validation-multitenant-20261117/`, além de `backups/validation-tenant-raw-sql-20261117/`, `backups/validation-tenant-scope-20261116-final/` e `backups/validation-service-profitability-20261116/` (diretórios ignorados pelo Git; artefatos contêm um dump protegido).
+- JavaScript: sintaxe de 18 arquivos aprovada; 13 validadores e 3 testes de localização de estoque passaram; cobertura V8 dos validadores completa. `npm` e Playwright não estão instalados nesta máquina, então a suíte de navegador não foi executada.
 
-## Pendências técnicas conhecidas
+## Próximas validações
 
-1. `flask db check` pode apontar divergências em instalações MySQL antigas que foram criadas antes das migrations de caixa, inventário e landing. É necessário comparar o schema real e aplicar uma migration de reconciliação específica antes do go-live.
-2. O fluxo de produção ainda depende de HTTPS, DNS, segredos externos, SMTP, alertas, storage privado, Redis distribuído e homologação das integrações.
-3. A unicidade atual é de **uma landing por empresa**, com domínio base, subdomínio e domínio customizado associados à mesma configuração.
-4. A validação visual automatizada não substitui a revisão humana em aparelhos reais, especialmente dark mode, impressão de PDF, tabelas extensas e formulários longos.
+- Testar fluxos de OS, caixa, PDFs e portal com uma assistência, atendentes e clientes reais.
+- Configurar destino externo criptografado e testar recuperação completa de banco, uploads e segredos.
+- Configurar produção, HTTPS, DNS, SMTP, storage privado e monitoramento.
+- Homologar pagamentos, emissão fiscal, WhatsApp, retenção e documentos jurídicos com os responsáveis adequados.
 
-## Auditoria visual atual
+O fluxo de compras aceita um item por pedido e recebimento integral; não faz cotações, pagamentos nem pedido externo ao fornecedor. Testes locais e dados fictícios não equivalem à homologação operacional ou à liberação comercial. Nenhum serviço remoto foi publicado nesta atualização.
 
-Não foi identificado erro visual funcional reproduzível nesta revisão. O detector apontou apenas melhorias de consistência:
+## Histórico
 
-- A faixa azul lateral fixa na área do logo (`.logo-area`) pode ser simplificada se a identidade visual for refinada.
-- Há tamanhos e cores literais em CSS que ainda não estão centralizados nos tokens do `DESIGN.md`.
-- O detector não conseguiu resolver automaticamente o stylesheet carregado via `url_for`; a confirmação final deve ser feita com a aplicação em execução.
-
-Esses pontos são de qualidade visual, não bloqueadores de execução. Antes do go-live, revisar dark mode, mobile real, contraste, impressão de PDF e textos em português com usuários.
-
-## Como reproduzir a validação
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m compileall -q app migrations wsgi.py
-.\.venv\Scripts\python.exe -m flask --app wsgi:app db current
-.\.venv\Scripts\python.exe -m flask --app wsgi:app db upgrade
-```
-
-Consulte [o que falta](../oque_falta.md) para as pendências externas e [go-live](GO_LIVE.md) antes de qualquer publicação.
+- [Estado em 2026-11-15 — estoque e migration 0062](MIGRACAO_LOCAL_2026_11_15.md).
+- [Perfis técnicos e migration 0065](MIGRACAO_LOCAL_2026_11_16_0065.md).
+- [Itens de serviço e migration 0066](MIGRACAO_LOCAL_2026_11_16_0066.md).
+- [Numeração concorrente e migration 0067](MIGRACAO_LOCAL_2026_11_17_0067.md).
+- [Carga multiempresa e tempos medidos](BENCHMARK_MULTIEMPRESA_2026_11_17.md).
+- [Auditoria de isolamento central por empresa](ESCOPO_TENANT_CENTRAL.md).
+- [Relatórios e migrations de 2026-11-14](MIGRACAO_LOCAL_2026_11_14.md).
+- [Checklist geral e lacunas conhecidas](CHECKLIST_FUNCIONALIDADES.md).
+- [Histórico de preços por fornecedor e limites](PRECOS_FORNECEDORES.md).
+- [Cobertura e aceitação do relatório](INVENTARIO_PRECOS_FORNECEDORES_COBERTURA_2026_11_16.md).
+- [Plano para concluir o produto](../oque_falta.md).

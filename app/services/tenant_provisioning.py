@@ -9,8 +9,8 @@ from flask import current_app, has_app_context
 from app.extensions import db
 from app.models import Configuracao, Organization, Usuario, registrar
 from app.services.billing import ensure_trial_subscription
-from app.services.message_templates import seed_default_templates
 from app.services.domain_resolution import validate_unique_domain
+from app.services.message_templates import seed_default_templates
 from app.utils.auth import validar_senha_forte
 from app.utils.sanitizers import sanitize_email, sanitize_text
 from app.utils.validators import validar_email

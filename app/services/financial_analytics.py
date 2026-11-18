@@ -1,7 +1,7 @@
 """Indicadores financeiros acionaveis por ordem de servico."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import case, func, text
 from sqlalchemy.orm import joinedload
@@ -18,56 +18,23 @@ def _normalized_now(value: datetime | None = None) -> datetime:
 
 def _period_date_range(period: str, now: datetime | None = None) -> tuple[datetime, datetime]:
     """Retorna (start, end) para os periodos: 'hoje', 'this_month', 'last_month', 'this_quarter', 'last_quarter', 'this_year', 'last_year'."""
-    now = now or _normalized_now()
-    today = now.replace(tzinfo=None) if now.tzinfo else now
     from datetime import timedelta
+
+    today = (now or _normalized_now()).replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
     if period == "hoje":
-        start = today
-        end = today + timedelta(days=1)
-    elif period == "this_month":
-        start = today.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        if start.month == 12:
-            end = start.replace(year=start.year + 1, month=1)
-        else:
-            end = start.replace(month=start.month + 1)
-    elif period == "last_month":
-        first = today.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        if first.month == 1:
-            start = first.replace(year=first.year - 1, month=12)
-        else:
-            start = first.replace(month=first.month - 1)
-        start = start.replace(day=1)
-        if start.month == 12:
-            end = start.replace(year=start.year + 1, month=1)
-        else:
-            end = start.replace(month=start.month + 1)
-    elif period == "this_quarter":
-        quarter_start_month = (today.month - 1) // 3 * 3 + 1
-        start = today.replace(day=1, hour=0, minute=0, second=0, microsecond=0).replace(month=quarter_start_month)
-        end = start.replace(month=start.month + 3)
-    elif period == "last_quarter":
-        q_start = ((today.month - 1) // 3 * 3)  # quarter number * 3
-        q_month = q_start - 3 if q_start > 3 else 9  # previous quarter
-        start = today.replace(day=1, hour=0, minute=0, second=0, microsecond=0).replace(month=q_month)
-        if start.month in (1, 2, 3):
-            end = start.replace(month=start.month + 3)
-        else:
-            # crossing year boundary
-            end = datetime(start.year + 1, 1, 1)
-    elif period == "this_year":
-        start = today.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
-        end = datetime(today.year + 1, 1, 1)
-    elif period == "last_year":
-        start = datetime(today.year - 1, 1, 1)
-        end = datetime(today.year, 1, 1)
-    else:
-        # default to current month
-        start = today.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        if start.month == 12:
-            end = start.replace(year=start.year + 1, month=1)
-        else:
-            end = start.replace(month=start.month + 1)
-    return start, end
+        return today, today + timedelta(days=1)
+    if period in {"this_year", "last_year"}:
+        year = today.year - (period == "last_year")
+        return datetime(year, 1, 1), datetime(year + 1, 1, 1)
+
+    span = 3 if period in {"this_quarter", "last_quarter"} else 1
+    month = (today.month - 1) // 3 * 3 + 1 if span == 3 else today.month
+    index = today.year * 12 + month - 1
+    if period in {"last_month", "last_quarter"}:
+        index -= span
+    start_year, start_month = divmod(index, 12)
+    end_year, end_month = divmod(index + span, 12)
+    return datetime(start_year, start_month + 1, 1), datetime(end_year, end_month + 1, 1)
 
 
 def average_attendance_time(orders: list[OrdemServico], now: datetime | None = None) -> dict:
@@ -101,16 +68,23 @@ def average_attendance_time(orders: list[OrdemServico], now: datetime | None = N
 
 
 def most_performed_services(orders: list[OrdemServico], limit: int = 5) -> list[dict]:
-    """Retorna os serviços (pecas/categorias) mais realizados no intervalo."""
+    """Retorna as peças mais consumidas nas OS fornecidas, somando unidades."""
     from sqlalchemy import func
     # Pecas mais usadas nas OS
+    if not orders:
+        return []
+    organization_id = orders[0].organization_id
     peca_rows = db.session.query(
-        Peca.nome, func.count(os_pecas.c.os_id).label("qtd")
+        Peca.nome, func.sum(os_pecas.c.quantidade).label("qtd")
     ).join(
         os_pecas, os_pecas.c.peca_id == Peca.id
-    ).filter(
-        os_pecas.c.os_id.in_([o.id for o in orders])
-    ).group_by(Peca.nome).order_by(func.count(os_pecas.c.os_id).desc()).limit(limit).all()
+    ).join(OrdemServico, OrdemServico.id == os_pecas.c.os_id).filter(
+        os_pecas.c.os_id.in_([o.id for o in orders]),
+        OrdemServico.organization_id == organization_id,
+        Peca.organization_id == organization_id,
+    ).group_by(Peca.id, Peca.nome).order_by(
+        func.sum(os_pecas.c.quantidade).desc(), Peca.nome, Peca.id,
+    ).limit(limit).all()
     return [{"nome": row.nome, "quantidade": row.qtd} for row in peca_rows]
 
 
@@ -121,17 +95,17 @@ def period_financial_summary(organization_id: int, start: datetime, end: datetim
     receitas = db.session.query(func.coalesce(func.sum(case(
         (((Transacao.tipo == "receita") & (Transacao.status == "pago") & (Transacao.criado_em >= start) & (Transacao.criado_em < end)), Transacao.valor),
         else_=0,
-    )), 0)).scalar() or 0
+    )), 0)).filter(Transacao.organization_id == organization_id).scalar() or 0
     # Despesas pagas
     despesas = db.session.query(func.coalesce(func.sum(case(
         (((Transacao.tipo == "despesa") & (Transacao.status == "pago") & (Transacao.criado_em >= start) & (Transacao.criado_em < end)), Transacao.valor),
         else_=0,
-    )), 0)).scalar() or 0
+    )), 0)).filter(Transacao.organization_id == organization_id).scalar() or 0
     # OS no período
     os_count = OrdemServico.query.filter(
         OrdemServico.organization_id == organization_id,
         OrdemServico.data_entrada >= start,
-        OrdemServico.data_entrada <= end,
+        OrdemServico.data_entrada < end,
         OrdemServico.deletado_em.is_(None),
     ).count()
     # OS atrasadas no período
@@ -143,9 +117,18 @@ def period_financial_summary(organization_id: int, start: datetime, end: datetim
     ).count()
     # Contas a receber (receitas pendentes vencendo)
     a_receber = db.session.query(func.coalesce(func.sum(case(
-        (((Transacao.tipo == "receita") & (Transacao.status == "pendente") & (Transacao.data_vencimento < end) & (Transacao.criado_em >= start)), Transacao.valor),
+        (((Transacao.tipo == "receita") & (Transacao.status == "pendente") & (Transacao.data_vencimento < end) & (Transacao.criado_em >= start) & (Transacao.criado_em < end)), Transacao.valor),
         else_=0,
-    )), 0)).scalar() or 0
+    )), 0)).filter(Transacao.organization_id == organization_id).scalar() or 0
+    # Mesma regra de período das contas a receber, com escopo explícito.
+    a_pagar = db.session.query(func.coalesce(func.sum(Transacao.valor), 0)).filter(
+        Transacao.organization_id == organization_id,
+        Transacao.tipo == "despesa",
+        Transacao.status == "pendente",
+        Transacao.data_vencimento < end,
+        Transacao.criado_em >= start,
+        Transacao.criado_em < end,
+    ).scalar() or 0
     # Lucro bruto (receitas - despesas de pecas - comissoes)
     # Usando custo das pecas
     peca_custos = db.session.query(func.coalesce(func.sum(
@@ -155,7 +138,7 @@ def period_financial_summary(organization_id: int, start: datetime, end: datetim
     ).join(Peca, Peca.id == os_pecas.c.peca_id).filter(
         OrdemServico.organization_id == organization_id,
         OrdemServico.data_entrada >= start,
-        OrdemServico.data_entrada <= end,
+        OrdemServico.data_entrada < end,
         OrdemServico.deletado_em.is_(None),
     ).scalar() or 0
 
@@ -170,6 +153,7 @@ def period_financial_summary(organization_id: int, start: datetime, end: datetim
         "os_count": os_count,
         "os_atrasadas": os_atrasadas,
         "a_receber": round(float(a_receber), 2),
+        "a_pagar": round(float(a_pagar), 2),
     }
 
 
@@ -292,3 +276,32 @@ def period_summary(rows: list[dict], paid_revenue: float, paid_expenses: float) 
 
 # Compatibilidade para importacoes anteriores; novos usos devem refletir o periodo filtrado.
 monthly_summary = period_summary
+
+
+def compare_financial_periods(organization_id: int, start: datetime, end: datetime) -> dict:
+    """Compara lançamentos não cancelados e entradas de OS em intervalos contíguos."""
+    if end <= start:
+        raise ValueError("O período deve ter início anterior ao fim.")
+    try:
+        previous_start = start - (end - start)
+    except OverflowError:
+        previous_start = datetime.min
+    periods = {}
+    for label, lower, upper in [("current", start, end), ("previous", previous_start, start)]:
+        revenue, expenses = db.session.query(
+            func.coalesce(func.sum(case((Transacao.tipo == "receita", Transacao.valor), else_=0)), 0),
+            func.coalesce(func.sum(case((Transacao.tipo == "despesa", Transacao.valor), else_=0)), 0),
+        ).filter(Transacao.organization_id == organization_id, Transacao.status != "cancelado",
+            Transacao.criado_em >= lower, Transacao.criado_em < upper).one()
+        periods[label] = {
+            "receitas": round(float(revenue), 2), "despesas": round(float(expenses), 2),
+            "saldo": round(float(revenue) - float(expenses), 2),
+            "ordens": OrdemServico.query.filter(OrdemServico.organization_id == organization_id,
+                OrdemServico.deletado_em.is_(None), OrdemServico.data_entrada >= lower,
+                OrdemServico.data_entrada < upper).count(),
+        }
+    periods["delta"] = {key: round(periods["current"][key] - periods["previous"][key], 2)
+        for key in ("receitas", "despesas", "saldo", "ordens")}
+    periods["previous_start"] = previous_start.date()
+    periods["previous_last"] = (start - timedelta(days=1)).date() if start > datetime.min else None
+    return periods

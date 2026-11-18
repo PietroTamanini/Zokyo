@@ -49,6 +49,7 @@ def test_primeiro_acesso_cria_admin_da_plataforma():
         "confirmar_senha": "Senha!123",
     })
     assert response.status_code == 302
+    assert response.location.endswith("/platform/login")
     with app.app_context():
         admin = Usuario.query.filter_by(email="platform@example.com").one()
         assert admin.is_platform_admin is True
@@ -95,6 +96,63 @@ def test_login_logout_e_csrf():
         assert UserSession.query.filter(UserSession.revoked_at.is_not(None)).count() == 1
 
 
+def test_senha_temporaria_exige_troca_antes_de_usar_o_sistema():
+    app = make_app()
+    with app.app_context():
+        user = Usuario.query.filter_by(email="ativo@example.com").one()
+        user.must_change_password = True
+        db.session.commit()
+
+    client = app.test_client()
+    response = client.post("/login", data={
+        "email": "ativo@example.com", "senha": "Senha!123", "_csrf_token": csrf(client),
+    })
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/primeiro-login/senha")
+    assert client.get("/api/v1/conta").status_code == 403
+    page = client.get("/primeiro-login/senha")
+    assert page.status_code == 200
+    assert "Crie sua senha pessoal".encode() in page.data
+
+    weak = client.post("/primeiro-login/senha", data={
+        "_csrf_token": csrf(client), "senha": "fraca", "confirmar_senha": "fraca",
+    })
+    assert weak.status_code == 200
+    with app.app_context():
+        assert Usuario.query.filter_by(email="ativo@example.com").one().must_change_password is True
+
+    changed = client.post("/primeiro-login/senha", data={
+        "_csrf_token": csrf(client), "senha": "Nova!Senha456", "confirmar_senha": "Nova!Senha456",
+    })
+    assert changed.status_code == 302
+    assert changed.headers["Location"].endswith("/login")
+    with app.app_context():
+        user = Usuario.query.filter_by(email="ativo@example.com").one()
+        assert user.must_change_password is False
+        assert user.check_senha("Nova!Senha456")
+        assert UserSession.query.filter_by(revoked_at=None).count() == 0
+
+
+def test_troca_de_senha_temporaria_precede_configuracao_2fa_admin():
+    """Evita ciclo entre a troca obrigatória de senha e o setup do 2FA."""
+    app = make_app()
+    app.config["REQUIRE_ADMIN_2FA"] = True
+    with app.app_context():
+        user = Usuario.query.filter_by(email="ativo@example.com").one()
+        user.must_change_password = True
+        db.session.commit()
+
+    client = app.test_client()
+    login = client.post("/login", data={
+        "email": "ativo@example.com", "senha": "Senha!123", "_csrf_token": csrf(client),
+    })
+    assert login.status_code == 302
+    assert login.headers["Location"].endswith("/primeiro-login/senha")
+    page = client.get("/primeiro-login/senha")
+    assert page.status_code == 200
+    assert "Crie sua senha pessoal".encode() in page.data
+
+
 def test_usuario_lista_e_revoga_sessao_secundaria():
     app = make_app()
     first = app.test_client()
@@ -108,8 +166,9 @@ def test_usuario_lista_e_revoga_sessao_secundaria():
     assert "Sessões e dispositivos".encode("utf-8") in page.data
     assert b"127.0.0.1" in page.data
     with app.app_context():
-        from app.utils.field_crypto import PREFIX
         from sqlalchemy import text
+
+        from app.utils.field_crypto import PREFIX
 
         raw_ip = db.session.execute(text(
             "SELECT ip_address FROM user_sessions ORDER BY id LIMIT 1"

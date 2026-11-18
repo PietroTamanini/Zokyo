@@ -2,10 +2,12 @@
 import io
 
 from flask import Blueprint, abort, g, make_response, redirect, render_template, request, send_file, session, url_for
+from sqlalchemy import select
 
 from app.extensions import db
 from app.models import OrdemServico, OSHistorico, Usuario, registrar
 from app.models.ordem_servico import STATUS_OS_LABELS
+from app.services.customer_feedback import feedback_already_received, submit_customer_feedback
 from app.services.portal import buscar_token_portal, criar_link_portal, decidir_orcamento
 from app.utils.auth import nivel_required
 
@@ -35,6 +37,15 @@ def _portal_context(portal_token, **extra):
     }
     context.update(extra)
     return context
+
+
+def _feedback_eligible(portal_token):
+    return db.session.execute(select(OrdemServico.id).where(
+        OrdemServico.id == portal_token.os_id,
+        OrdemServico.organization_id == portal_token.organization_id,
+        OrdemServico.deletado_em.is_(None),
+        OrdemServico.status == "entregue",
+    ).execution_options(include_all_tenants=True)).scalar_one_or_none() is not None
 
 
 def _pdf_publico_os(portal_token) -> bytes:
@@ -84,12 +95,23 @@ def gerar_link(os_id):
     os_obj = OrdemServico.query.filter_by(id=os_id, organization_id=usuario.organization_id).first_or_404()
     purpose = request.form.get("purpose", "tracking")
     try:
+        if purpose == "feedback":
+            os_obj = db.session.execute(select(OrdemServico).where(
+                OrdemServico.id == os_id,
+                OrdemServico.organization_id == usuario.organization_id,
+                OrdemServico.deletado_em.is_(None),
+            ).with_for_update()).scalar_one_or_none()
+            if not os_obj or os_obj.status != "entregue":
+                raise ValueError("A avaliação só pode ser solicitada após a entrega da OS.")
+            if feedback_already_received(os_obj.id, os_obj.organization_id):
+                raise ValueError("Esta OS já recebeu uma avaliação.")
         raw_token = criar_link_portal(os_obj, usuario, purpose, request.form.get("dias", 30, type=int))
         db.session.commit()
     except (TypeError, ValueError) as exc:
         db.session.rollback()
         return render_template("pages/portal_link_result.html", erro=str(exc), os=os_obj), 400
-    link = url_for("portal.publico", token=raw_token, _external=True)
+    endpoint = "client_portal.entry" if purpose == "client" else "portal.publico"
+    link = url_for(endpoint, token=raw_token, _external=True)
     return render_template("pages/portal_link_result.html", link=link, purpose=purpose, os=os_obj)
 
 
@@ -99,6 +121,30 @@ def publico(token):
     if not portal_token:
         abort(404)
     g.organization_id = portal_token.organization_id
+    if portal_token.purpose == "feedback":
+        if request.method == "POST":
+            try:
+                recommend_value = request.form.get("recomendaria")
+                submit_customer_feedback(
+                    portal_token,
+                    request.form.get("servico", type=int),
+                    request.form.get("comunicacao", type=int),
+                    True if recommend_value == "sim" else False if recommend_value == "nao" else None,
+                )
+                db.session.commit()
+            except ValueError as exc:
+                db.session.rollback()
+                response = _public_response(
+                    "pages/portal_feedback.html", portal_token=portal_token,
+                    feedback_eligible=_feedback_eligible(portal_token), erro=str(exc),
+                )
+                response.status_code = 409
+                return response
+            return redirect(url_for("portal.publico", token=token))
+        return _public_response(
+            "pages/portal_feedback.html", portal_token=portal_token,
+            feedback_eligible=_feedback_eligible(portal_token),
+        )
     if request.method == "POST":
         decision = request.form.get("decisao", "")
         try:

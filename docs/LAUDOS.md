@@ -77,3 +77,7 @@ python -m flask --app wsgi:app laudos storage-audit
 ```
 
 Depois de revisar a lista, remova-os explicitamente com `--delete`. O comando ignora arquivos temporarios em uso.
+
+## Modelos por categoria
+
+[Configuração de equipamento/serviço, seleção automática, fotos e migration 0061](MODELOS_LAUDO.md).

@@ -22,6 +22,8 @@ class Usuario(db.Model):
     __table_args__ = (
         db.Index("ix_usuarios_org_active_nome", "organization_id", "ativo", "nome"),
         db.Index("ix_usuarios_org_nivel_active", "organization_id", "nivel", "ativo"),
+        db.Index("ix_usuarios_org_technician_active", "organization_id", "is_technician", "ativo", "nome"),
+        db.CheckConstraint("max_open_orders BETWEEN 1 AND 100", name="ck_usuarios_max_open_orders"),
     )
 
     id         = db.Column(db.Integer, primary_key=True)
@@ -38,8 +40,12 @@ class Usuario(db.Model):
     recovery_codes_hash = db.Column(db.JSON)
     permissoes_extra = db.Column(db.JSON)
     permissoes_negadas = db.Column(db.JSON)
+    is_technician = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    technician_specialties = db.Column(db.JSON, nullable=False, default=list, server_default="[]")
+    max_open_orders = db.Column(db.Integer, nullable=False, default=5, server_default="5")
     is_platform_admin = db.Column(db.Boolean, default=False, nullable=False)
     onboarding_completed = db.Column(db.Boolean, default=True, nullable=False)
+    must_change_password = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
     security_version = db.Column(db.Integer, default=1, nullable=False)
     organization = db.relationship("Organization", backref=db.backref("usuarios", lazy=True))
 
@@ -54,7 +60,10 @@ class Usuario(db.Model):
                 "totp_enabled": self.totp_enabled,
                 "is_platform_admin": self.is_platform_admin,
                 "permissoes_extra": self.permissoes_extra or [],
-                "permissoes_negadas": self.permissoes_negadas or []}
+                "permissoes_negadas": self.permissoes_negadas or [],
+                "is_technician": self.is_technician,
+                "technician_specialties": self.technician_specialties or [],
+                "max_open_orders": self.max_open_orders}
 
     def refresh_blind_indexes(self):
         self.email_bidx = blind_index(self.email, "email")

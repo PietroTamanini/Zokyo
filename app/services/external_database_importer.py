@@ -1,18 +1,21 @@
 """Importação de bancos externos Firebird para o Zokyo."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import re
-import csv
 import sqlite3
 import unicodedata
 import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from itertools import islice
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from flask import current_app, g, has_app_context, has_request_context
 from sqlalchemy import text
@@ -23,6 +26,10 @@ from app.utils.blind_index import blind_index
 from app.utils.sanitizers import sanitize_cep, sanitize_phone, sanitize_text
 from app.utils.validators import validar_cnpj, validar_cpf
 
+MAX_IMPORT_ROWS = 100_000
+MAX_IMPORT_BYTES = 100 * 1024 * 1024
+MAX_IMPORT_ARCHIVE_ENTRIES = 500
+MAX_IMPORT_MONEY = Decimal("99999999.99")
 
 class ExternalImportError(RuntimeError):
     """Erro amigável de importação de banco externo."""
@@ -58,10 +65,39 @@ def _json_safe(value: Any):
 
 def _to_datetime(value: Any):
     if isinstance(value, datetime):
-        return value.replace(tzinfo=None)
+        try:
+            return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+        except (OverflowError, ValueError) as exc:
+            raise ExternalImportError("Data de origem fora do intervalo suportado.") from exc
     if isinstance(value, date):
         return datetime(value.year, value.month, value.day)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip())
+        except ValueError as exc:
+            raise ExternalImportError("Data de origem inválida. Use ISO 8601, por exemplo 2026-01-31.") from exc
+        return _to_datetime(parsed)
     return None
+
+
+def _import_money(value):
+    try:
+        number = Decimal(str(value or 0))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ExternalImportError("Valor monetário de origem inválido.") from exc
+    if not number.is_finite() or abs(number) > MAX_IMPORT_MONEY:
+        raise ExternalImportError("Valor monetário de origem fora dos limites suportados.")
+    return float(number)
+
+
+def _import_quantity(value):
+    try:
+        number = Decimal(str(value or 0))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ExternalImportError("Quantidade de origem inválida.") from exc
+    if not number.is_finite() or not 0 <= number <= 2_147_483_647 or number != number.to_integral_value():
+        raise ExternalImportError("Quantidade de origem deve ser inteira e estar nos limites suportados.")
+    return int(number)
 
 
 def _type_name(field_type, subtype, length, precision, scale):
@@ -92,6 +128,13 @@ class ExternalFirebirdImporter:
     def __init__(self, credentials: FirebirdCredentials):
         self.credentials = credentials
         self._driver = None
+
+    def _tenant_query(self, model):
+        query = model.query
+        organization_id = getattr(self, "_organization_id", None)
+        if organization_id is not None:
+            query = query.filter(model.organization_id == organization_id)
+        return query
 
     def _connect(self):
         db_path = Path(self.credentials.database_path)
@@ -295,26 +338,26 @@ class ExternalFirebirdImporter:
 
     def _cliente_duplicate(self, item):
         if item.get("cpf"):
-            found = Cliente.query.filter_by(cpf_bidx=blind_index(item["cpf"], "cpf")).first()
+            found = self._tenant_query(Cliente).filter_by(cpf_bidx=blind_index(item["cpf"], "cpf")).first()
             if found:
                 return found, "CPF já existe"
         if item.get("cnpj"):
-            found = Cliente.query.filter_by(cnpj_bidx=blind_index(item["cnpj"], "cnpj")).first()
+            found = self._tenant_query(Cliente).filter_by(cnpj_bidx=blind_index(item["cnpj"], "cnpj")).first()
             if found:
                 return found, "CNPJ já existe"
         if item.get("nome") and item.get("telefone"):
-            found = Cliente.query.filter_by(nome=item["nome"], telefone=item["telefone"]).first()
+            found = self._tenant_query(Cliente).filter_by(nome=item["nome"], telefone=item["telefone"]).first()
             if found:
                 return found, "nome + telefone já existem"
         if item.get("nome") and item.get("endereco"):
-            found = Cliente.query.filter(
+            candidates = self._tenant_query(Cliente).filter(
                 db.func.lower(Cliente.nome) == item["nome"].lower(),
-                db.func.lower(Cliente.endereco) == item["endereco"].lower(),
-            ).first()
-            if found:
-                return found, "nome + endereço já existem"
+            ).all()
+            for candidate in candidates:
+                if (candidate.endereco or "").lower() == item["endereco"].lower():
+                    return candidate, "nome + endereço já existem"
         if item.get("nome") and not any(item.get(key) for key in ("cpf", "cnpj", "telefone", "endereco")):
-            found = Cliente.query.filter(db.func.lower(Cliente.nome) == item["nome"].lower()).first()
+            found = self._tenant_query(Cliente).filter(db.func.lower(Cliente.nome) == item["nome"].lower()).first()
             if found:
                 return found, "nome já existe"
         return None, None
@@ -342,15 +385,17 @@ class ExternalFirebirdImporter:
         """)
 
     def _map_produto(self, row):
-        custo = float(row.get("PRECUSTO") or 0)
-        preco = float(row.get("PRECO") or 0)
+        custo = _import_money(row.get("PRECUSTO"))
+        preco = _import_money(row.get("PRECO"))
         margem = round(((preco - custo) / custo) * 100, 2) if custo > 0 and preco > 0 else 0
+        if not Decimal(str(margem)).is_finite() or abs(margem) > 99_999.99:
+            raise ExternalImportError("Margem calculada fora do limite suportado pelo estoque.")
         return {
             "source_id": str(row.get("CODPROD") or "").strip(),
             "codigo": sanitize_text(row.get("CODIGO"), max_length=100) or None,
             "nome": sanitize_text(row.get("NOMEPROD"), max_length=200),
             "categoria": sanitize_text(row.get("CATEGORIA"), max_length=100) or None,
-            "quantidade": int(float(row.get("QUANTIDADE") or 0)),
+            "quantidade": _import_quantity(row.get("QUANTIDADE")),
             "custo": custo,
             "margem": margem,
             "ignored": {
@@ -361,10 +406,10 @@ class ExternalFirebirdImporter:
 
     def _produto_duplicate(self, item):
         if item.get("codigo"):
-            found = Peca.query.filter_by(codigo=item["codigo"]).first()
+            found = self._tenant_query(Peca).filter_by(codigo=item["codigo"]).first()
             if found:
                 return found, "código já existe"
-        found = Peca.query.filter_by(nome=item["nome"]).first() if item.get("nome") else None
+        found = self._tenant_query(Peca).filter_by(nome=item["nome"]).first() if item.get("nome") else None
         if found:
             return found, "nome já existe"
         return None, None
@@ -400,8 +445,8 @@ class ExternalFirebirdImporter:
         grouped = {}
         try:
             rows = self._os_item_rows()
-        except Exception:
-            return grouped
+        except Exception as exc:
+            raise ExternalImportError("Não foi possível ler os itens da OS; importação interrompida.") from exc
         for row in rows:
             grouped.setdefault(str(row.get("CODOS") or "").strip(), []).append(row)
         return grouped
@@ -447,8 +492,8 @@ class ExternalFirebirdImporter:
             "status": self._status_zokyo(row.get("STATUS_NOME")),
             "data_entrada": _to_datetime(row.get("DATA")),
             "data_saida": _to_datetime(row.get("DATSAI")),
-            "valor_servico": float(row.get("VALOR") or 0),
-            "garantia_dias": int(row.get("GARANTIA") or 90),
+            "valor_servico": _import_money(row.get("VALOR")),
+            "garantia_dias": int(row["GARANTIA"]) if row.get("GARANTIA") not in (None, "") else 90,
             "tecnico_nome": sanitize_text(row.get("TECNICO_NOME"), max_length=120) or None,
         }
 
@@ -456,12 +501,12 @@ class ExternalFirebirdImporter:
         if not item.get("cliente"):
             return None, "cliente ausente"
         if item.get("numero"):
-            found = OrdemServico.query.filter_by(numero=item["numero"]).filter(
+            found = self._tenant_query(OrdemServico).filter_by(numero=item["numero"]).filter(
                 OrdemServico.deletado_em.is_(None)
             ).first()
             if found:
                 return found, "número de OS já existe"
-        q = OrdemServico.query.filter_by(cliente_id=item["cliente"].id).filter(
+        q = self._tenant_query(OrdemServico).filter_by(cliente_id=item["cliente"].id).filter(
             OrdemServico.deletado_em.is_(None)
         )
         if item.get("data_entrada"):
@@ -492,7 +537,7 @@ class ExternalFirebirdImporter:
         """)
 
     def _map_financeiro(self, row, tipo: str):
-        paid = str(row.get("FLAGPAGO") or "").upper() == "Y"
+        paid = str(row.get("FLAGPAGO") or "").strip().upper() == "Y"
         source_id = str(row.get("CODCP") or row.get("CODCR") or "").strip()
         descricao = sanitize_text(row.get("ORIGEM") or row.get("CREDOR") or row.get("DEVEDOR"), max_length=240)
         if not descricao:
@@ -502,7 +547,7 @@ class ExternalFirebirdImporter:
             "tipo": tipo,
             "categoria": "fornecedor" if tipo == "despesa" else "servico",
             "descricao": f"{descricao} [origem externa {source_id}]",
-            "valor": float(row.get("VALORPG") or row.get("VALOR") or 0),
+            "valor": _import_money(row.get("VALORPG") or row.get("VALOR")),
             "forma_pagamento": sanitize_text(row.get("LOCAL"), max_length=50) or None,
             "status": "pago" if paid else "pendente",
             "data_vencimento": _to_datetime(row.get("DATVENC") or row.get("DATENTR")),
@@ -510,7 +555,7 @@ class ExternalFirebirdImporter:
         }
 
     def _transacao_duplicate(self, item):
-        return Transacao.query.filter_by(
+        return self._tenant_query(Transacao).filter_by(
             tipo=item["tipo"],
             descricao=item["descricao"],
             valor=Decimal(str(item["valor"])),
@@ -636,6 +681,7 @@ class ExternalFirebirdImporter:
             organization_id = admin_user_obj.organization_id if admin_user_obj else None
         if not organization_id:
             raise ExternalImportError("Organização do usuário admin não identificada.")
+        self._organization_id = organization_id
         preview = self.preview()
         tables = set(preview.get("schema", {}).get("tables", {}))
         created = {"clientes": 0, "produtos": 0, "ordens_servico": 0, "financeiro": 0, "itens_os": 0}
@@ -657,6 +703,7 @@ class ExternalFirebirdImporter:
                     skipped["clientes"] += 1
                     continue
                 cliente = Cliente(
+                    organization_id=organization_id,
                     nome=item["nome"],
                     cpf=item["cpf"],
                     cnpj=item["cnpj"],
@@ -684,6 +731,7 @@ class ExternalFirebirdImporter:
                     skipped["produtos"] += 1
                     continue
                 peca = Peca(
+                    organization_id=organization_id,
                     nome=item["nome"],
                     codigo=item["codigo"],
                     categoria=item["categoria"],
@@ -707,6 +755,7 @@ class ExternalFirebirdImporter:
                     skipped["ordens_servico"] += 1
                     continue
                 os_obj = OrdemServico(
+                    organization_id=organization_id,
                     numero=item["numero"] or proximo_numero_os(organization_id),
                     cliente_id=item["cliente"].id,
                     usuario_id=admin_user_id,
@@ -729,13 +778,22 @@ class ExternalFirebirdImporter:
                 valor_pecas = Decimal("0")
                 valor_servicos = Decimal("0")
                 for item_row in items_by_os.get(item["source_id"], []):
-                    qty = Decimal(str(item_row.get("QUANTIDADE") or 0))
-                    unit = Decimal(str(item_row.get("VALORUNITARIO") or 0))
-                    total = Decimal(str(item_row.get("VALORTOTAL") or (qty * unit) or 0))
+                    try:
+                        qty = Decimal(str(item_row.get("QUANTIDADE") or 0))
+                        unit = Decimal(str(item_row.get("VALORUNITARIO") or 0))
+                        total = Decimal(str(item_row.get("VALORTOTAL") or (qty * unit) or 0))
+                    except (InvalidOperation, TypeError, ValueError) as exc:
+                        raise ExternalImportError("Quantidade ou valor de item inválido.") from exc
+                    if (not all(number.is_finite() for number in (qty, unit, total))
+                            or not 0 < qty <= 2_147_483_647
+                            or not 0 <= unit <= MAX_IMPORT_MONEY or not 0 <= total <= MAX_IMPORT_MONEY):
+                        raise ExternalImportError("Quantidade ou valor de item fora dos limites suportados.")
                     source_prod = str(item_row.get("CODPROD") or "").strip()
                     item_type = str(item_row.get("TIPO") or "").upper()
                     peca = produto_by_source.get(source_prod)
                     if item_type == "P" and peca:
+                        if qty != qty.to_integral_value():
+                            raise ExternalImportError("Quantidade de peça deve ser inteira.")
                         if (
                             os_obj.organization_id != organization_id
                             or peca.organization_id != organization_id
@@ -753,7 +811,7 @@ class ExternalFirebirdImporter:
                                 "WHERE o.id=:o AND p.id=:p "
                                 "AND o.organization_id=:org "
                                 "AND p.organization_id=:org"
-                            ),
+                            ).bindparams(db.bindparam("v", type_=db.Numeric(10, 2))),
                             {
                                 "o": os_obj.id, "p": peca.id,
                                 "q": int(qty or 1), "v": unit,
@@ -768,11 +826,13 @@ class ExternalFirebirdImporter:
                             extra = sanitize_text(item_row.get("NOMEPROD"), max_length=200)
                             os_obj.observacoes = "\n".join(part for part in [os_obj.observacoes, f"Serviço importado: {extra}"] if part)
                             created["itens_os"] += 1
+                if valor_pecas > MAX_IMPORT_MONEY or valor_servicos > MAX_IMPORT_MONEY:
+                    raise ExternalImportError("Total da OS fora do limite monetário suportado.")
                 if valor_pecas:
                     os_obj.valor_pecas = valor_pecas
                 if valor_servicos:
                     os_obj.valor_servico = valor_servicos
-                db.session.add(OSHistorico(os_id=os_obj.id, usuario_id=admin_user_id, status_anterior=None, status_novo=os_obj.status))
+                db.session.add(OSHistorico(organization_id=organization_id, os_id=os_obj.id, usuario_id=admin_user_id, status_anterior=None, status_novo=os_obj.status))
                 created["ordens_servico"] += 1
 
             for row in self._contapagar_rows() if "CONTAPAGAR" in tables else []:
@@ -780,7 +840,7 @@ class ExternalFirebirdImporter:
                 if item["valor"] <= 0 or self._transacao_duplicate(item):
                     skipped["financeiro"] += 1
                     continue
-                db.session.add(Transacao(**{k: v for k, v in item.items() if k != "source_id"}))
+                db.session.add(Transacao(organization_id=organization_id, **{k: v for k, v in item.items() if k != "source_id"}))
                 created["financeiro"] += 1
 
             for row in self._contareceber_rows() if "CONTARECEBER" in tables else []:
@@ -788,7 +848,7 @@ class ExternalFirebirdImporter:
                 if item["valor"] <= 0 or self._transacao_duplicate(item):
                     skipped["financeiro"] += 1
                     continue
-                db.session.add(Transacao(**{k: v for k, v in item.items() if k != "source_id"}))
+                db.session.add(Transacao(organization_id=organization_id, **{k: v for k, v in item.items() if k != "source_id"}))
                 created["financeiro"] += 1
 
             db.session.commit()
@@ -878,13 +938,15 @@ class ExternalFirebirdImporter:
         if not has_app_context():
             return
         folder = Path(current_app.instance_path) / "import_logs"
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        folder.chmod(0o700)
         organization_id = getattr(g, "organization_id", None) if has_request_context() else None
+        organization_id = getattr(self, "_organization_id", None) or organization_id
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "organization_id": organization_id,
             "admin_user": admin_user,
-            "source_type": "firebird",
+            "source_type": getattr(self, "source_type", "firebird"),
             "created": created,
             "skipped": skipped,
             "errors": errors,
@@ -894,9 +956,11 @@ class ExternalFirebirdImporter:
         org_suffix = f"org{organization_id}_" if organization_id else ""
         path = folder / (
             f"external_import_{org_suffix}"
-            f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+            f"{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}_{uuid4().hex}.json"
         )
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=_json_safe), encoding="utf-8")
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, default=_json_safe)
 
 
 class GenericExternalImporter(ExternalFirebirdImporter):
@@ -978,6 +1042,29 @@ class GenericExternalImporter(ExternalFirebirdImporter):
     def _normal_row(self, row):
         return {self._key(k): v for k, v in row.items() if k is not None}
 
+    @staticmethod
+    def _limited_rows(rows):
+        result = list(islice(rows, MAX_IMPORT_ROWS + 1))
+        if len(result) > MAX_IMPORT_ROWS:
+            raise ExternalImportError(f"Tabela excede o limite de {MAX_IMPORT_ROWS} linhas; divida a exportação.")
+        return result
+
+    @staticmethod
+    def _check_archive_size(archive):
+        entries = archive.infolist()
+        if len(entries) > MAX_IMPORT_ARCHIVE_ENTRIES or sum(item.file_size for item in entries) > MAX_IMPORT_BYTES:
+            raise ExternalImportError("Arquivo expandido excede os limites seguros de importação.")
+
+    @staticmethod
+    def _quote_sqlite_identifier(name):
+        """Quote schema names returned by sqlite_master, not request values."""
+        return '"' + str(name).replace('"', '""') + '"'
+
+    @staticmethod
+    def _quote_mysql_identifier(name):
+        """Quote schema names returned by SHOW TABLES."""
+        return '`' + str(name).replace('`', '``') + '`'
+
     def _read_sqlite(self, path):
         if not Path(path).exists():
             raise ExternalImportError("Arquivo SQLite não encontrado no servidor.")
@@ -987,7 +1074,14 @@ class GenericExternalImporter(ExternalFirebirdImporter):
             names = [r[0] for r in con.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
             ).fetchall()]
-            return {name: [dict(row) for row in con.execute(f'"{name.replace(chr(34), chr(34) * 2)}"').fetchall()] for name in names}
+            tables = {}
+            for name in names:
+                # Identifiers must be quoted because SQL parameters cannot bind
+                # table names. The row limit remains a bound value.
+                query = f"SELECT * FROM {self._quote_sqlite_identifier(name)} LIMIT ?"
+                rows = con.execute(query, (MAX_IMPORT_ROWS + 1,))
+                tables[name] = self._limited_rows(dict(row) for row in rows)
+            return tables
         except sqlite3.Error as exc:
             raise ExternalImportError(f"Não foi possível ler o SQLite: {exc}") from exc
         finally:
@@ -1014,8 +1108,9 @@ class GenericExternalImporter(ExternalFirebirdImporter):
                 names = [next(iter(row.values())) for row in cur.fetchall()]
                 tables = {}
                 for name in names:
-                    cur.execute(f"SELECT * FROM `{str(name).replace('`', '``')}` LIMIT 100000")
-                    tables[str(name)] = list(cur.fetchall())
+                    query = f"SELECT * FROM {self._quote_mysql_identifier(name)} LIMIT %s"
+                    cur.execute(query, (MAX_IMPORT_ROWS + 1,))
+                    tables[str(name)] = self._limited_rows(cur.fetchall())
             return tables
         except Exception as exc:
             raise ExternalImportError(f"Não foi possível ler MySQL/MariaDB: {exc}") from exc
@@ -1028,35 +1123,45 @@ class GenericExternalImporter(ExternalFirebirdImporter):
     def _read_file(self, path):
         if not Path(path).exists():
             raise ExternalImportError("Arquivo de importação não encontrado no servidor.")
+        if Path(path).stat().st_size > MAX_IMPORT_BYTES:
+            raise ExternalImportError("Arquivo excede o tamanho máximo de importação.")
         suffix = Path(path).suffix.lower()
         if suffix in {".xlsx", ".xlsm"}:
             try:
                 from openpyxl import load_workbook
+                with zipfile.ZipFile(path) as archive:
+                    self._check_archive_size(archive)
                 workbook = load_workbook(path, read_only=True, data_only=True)
             except ImportError as exc:
                 raise ExternalImportError("O suporte a XLSX exige o pacote openpyxl.") from exc
             except Exception as exc:
                 raise ExternalImportError(f"Não foi possível ler a planilha: {exc}") from exc
-            tables = {}
-            for sheet in workbook.worksheets:
-                if self.credentials.sheet and sheet.title != self.credentials.sheet:
-                    continue
-                values = sheet.iter_rows(values_only=True)
-                headers = next(values, ())
-                tables[sheet.title] = [dict(zip(headers, row)) for row in values if any(v is not None for v in row)]
-            return tables
+            try:
+                tables = {}
+                for sheet in workbook.worksheets:
+                    if self.credentials.sheet and sheet.title != self.credentials.sheet:
+                        continue
+                    values = sheet.iter_rows(values_only=True)
+                    headers = next(values, ())
+                    tables[sheet.title] = self._limited_rows(dict(zip(headers, row)) for row in values if any(v is not None for v in row))
+                return tables
+            finally:
+                workbook.close()
         if suffix == ".zip":
             tables = {}
             try:
                 with zipfile.ZipFile(path) as archive:
+                    self._check_archive_size(archive)
                     for name in archive.namelist():
                         if Path(name).suffix.lower() != ".csv" or name.endswith("/"):
                             continue
+                        if Path(name).stem in tables:
+                            raise ExternalImportError("ZIP contém tabelas CSV com o mesmo nome.")
                         with archive.open(name) as stream:
-                            text_stream = stream.read().decode(self.credentials.charset or "utf-8-sig", errors="replace").splitlines()
-                        reader = csv.DictReader(text_stream, delimiter=self.credentials.delimiter or ",")
-                        tables[Path(name).stem] = list(reader)
-            except (OSError, zipfile.BadZipFile) as exc:
+                            with io.TextIOWrapper(stream, encoding=self.credentials.charset or "utf-8-sig", errors="strict", newline="") as text_stream:
+                                reader = csv.DictReader(text_stream, delimiter=self.credentials.delimiter or ",")
+                                tables[Path(name).stem] = self._limited_rows(reader)
+            except (OSError, zipfile.BadZipFile, UnicodeError, LookupError, TypeError) as exc:
                 raise ExternalImportError(f"Não foi possível ler o ZIP de importação: {exc}") from exc
             return tables
         try:
@@ -1064,8 +1169,8 @@ class GenericExternalImporter(ExternalFirebirdImporter):
                 sample = stream.read(4096)
                 stream.seek(0)
                 delimiter = self.credentials.delimiter or csv.Sniffer().sniff(sample).delimiter
-                return {Path(path).stem: list(csv.DictReader(stream, delimiter=delimiter))}
-        except (OSError, UnicodeError, csv.Error) as exc:
+                return {Path(path).stem: self._limited_rows(csv.DictReader(stream, delimiter=delimiter))}
+        except (OSError, UnicodeError, csv.Error, LookupError, TypeError) as exc:
             raise ExternalImportError(f"Não foi possível ler o CSV: {exc}") from exc
 
     def _load_tables(self):
@@ -1120,7 +1225,7 @@ class GenericExternalImporter(ExternalFirebirdImporter):
                 }
                 scores = {candidate: len(keys & set(sum((list(v) for v in aliases.values()), [])))
                           for candidate, aliases in alias_sets.items()}
-                best = max(scores, key=scores.get) if scores else None
+                best = max(scores, key=scores.get)
                 if best == role and scores.get(best, 0) >= 1:
                     return [(name, rows)]
         return []
@@ -1135,9 +1240,12 @@ class GenericExternalImporter(ExternalFirebirdImporter):
 
     def _canonical_rows(self, role, aliases):
         result = []
-        for _, rows in self._tables_for(role):
+        for name, rows in self._tables_for(role):
             for row in rows:
-                result.append({key: self._pick(row, values) for key, values in aliases.items()})
+                canonical = {key: self._pick(row, values) for key, values in aliases.items()}
+                if role == "financeiro" and (canonical.get("TIPO") is None or not str(canonical["TIPO"]).strip()):
+                    canonical["TIPO"] = "despesa" if self._key(name) == "contas_pagar" else "receita"
+                result.append(canonical)
         return result
 
     def _cliente_rows(self):
@@ -1149,19 +1257,28 @@ class GenericExternalImporter(ExternalFirebirdImporter):
     def _os_rows(self):
         return self._canonical_rows("ordens_servico", self._OS_ALIASES)
 
+    @staticmethod
+    def _is_expense(row):
+        value = row.get("TIPO")
+        kind = str(value if value is not None else "").strip().lower()
+        if kind in {"despesa", "expense", "pagar", "payable"}:
+            return True
+        if kind in {"", "receita", "income", "receber", "receivable", "revenue"}:
+            return False
+        raise ExternalImportError("Tipo financeiro desconhecido; revise a coluna tipo antes de importar.")
+
     def _contapagar_rows(self):
         rows = self._canonical_rows("financeiro", self._FIN_ALIASES)
-        result = [row for row in rows if str(row.get("TIPO") or "").lower() in {"despesa", "expense", "pagar", "payable"}]
+        result = [row for row in rows if self._is_expense(row)]
         for row in result:
-            row["FLAGPAGO"] = "Y" if str(row.get("FLAGPAGO") or "").lower() in {"y", "yes", "sim", "pago", "paid", "1", "true"} else "N"
+            row["FLAGPAGO"] = "Y" if str(row.get("FLAGPAGO") or "").strip().lower() in {"y", "yes", "sim", "pago", "paid", "1", "true"} else "N"
         return result
 
     def _contareceber_rows(self):
         rows = self._canonical_rows("financeiro", self._FIN_ALIASES)
-        expenses = self._contapagar_rows()
-        result = [row for row in rows if row not in expenses]
+        result = [row for row in rows if not self._is_expense(row)]
         for row in result:
-            row["FLAGPAGO"] = "Y" if str(row.get("FLAGPAGO") or "").lower() in {"y", "yes", "sim", "pago", "paid", "1", "true"} else "N"
+            row["FLAGPAGO"] = "Y" if str(row.get("FLAGPAGO") or "").strip().lower() in {"y", "yes", "sim", "pago", "paid", "1", "true"} else "N"
         return result
 
     def _scalar(self, sql, params=()):
@@ -1232,14 +1349,4 @@ class GenericExternalImporter(ExternalFirebirdImporter):
                 "perfis": ["Use nomes de tabela clientes, produtos, os e lancamentos para detecção automática."]}
 
     def _write_log(self, admin_user, created, skipped, errors, preview):
-        if not has_app_context():
-            return
-        folder = Path(current_app.instance_path) / "import_logs"
-        folder.mkdir(parents=True, exist_ok=True)
-        organization_id = getattr(g, "organization_id", None) if has_request_context() else None
-        payload = {"timestamp": datetime.now(timezone.utc).isoformat(), "organization_id": organization_id,
-                   "admin_user": admin_user, "source_type": self.source_type, "created": created,
-                   "skipped": skipped, "errors": errors, "problematic_records": preview.get("invalid_records", {}),
-                   "probable_duplicates": preview.get("probable_duplicates", {})}
-        path = folder / f"external_import_org{organization_id or 'unknown'}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=_json_safe), encoding="utf-8")
+        return super()._write_log(admin_user, created, skipped, errors, preview)

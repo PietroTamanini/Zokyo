@@ -11,6 +11,7 @@ import time
 from flask import Blueprint, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
 from sqlalchemy import null
 
+from app.admin.security import can_manage_platform
 from app.extensions import db
 from app.models import Usuario, registrar
 from app.services.password_reset import consumir_token, criar_token, enviar_link, localizar_token
@@ -29,7 +30,6 @@ from app.utils.auth import (
     validar_senha_forte,  # V-01: importação necessária
 )
 from app.utils.rate_limit import rate_limit_route
-from app.admin.security import can_manage_platform
 from app.utils.sanitizers import sanitize_email, sanitize_text
 from app.utils.validators import validar_email
 
@@ -65,6 +65,8 @@ def _login_user(usuario, area="tenant"):
         usuario_id=usuario.id, usuario_nome=usuario.nome, organization_id=usuario.organization_id,
     )
     db.session.commit()
+    if usuario.must_change_password:
+        return redirect(url_for("auth.primeiro_login_senha"))
     if area == "platform":
         destination = "platform.index"
         return redirect(url_for(destination))
@@ -82,43 +84,11 @@ def login_page():
     return render_template("pages/login.html", login_area="tenant")
 
 
-def _legacy_login_post():
-    from app.utils.rate_limit import check_lock, clear_fails, register_fail
-    ip = _ip()
-
-    bloqueado, remaining = check_lock(ip)
-    if bloqueado:
-        flash(f"Muitas tentativas. Aguarde {remaining}s.", "error")
-        return render_template("pages/login.html"), 429
-
-    email = sanitize_email(request.form.get("email", ""))
-    senha = request.form.get("senha", "")
-    if not email or not validar_email(email):
-        time.sleep(0.3)
-        flash("E-mail ou senha incorretos.", "error")
-        return render_template("pages/login.html")
-
-    # Busca sempre (não revelar se e-mail existe via timing)
-    usuario = Usuario.query.execution_options(include_all_tenants=True).filter_by(email=email, ativo=True).first()
-
-    # Timing constante independente de o usuário existir ou não
-    if not usuario or not usuario.check_senha(senha):
-        secs = register_fail(ip)
-        if secs:
-            flash(f"Conta bloqueada por {secs}s por excesso de tentativas.", "error")
-        else:
-            flash("E-mail ou senha incorretos.", "error")
-        # Pausa artificial para dificultar timing attacks
-        time.sleep(0.3)
-        return render_template("pages/login.html", email=email)
-
-    clear_fails(ip)
-    if usuario.nivel == "admin" and usuario.totp_enabled:
-        session.clear()
-        session["2fa_user_id"] = usuario.id
-        session["2fa_expires"] = time.time() + 300
-        return redirect(url_for("auth.two_factor_challenge"))
-    return _login_user(usuario)
+def _account_can_login(user):
+    return bool(user and user.ativo and (
+        (user.organization_id and user.organization and user.organization.ativo)
+        or can_manage_platform(user)
+    ))
 
 
 def _login_page(area="tenant", **context):
@@ -141,7 +111,7 @@ def _login_post(area="tenant"):
         flash("E-mail ou senha incorretos.", "error")
         return _login_page(area)
     usuario = Usuario.query.execution_options(include_all_tenants=True).filter_by(email=email, ativo=True).first()
-    if not usuario or not usuario.check_senha(senha):
+    if not _account_can_login(usuario) or not usuario.check_senha(senha):
         secs = register_fail(ip)
         flash(
             f"Conta bloqueada por {secs}s por excesso de tentativas." if secs else "E-mail ou senha incorretos.",
@@ -265,7 +235,7 @@ def two_factor_challenge():
         return redirect(url_for("auth.platform_login_page" if area == "platform" else "auth.login_page"))
     usuario = db.session.get(Usuario, user_id, execution_options={"include_all_tenants": True})
     secret = decrypt_secret(usuario.totp_secret_encrypted) if usuario else None
-    if not usuario or not usuario.ativo or not usuario.totp_enabled or not secret:
+    if not _account_can_login(usuario) or not usuario.totp_enabled or not secret:
         session.clear()
         return redirect(url_for("auth.platform_login_page" if area == "platform" else "auth.login_page"))
     g.organization_id = usuario.organization_id
@@ -273,10 +243,10 @@ def two_factor_challenge():
     if request.method == "POST":
         code = request.form.get("codigo", "").strip().lower()
         if verify_totp(secret, code) or consume_recovery_code(usuario, code):
-            registrar("login", "sistema", "Segundo fator validado.", usuario_id=usuario.id, usuario_nome=usuario.nome)
+            registrar("login", "sistema", "Segundo fator validado.", usuario_id=usuario.id, usuario_nome=usuario.nome, organization_id=usuario.organization_id)
             db.session.commit()
             return _login_user(usuario, area)
-        registrar("falha_login", "sistema", "Segundo fator inválido.", usuario_id=usuario.id, usuario_nome=usuario.nome)
+        registrar("falha_login", "sistema", "Segundo fator inválido.", usuario_id=usuario.id, usuario_nome=usuario.nome, organization_id=usuario.organization_id)
         db.session.commit()
         flash("Código inválido.", "error")
     return render_template("pages/two_factor_challenge.html")
@@ -343,6 +313,47 @@ def logout():
         db.session.commit()
     session.clear()
     return redirect(url_for("auth.platform_login_page" if area == "platform" else "auth.login_page"))
+
+
+@auth_bp.route("/primeiro-login/senha", methods=["GET", "POST"])
+def primeiro_login_senha():
+    """Exige a definição de senha própria após credenciais temporárias."""
+    user_id = session.get("usuario_id")
+    if not user_id:
+        return redirect(url_for("auth.login_page"))
+    user = db.session.get(Usuario, user_id, execution_options={"include_all_tenants": True})
+    if not user or not user.must_change_password:
+        return redirect(url_for("platform.index" if session.get("auth_area") == "platform" else "pages.dashboard"))
+    if request.method == "POST":
+        password = request.form.get("senha", "")
+        confirmation = request.form.get("confirmar_senha", "")
+        if password != confirmation:
+            flash("As senhas não coincidem.", "error")
+            return render_template("pages/first_login_password.html")
+        errors = validar_senha_forte(password)
+        if errors:
+            for error in errors:
+                flash(error, "error")
+            return render_template("pages/first_login_password.html")
+        if user.check_senha(password):
+            flash("Escolha uma senha diferente da temporária.", "error")
+            return render_template("pages/first_login_password.html")
+        user.set_senha(password)
+        user.must_change_password = False
+        user.security_version += 1
+        from app.services.user_sessions import revoke_all
+
+        revoked = revoke_all(user.id, "troca obrigatória da senha inicial")
+        registrar(
+            "seguranca", "usuarios", "Senha temporária substituída no primeiro acesso",
+            f"sessoes_revogadas={revoked}", usuario_id=user.id,
+            usuario_nome=user.nome, organization_id=user.organization_id,
+        )
+        db.session.commit()
+        session.clear()
+        flash("Senha atualizada. Entre novamente com sua nova senha.", "success")
+        return redirect(url_for("auth.platform_login_page" if user.organization_id is None else "auth.login_page"))
+    return render_template("pages/first_login_password.html")
 
 
 @auth_bp.route("/seguranca/sessoes")
@@ -508,7 +519,7 @@ def primeiro_acesso_post():
                   usuario_nome=nome_admin, organization_id=None)
         db.session.commit()
         flash("Conta criada! Faça login.", "success")
-        return redirect(url_for("auth.login_page"))
+        return redirect(url_for("auth.platform_login_page"))
 
     if lock:
         with lock:

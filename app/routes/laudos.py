@@ -19,7 +19,7 @@ from flask import (
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
-from app.models import Cliente, OrdemServico, Usuario
+from app.models import Cliente, OrdemServico, Usuario, registrar
 from app.models.laudo import (
     LAUDO_FOTO_TIPOS,
     LAUDO_FOTO_TIPOS_LABELS,
@@ -42,8 +42,11 @@ from app.services.laudos import (
     criar_rascunho,
     duplicar_laudo,
     finalizar_laudo,
+    fotos_obrigatorias,
+    fotos_obrigatorias_pendentes,
     gerar_comprovante_cancelamento,
     limpar_arquivos_orfaos,
+    normalizar_categoria,
     registrar_evento,
     remover_foto,
     reordenar_fotos,
@@ -248,7 +251,8 @@ def criar():
     os_id = request.form.get("os_id", type=int)
     tipo = request.form.get("tipo", "diagnostico")
     try:
-        laudo = criar_rascunho(os_id, usuario, tipo, request.form.get("template_id", type=int))
+        laudo = criar_rascunho(os_id, usuario, tipo, request.form.get("template_id", type=int),
+            categoria_servico=request.form.get("categoria_servico"))
         atualizar_laudo(laudo, request.form.to_dict(), usuario)
         db.session.commit()
         flash("Rascunho de laudo criado.", "success")
@@ -292,6 +296,8 @@ def editar(id):
         foto_labels=LAUDO_FOTO_TIPOS_LABELS,
         modo="editar",
         template_options=_template_options(_usuario_atual()),
+        fotos_pendentes=fotos_obrigatorias_pendentes(laudo),
+        fotos_obrigatorias=fotos_obrigatorias(laudo),
     )
 
 
@@ -305,7 +311,10 @@ def templates():
         if not nome or len(nome) < 3 or tipo not in LAUDO_TIPOS_LABELS or not titulo:
             flash("Informe nome, tipo e título válidos.", "error")
             return redirect(url_for("laudos.templates"))
-        obrigatorias = [item for item in request.form.getlist("fotos_obrigatorias") if item in LAUDO_FOTO_TIPOS]
+        obrigatorias = list(dict.fromkeys(request.form.getlist("fotos_obrigatorias")))
+        if not obrigatorias or any(item not in LAUDO_FOTO_TIPOS for item in obrigatorias):
+            flash("Selecione ao menos uma categoria válida de fotografia obrigatória.", "error")
+            return redirect(url_for("laudos.templates"))
         ultima = (
             LaudoTemplate.query
             .filter_by(organization_id=usuario.organization_id, nome=nome)
@@ -316,6 +325,8 @@ def templates():
             organization_id=usuario.organization_id,
             nome=nome,
             tipo_laudo=tipo,
+            categoria_equipamento=normalizar_categoria(request.form.get("categoria_equipamento")) or None,
+            categoria_servico=normalizar_categoria(request.form.get("categoria_servico")) or None,
             versao=(ultima.versao + 1) if ultima else 1,
             titulo=titulo,
             declaracao_final=sanitize_text(request.form.get("declaracao_final"), max_length=5000, strip=False),
@@ -325,6 +336,9 @@ def templates():
             criado_por_id=usuario.id,
         )
         db.session.add(template)
+        db.session.flush()
+        registrar("criacao", "laudos", f"Modelo de laudo id={template.id} versao={template.versao}",
+            organization_id=usuario.organization_id)
         db.session.commit()
         flash(f"Template {template.nome} v{template.versao} criado.", "success")
         return redirect(url_for("laudos.templates"))
@@ -347,6 +361,8 @@ def template_toggle(template_id):
         id=template_id, organization_id=usuario.organization_id,
     ).first_or_404()
     template.ativo = not template.ativo
+    registrar("edicao", "laudos", f"Modelo de laudo id={template.id} ativo={template.ativo}",
+        organization_id=usuario.organization_id)
     db.session.commit()
     flash("Status do template atualizado.", "success")
     return redirect(url_for("laudos.templates"))

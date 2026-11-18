@@ -1,6 +1,6 @@
 """Evita restauração acidental sobre o banco operacional."""
-import json
 import io
+import json
 import os
 import sys
 import tempfile
@@ -31,7 +31,7 @@ class RestoreGuardTests(unittest.TestCase):
             with patch.object(restore_database.shutil, "which", return_value="mysql"):
                 with patch.object(restore_database.subprocess, "Popen", return_value=FailedClient()):
                     with self.assertRaisesRegex(RuntimeError, "Access denied for restore target"):
-                        restore_database.restore(backup, "mysql://user:pass@localhost/disposable")
+                        restore_database.restore(backup, "mysql://user:pass@localhost/disposable")  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
 
     def test_explicit_disposable_target_or_in_place_confirmation_required(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -44,8 +44,8 @@ class RestoreGuardTests(unittest.TestCase):
                 "output_sha256": restore_database.sha256_file(backup),
             }), encoding="utf-8")
             arguments = ["restore_database.py", "--backup", str(backup)]
-            source = "mysql+pymysql://user:pass@db/zokyo"
-            disposable = "mysql+pymysql://user:pass@db/zokyo_disposable"
+            source = "mysql+pymysql://user:pass@db/zokyo"  # pragma: allowlist secret — credencial fictícia de teste
+            disposable = "mysql+pymysql://user:pass@db/zokyo_disposable"  # pragma: allowlist secret — credencial fictícia de teste
             with patch.object(sys, "argv", arguments), patch.object(restore_database, "restore") as restore:
                 with patch.dict(os.environ, {"DATABASE_URL": source, "RESTORE_DATABASE_URL": ""}):
                     self.assertEqual(restore_database.main(), 1)

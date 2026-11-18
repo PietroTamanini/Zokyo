@@ -11,6 +11,8 @@
     <div class="page-sub">{{ os.tipo_aparelho }} {{ os.marca }} {{ os.modelo }} · {{ os.cliente.nome if os.cliente else '—' }}</div>
   </div>
   <div class="flex-gap">
+    {% if can_permission('clientes.view') and os.equipamento_id %}<a href="{{ url_for('equipment.detail', id=os.equipamento_id) }}" class="btn btn-ghost btn-sm">Histórico do equipamento</a>
+    {% elif can_permission('clientes.manage') %}<a href="{{ url_for('equipment.create', cliente_id=os.cliente_id, tipo_aparelho=os.tipo_aparelho, marca=os.marca or '', modelo=os.modelo or '', numero_serie=os.numero_serie or '') }}" class="btn btn-ghost btn-sm">Cadastrar equipamento</a>{% endif %}
     <a href="{{ url_for('pages.os_print', id=os.id) }}" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">Imprimir</a>
     <button type="button" id="btn-whatsapp" class="btn btn-ghost btn-sm" data-action="os-whatsapp">WhatsApp</button>
     {% if os.baixada %}
@@ -70,7 +72,7 @@
         <div class="d-row"><div class="d-label">Entrada</div><div class="d-value">{{ os.data_entrada | fmtdata }}</div></div>
         <div class="d-row"><div class="d-label">Previsão</div><div class="d-value">{{ os.data_prev | fmtdata if os.data_prev else '—' }}</div></div>
         <div class="d-row"><div class="d-label">Saída</div><div class="d-value">{{ os.data_saida | fmtdata if os.data_saida else '—' }}</div></div>
-        <div class="d-row"><div class="d-label">Garantia</div><div class="d-value">{{ os.garantia_dias or 90 }} dias</div></div>
+        <div class="d-row"><div class="d-label">Garantia</div><div class="d-value">{{ os.garantia_dias if os.garantia_dias is not none else 90 }} dias</div></div>
         {% if os.observacoes %}
         <div class="d-row"><div class="d-label">Observações</div><div class="d-value muted-sm">{{ os.observacoes }}</div></div>
         {% endif %}
@@ -231,6 +233,7 @@
         {% set notification_status = {
           'pending': ('Pendente', 'b-amber'),
           'retry': ('Nova tentativa', 'b-amber'),
+          'processing': ('Processando', 'b-amber'),
           'sent': ('Enviada', 'b-green'),
           'manual_required': ('Envio manual', 'b-blue'),
           'failed': ('Falhou', 'b-red')
@@ -242,6 +245,9 @@
             <div class="flex-gap">
               <strong>{{ 'WhatsApp' if item.channel == 'whatsapp' else 'E-mail' }}</strong>
               <span class="badge {{ status_class }}"><span class="dot"></span>{{ status_label }}</span>
+              {% if item.delivery_status %}
+              <span class="badge {{ 'b-red' if item.delivery_status == 'failed' else 'b-gray' }}">{{ {'accepted': 'Aceita pela Meta', 'sent': 'Enviada pelo WhatsApp', 'delivered': 'Entregue', 'read': 'Lida', 'failed': 'Entrega falhou'}.get(item.delivery_status, item.delivery_status) }}</span>
+              {% endif %}
             </div>
             <time class="muted-xs" datetime="{{ item.created_at.isoformat() if item.created_at else '' }}">
               {{ item.created_at | fmtdata }} {{ item.created_at.strftime('%H:%M') if item.created_at else '' }}
@@ -251,7 +257,7 @@
           <div class="notification-message">{{ item.payload.get('message', '') }}</div>
           <div class="notification-history-foot">
             <span class="muted-xs">Destino {{ item.recipient[-4:].rjust(item.recipient|length, '*') }} · {{ item.attempts }}/{{ item.max_attempts }} tentativa(s)</span>
-            {% if nivel_usuario in ('admin', 'operacional') %}
+            {% if nivel_usuario in ('admin', 'operacional') and not item.redacted_at and item.status != 'processing' %}
             <form method="POST" action="{{ url_for('pages.os_notificacao_reenviar', id=os.id, notification_id=item.id) }}">
               <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
               <button class="btn btn-ghost btn-xs" type="submit">Reenviar</button>
@@ -317,6 +323,20 @@
           <input type="hidden" name="purpose" value="budget">
           <button class="btn btn-outline btn-sm btn-full-start" type="submit">Gerar aprovação de orçamento</button>
         </form>
+        <form method="POST" action="{{ url_for('portal.gerar_link', os_id=os.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="purpose" value="client">
+          <p class="muted-sm">Este acesso permite consultar todos os serviços e cobranças deste cliente nesta assistência. Compartilhe somente com o próprio cliente.</p>
+          <button class="btn btn-outline btn-sm btn-full-start" type="submit">Gerar acesso à área do cliente</button>
+        </form>
+        {% if os.status == 'entregue' and not feedback_received %}
+        <form method="POST" action="{{ url_for('portal.gerar_link', os_id=os.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="purpose" value="feedback">
+          <p class="muted-sm">Link opcional de uso único. A resposta fica apenas em indicadores mensais agregados.</p>
+          <button class="btn btn-outline btn-sm btn-full-start" type="submit">Gerar avaliação de satisfação</button>
+        </form>
+        {% elif feedback_received %}<p class="muted-sm">Avaliação já recebida para esta OS.</p>{% endif %}
       </div>
     </div>
 

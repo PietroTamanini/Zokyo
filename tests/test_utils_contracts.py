@@ -4,6 +4,8 @@ from unicodedata import normalize
 
 from flask import Blueprint, Flask
 
+from app.extensions import db
+from app.models import Usuario
 from app.utils import auth, request_data, sanitizers, security, validators
 from app.utils.exceptions import (
     ApiError,
@@ -170,6 +172,18 @@ def test_auth_password_policy_and_decorators():
 
     app = Flask(__name__)
     app.secret_key = "test"
+    app.testing = True
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
+    db.init_app(app)
+    with app.app_context():
+        db.create_all()
+        user = Usuario(
+            id=1, organization_id=None, nome="Administrador de teste",
+            email="admin@test.local", nivel="admin", ativo=True, is_platform_admin=True,
+        )
+        user.set_senha("Senha!123")
+        db.session.add(user)
+        db.session.commit()
     auth_bp = Blueprint("auth", __name__)
     pages_bp = Blueprint("pages", __name__)
 

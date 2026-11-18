@@ -1,4 +1,5 @@
 """Regras transacionais de estoque, reservas e auditoria."""
+import math
 from datetime import datetime, timezone
 
 from app.extensions import db
@@ -30,6 +31,10 @@ def receive_lot(part, user_id, code, quantity, unit_cost, reason, supplier_id=No
         raise ValueError("Quantidade do lote deve ser maior que zero.")
     if unit_cost < 0:
         raise ValueError("Custo unitário não pode ser negativo.")
+    if not math.isfinite(unit_cost) or unit_cost > 9_999_999.99:
+        raise ValueError("Custo unitário deve ser finito e estar dentro do limite.")
+    if quantity + part.quantidade > 2_147_483_647:
+        raise ValueError("Quantidade do estoque excede o limite.")
     if InventoryLot.query.filter_by(part_id=part.id, code=code).first():
         raise ValueError("Código de lote já cadastrado para esta peça.")
     before = part.quantidade

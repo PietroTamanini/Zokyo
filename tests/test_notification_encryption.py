@@ -1,6 +1,6 @@
 """Notification content remains readable through the ORM but encrypted on disk."""
-import json
 import importlib
+import json
 
 import pytest
 from alembic.migration import MigrationContext
@@ -12,7 +12,7 @@ from app import create_app
 from app.extensions import db
 from app.models import Notification, Organization
 from app.services.privacy_encryption_audit import scan_privacy_encryption
-from app.utils.field_crypto import FieldDecryptionError, PREFIX, decrypt_value
+from app.utils.field_crypto import PREFIX, FieldDecryptionError, decrypt_value
 
 
 def test_new_notification_content_is_encrypted_and_fails_closed():
@@ -54,7 +54,7 @@ def test_new_notification_content_is_encrypted_and_fails_closed():
 def test_legacy_notification_migration_encrypts_existing_rows():
     engine = create_engine("sqlite:///:memory:")
     app = Flask(__name__)
-    app.config.update(TESTING=True, SECRET_KEY="notification-migration-test-only")
+    app.config.update(TESTING=True, SECRET_KEY="notification-migration-test-only")  # pragma: allowlist secret — fixture, placeholder ou caminho sem segredo
     with app.app_context(), engine.begin() as connection:
         connection.execute(text(
             "CREATE TABLE notifications (id INTEGER PRIMARY KEY, recipient VARCHAR(80) NOT NULL, "

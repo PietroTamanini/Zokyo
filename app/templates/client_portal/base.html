@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+  <title>{% block title %}Área do cliente{% endblock %} — {{ organization.nome if organization else APP_NAME }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components/public.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components/client-portal.css') }}">
+</head>
+<body class="public-page">
+<a class="client-skip" href="#client-content">Ir para o conteúdo</a>
+<main class="public-shell client-area-shell">
+  <div class="public-brand"><img src="{{ url_for('static', filename='img/icons/zokyo-icon.svg') }}" alt=""><span>{{ organization.nome if organization else APP_NAME }} — Área do cliente</span></div>
+  {% if customer %}<nav class="client-nav" aria-label="Área do cliente">
+    <a href="{{ url_for('client_portal.home') }}">Meus serviços</a><a href="{{ url_for('client_portal.payments') }}">Minhas cobranças</a><a href="{{ url_for('client_portal.new_order') }}">Solicitar atendimento</a>
+    <form method="post" action="{{ url_for('client_portal.logout') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="client-link" type="submit">Sair</button></form>
+  </nav>{% endif %}
+  <article class="public-card" id="client-content">
+    <header class="public-header"><h1 class="public-title">{% block heading %}Área do cliente{% endblock %}</h1>{% block subtitle %}{% endblock %}</header>
+    <div class="public-body">{% block content %}{% endblock %}</div>
+  </article>
+  <footer class="client-footer">Este acesso é pessoal. Evite aparelhos compartilhados. Sair encerra a sessão, mas não revoga o link recebido. Se o link for exposto, solicite outro à assistência.</footer>
+</main>
+</body>
+</html>

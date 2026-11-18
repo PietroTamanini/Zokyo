@@ -1,12 +1,13 @@
 """Regressão dos formulários e das regras de conclusão da área de privacidade."""
-import os
+import hashlib
 import io
 import json
-import hashlib
+import os
 import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+
 from sqlalchemy import null, text
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
@@ -16,7 +17,22 @@ os.environ["SCHEDULER_ENABLED"] = "false"
 
 from app import create_app
 from app.extensions import db
-from app.models import Cliente, DataSubjectRequest, DataSubjectRequestRevision, EventoLog, Organization, PlatformRetentionPolicy, PlatformSetting, PrivacyIncident, PrivacyIncidentRevision, RetentionPolicy, Usuario, registrar
+from app.models import (
+    Cliente,
+    ConsentRecord,
+    DataSubjectRequest,
+    DataSubjectRequestRevision,
+    EventoLog,
+    OrdemServico,
+    Organization,
+    PlatformRetentionPolicy,
+    PlatformSetting,
+    PrivacyIncident,
+    PrivacyIncidentRevision,
+    RetentionPolicy,
+    Usuario,
+    registrar,
+)
 from app.models.evento_log import AuditChainHead
 from app.services.audit_integrity import assert_event_chain, verify_event_chain
 from app.services.privacy_deadlines import monitor_privacy_deadlines
@@ -78,6 +94,59 @@ class PrivacyWorkflowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         with self.app.app_context():
             self.assertEqual(RetentionPolicy.query.count(), 0)
+        approved = {
+            "_csrf_token": "privacy-workflow-csrf", "organization_id": "1",
+            "active_user_sessions": "1", "days_user_sessions": "90", "legal_approval": "yes",
+        }
+        self.assertEqual(self.client.post("/privacidade/retencao", data=approved).status_code, 302)
+        approved["days_user_sessions"] = "120"
+        self.assertEqual(self.client.post("/privacidade/retencao", data=approved).status_code, 302)
+        with self.app.app_context():
+            policy = RetentionPolicy.query.filter_by(category="user_sessions").one()
+            self.assertEqual(policy.retention_days, 120)
+            self.assertTrue(policy.active)
+
+    def test_retention_requires_an_active_organization(self):
+        with self.app.app_context():
+            organization = db.session.get(Organization, 1)
+            organization.ativo = False
+            db.session.commit()
+        response = self.client.post("/privacidade/retencao", data={
+            "_csrf_token": "privacy-workflow-csrf", "organization_id": "1",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("view=organizations", response.location)
+        with self.app.app_context():
+            self.assertEqual(RetentionPolicy.query.count(), 0)
+
+    def test_overdue_request_filter_excludes_future_and_finalized_requests(self):
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        with self.app.app_context():
+            db.session.add_all([
+                DataSubjectRequest(
+                    id=11, organization_id=1, request_type="access", status="open",
+                    requester_name="Titular vencido", due_at=now - timedelta(days=1),
+                ),
+                DataSubjectRequest(
+                    id=12, organization_id=1, request_type="access", status="in_progress",
+                    requester_name="Titular no prazo", due_at=now + timedelta(days=1),
+                ),
+                DataSubjectRequest(
+                    id=13, organization_id=1, request_type="access", status="completed",
+                    requester_name="Titular concluído", due_at=now - timedelta(days=1),
+                ),
+            ])
+            db.session.commit()
+
+        open_response = self.client.get("/privacidade/solicitacoes?status=open")
+        self.assertEqual(open_response.status_code, 200)
+        self.assertIn("Titular vencido", open_response.get_data(as_text=True))
+        response = self.client.get("/privacidade/solicitacoes?status=overdue")
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Titular vencido", body)
+        self.assertNotIn("Titular no prazo", body)
+        self.assertNotIn("Titular concluído", body)
 
     def test_platform_session_retention_requires_approval_reference(self):
         page = self.client.get("/privacidade/retencao")
@@ -87,17 +156,58 @@ class PrivacyWorkflowTests(unittest.TestCase):
             "_csrf_token": "privacy-workflow-csrf", "platform_days": "90",
             "platform_active": "1", "platform_legal_approval": "yes",
         }
+        for invalid_days in ("invalid", "6", "3651"):
+            invalid = dict(data, platform_days=invalid_days,
+                           platform_approval_reference="PRIV-2026-001")
+            self.assertEqual(
+                self.client.post("/privacidade/retencao/plataforma", data=invalid).status_code,
+                302,
+            )
         self.assertEqual(self.client.post("/privacidade/retencao/plataforma", data=data).status_code, 302)
         with self.app.app_context():
             self.assertEqual(PlatformRetentionPolicy.query.count(), 0)
         data["platform_approval_reference"] = "PRIV-2026-001"
         self.assertEqual(self.client.post("/privacidade/retencao/plataforma", data=data).status_code, 302)
+        data["platform_days"] = "120"
+        self.assertEqual(self.client.post("/privacidade/retencao/plataforma", data=data).status_code, 302)
         with self.app.app_context():
             policy = PlatformRetentionPolicy.query.one()
             self.assertTrue(policy.active)
-            self.assertEqual(policy.retention_days, 90)
+            self.assertEqual(policy.retention_days, 120)
             self.assertEqual(policy.approved_by_id, 50)
             self.assertEqual(policy.approval_reference, "PRIV-2026-001")
+
+    def test_privacy_settings_validate_contact_and_legal_approval(self):
+        self.assertEqual(self.client.get("/privacidade/configuracao").status_code, 200)
+        fields = {
+            "_csrf_token": "privacy-workflow-csrf", "controller_name": "Exemplo Ltda",
+            "controller_document": "00.000.000/0000-00", "controller_address": "Rua de teste",
+            "dpo_email": "invalido", "dpo_channel": "Canal de contato",
+            "privacy_policy_url": "https://example.test/politica-v2", "policy_published": "1",
+        }
+        self.assertEqual(self.client.post("/privacidade/configuracao", data=fields).status_code, 302)
+        with self.app.app_context():
+            self.assertNotEqual(PlatformSetting.get_value("privacy.policy_published"), "true")
+
+        fields["dpo_email"] = "privacidade@example.test"
+        self.assertEqual(self.client.post("/privacidade/configuracao", data=fields).status_code, 302)
+        with self.app.app_context():
+            self.assertNotEqual(PlatformSetting.get_value("privacy.policy_published"), "true")
+
+        fields["legal_approval"] = "1"
+        self.assertEqual(self.client.post("/privacidade/configuracao", data=fields).status_code, 302)
+        with self.app.app_context():
+            self.assertEqual(PlatformSetting.get_value("privacy.policy_published"), "true")
+
+    def test_privacy_settings_can_save_unpublished_contact_details(self):
+        response = self.client.post("/privacidade/configuracao", data={
+            "_csrf_token": "privacy-workflow-csrf", "controller_name": "Exemplo Ltda",
+            "dpo_email": "privacidade@example.test", "policy_published": "0",
+        })
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            self.assertEqual(PlatformSetting.get_value("privacy.controller_name"), "Exemplo Ltda")
+            self.assertEqual(PlatformSetting.get_value("privacy.policy_published"), "false")
 
     def test_policy_requires_real_approved_document_url(self):
         self.assertEqual(self.client.get("/privacidade/politica").status_code, 503)
@@ -133,7 +243,7 @@ class PrivacyWorkflowTests(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(db.session.get(DataSubjectRequest, 10).status, "open")
 
-        base["identity_verified"] = "1"
+        base.update(identity_verified="1", identity_method="email_reply", identity_reference="Verificacao-123")
         self.client.post(url, data=base)
         with self.app.app_context():
             self.assertEqual(db.session.get(DataSubjectRequest, 10).status, "open")
@@ -147,10 +257,6 @@ class PrivacyWorkflowTests(unittest.TestCase):
             "response_channel": "email", "delivery_reference": "Protocolo-123",
             "delivered_at": "2020-01-02T11:00:00-03:00",
         })
-        self.client.post(url, data=base)
-        with self.app.app_context():
-            self.assertEqual(db.session.get(DataSubjectRequest, 10).status, "open")
-        base.update({"identity_method": "email_reply", "identity_reference": "Verificacao-123"})
         self.client.post(url, data=base)
         with self.app.app_context():
             record = db.session.get(DataSubjectRequest, 10)
@@ -182,6 +288,13 @@ class PrivacyWorkflowTests(unittest.TestCase):
             "_csrf_token": "privacy-workflow-csrf", "status": "in_progress",
             "organization_id": "1", "cliente_id": "100",
         }
+        incomplete_link = dict(form, organization_id="2")
+        incomplete_link.pop("cliente_id")
+        self.client.post(url, data=incomplete_link)
+        with self.app.app_context():
+            record = db.session.get(DataSubjectRequest, 10)
+            self.assertEqual(record.organization_id, 1)
+            self.assertIsNone(record.cliente_id)
         self.client.post(url, data=form)
         with self.app.app_context():
             self.assertIsNone(db.session.get(DataSubjectRequest, 10).cliente_id)
@@ -359,6 +472,63 @@ class PrivacyWorkflowTests(unittest.TestCase):
         self.assertIn(response.status_code, (302, 403))
         with self.app.app_context():
             self.assertEqual(db.session.get(PrivacyIncident, 20).status, "open")
+
+        response = self.client.post("/privacidade/retencao/plataforma", data={
+            "_csrf_token": "privacy-workflow-csrf", "platform_days": "90",
+            "platform_active": "1", "platform_legal_approval": "yes",
+            "platform_approval_reference": "PRIV-2026-001",
+        })
+        self.assertIn(response.status_code, (302, 403))
+        with self.app.app_context():
+            self.assertEqual(PlatformRetentionPolicy.query.count(), 0)
+
+    def test_tenant_admin_can_manage_privacy_for_own_clients_only(self):
+        with self.app.app_context():
+            db.session.add_all([
+                Cliente(id=100, organization_id=1, nome="Titular da empresa", email="titular@example.test"),
+                Cliente(id=102, organization_id=1, nome="Titular com histórico"),
+                Organization(id=2, nome="Outra empresa", slug="outra-privacidade"),
+                Cliente(id=101, organization_id=2, nome="Titular de outra empresa"),
+            ])
+            tenant_user = db.session.get(Usuario, 51)
+            version = tenant_user.security_version
+            db.session.add(OrdemServico(
+                id=200, organization_id=1, cliente_id=102, usuario_id=51,
+                tipo_aparelho="Telefone", status="recepcao",
+            ))
+            db.session.commit()
+        with self.client.session_transaction() as state:
+            state.update(usuario_id=51, nivel="admin", usuario_nome="Admin tenant", security_version=version)
+
+        page = self.client.get("/privacidade/clientes/100")
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(self.client.get("/privacidade/clientes/101").status_code, 404)
+        self.assertEqual(self.client.post("/privacidade/clientes/100/consent", data={
+            "_csrf_token": "privacy-workflow-csrf", "purpose": "marketing", "granted": "false",
+        }).status_code, 302)
+        self.assertEqual(self.client.post("/privacidade/clientes/100/consent", data={
+            "_csrf_token": "privacy-workflow-csrf", "purpose": "desconhecido", "granted": "true",
+        }).status_code, 302)
+        exported = self.client.get("/privacidade/clientes/100/export")
+        self.assertEqual(exported.status_code, 200)
+        self.assertEqual(exported.mimetype, "application/zip")
+        self.assertEqual(self.client.post("/privacidade/clientes/101/anonymize", data={
+            "_csrf_token": "privacy-workflow-csrf",
+        }).status_code, 404)
+        blocked = self.client.post("/privacidade/clientes/102/anonymize", data={
+            "_csrf_token": "privacy-workflow-csrf",
+        })
+        self.assertEqual(blocked.status_code, 302)
+        with self.app.app_context():
+            self.assertTrue(db.session.get(Cliente, 102).ativo)
+        removed = self.client.post("/privacidade/clientes/100/anonymize", data={
+            "_csrf_token": "privacy-workflow-csrf",
+        })
+        self.assertEqual(removed.status_code, 302)
+        with self.app.app_context():
+            self.assertFalse(db.session.get(Cliente, 100).ativo)
+            self.assertEqual(ConsentRecord.query.filter_by(organization_id=1, cliente_id=100).count(), 1)
+            self.assertEqual(ConsentRecord.query.filter_by(organization_id=2).count(), 0)
 
     def test_incident_timeline_requires_explicit_timezone_and_order(self):
         url = "/privacidade/incidentes/20"

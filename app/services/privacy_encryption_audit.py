@@ -2,13 +2,13 @@
 
 Never returns field values. The scan covers the current database, not backups.
 """
-from sqlalchemy import text
+from sqlalchemy import String, func, select, type_coerce
 
 from app.extensions import db
-from app.utils.field_crypto import FieldDecryptionError, PREFIX, decrypt_value
-
+from app.utils.field_crypto import PREFIX, FieldDecryptionError, decrypt_value
 
 PRIVACY_ENCRYPTED_COLUMNS = {
+    "configuracoes": ("onboarding_data",),
     "data_subject_requests": (
         "observacoes", "requester_name", "requester_email",
         "identity_reference", "response_notes", "delivery_reference",
@@ -30,18 +30,26 @@ def scan_privacy_encryption():
     plaintext = {}
     unreadable = {}
     for table, columns in PRIVACY_ENCRYPTED_COLUMNS.items():
+        table_model = db.metadata.tables[table]
         for column in columns:
-            count = db.session.execute(text(
-                f"SELECT COUNT(*) FROM {table} WHERE {column} IS NOT NULL "
-                f"AND {column} <> '' AND {column} NOT LIKE :prefix"
-            ), {"prefix": f"{PREFIX}%"}).scalar_one()
+            # Names come only from the static allowlist above. type_coerce
+            # preserves the raw ciphertext so LIKE parameters are not
+            # transformed by EncryptedText's bind processor.
+            raw_column = type_coerce(table_model.c[column], String)
+            prefix = f"{PREFIX}%"
+            count_query = select(func.count()).select_from(table_model).where(
+                raw_column.is_not(None),
+                raw_column != "",
+                raw_column.not_like(prefix),
+            )
+            count = db.session.execute(count_query).scalar_one()
             key = f"{table}.{column}"
             plaintext[key] = int(count)
             unreadable[key] = 0
-            rows = db.session.execute(text(
-                f"SELECT {column} FROM {table} WHERE {column} LIKE :prefix"
-            ), {"prefix": f"{PREFIX}%"}).yield_per(200)
-            for (value,) in rows:
+            rows = db.session.execute(
+                select(raw_column).where(raw_column.like(prefix)).execution_options(stream_results=True)
+            ).scalars().yield_per(200)
+            for value in rows:
                 # MariaDB may compare LIKE case-insensitively; the marker is
                 # intentionally case-sensitive in decrypt_value.
                 if not value.startswith(PREFIX):

@@ -1,0 +1,14 @@
+{% extends 'client_portal/base.html' %}
+{% block heading %}Acessar meus serviços{% endblock %}
+{% block subtitle %}<p class="public-subtitle">Consulte seu histórico e suas cobranças e solicite atendimento à assistência.</p>{% endblock %}
+{% block content %}
+<p>O acesso precisa de um link específico da área do cliente. Links de acompanhamento ou aprovação de uma única OS continuam sendo usados separadamente.</p>
+{% if error %}<div class="public-error" role="alert">{{ error }}</div>{% endif %}
+{% if session.get('usuario_id') %}<p class="public-notice">Entrar nesta área encerra seu acesso ao painel da assistência neste navegador.</p>{% endif %}
+<form method="post" action="{{ url_for('client_portal.login') }}" class="client-form">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  {% if access_key %}<input type="hidden" name="chave" value="{{ access_key }}"><p>Este link permite acessar todos os seus serviços e cobranças nesta assistência. Continue somente se ele foi enviado para você.</p>
+  {% else %}<p>Se você recebeu um link, abra-o. Se recebeu somente uma chave de acesso, cole-a abaixo. Caso não tenha acesso, solicite-o à assistência.</p><label for="client-key">Chave de acesso</label><input id="client-key" name="chave" type="password" maxlength="200" autocomplete="off" required>{% endif %}
+  <button class="public-button" type="submit">Entrar na área do cliente</button>
+</form>
+{% endblock %}

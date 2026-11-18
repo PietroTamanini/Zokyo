@@ -1,5 +1,9 @@
 # Backup e restore
 
+**2026-11-15:** banco local em `0062`, novo backup final protegido e painel atualizado após validação. [Registro atual](MIGRACAO_LOCAL_2026_11_15.md). As evidências anteriores abaixo permanecem históricas.
+
+**2026-11-14:** novo ensaio de restauração do dump local e migration de `0058` até `0061` aprovados; em seguida, banco local atualizado com autorização expressa, conferência de valores nas 54 tabelas e backup final protegido. [Procedimento, evidências e limites](MIGRACAO_LOCAL_2026_11_14.md). Não configura backup externo nem recuperação integral do serviço.
+
 Estado revisado em 2026-11-06: scripts, criptografia, manifestos e validações automatizadas existem. Um dump MariaDB local foi restaurado em banco descartável; a cadeia de auditoria conferiu 26/26 eventos e os seis triggers estavam presentes. O banco descartável e o dump temporário foram removidos. Backup externo agendado e restore com dados de produção ainda precisam ser configurados e comprovados antes do go-live.
 
 ## Banco
