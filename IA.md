@@ -719,3 +719,9 @@ O detector visual usado na revisão não encontrou erro funcional; os avisos res
 - Scheduler segue `disabled/inactive` intencionalmente: os jobs processam notificações/e-mails e aplicam retenção. Unidade validada com `systemd-analyze verify`; nenhum job automático foi iniciado.
 - Depois do restart do serviço web, `systemctl` reportou Zokyo ativo; Nginx, MariaDB, Redis e Cloudflare Tunnel ativos; `nginx -t` passou. No próprio Pi, por Nginx local com Host correto, `/healthz`, `/readyz`, login DJTech e login Respawn Tech retornaram 200. A tentativa nesta sessão pelos endereços públicos retornou 403 do Cloudflare Access sem sessão, portanto não é evidência de indisponibilidade nem validação pública concluída.
 - `oque_falta.md` agora reflete o MariaDB local em loopback, verificação dos segredos, painel operacional e estado instalado/desativado do scheduler. Permanecem externos: backup remoto e restauração completa, homologação de envio automático/retenção, acesso público autenticado, piloto real e integração Meta.
+
+## Continuação — backup e prontidão, 2026-11-18
+
+- Reexecutei os testes controlados de `backup_crypto`, `backup_offsite`, `restore_database`, `secure_storage`, `secure_backup` e validação de conjuntos: **22 aprovados**. Não acessaram serviço externo nem produziram cópia dos dados reais de produção.
+- Executei `flask --app wsgi:app production-check --strict-integrations` no Raspberry Pi. Única falha reportada: `WHATSAPP_CLOUD` sem token, phone number ID e versão da API Meta. O comando retorna reprovação até configurar a integração ou decidir formalmente operar sem ela.
+- Backup externo e agendamento continuam pendentes por dependerem de escolha de destino, região, retenção, credenciais e responsável. Não há remoto `rclone` homologado, e um backup no próprio Pi não atende recuperação fora do host.
