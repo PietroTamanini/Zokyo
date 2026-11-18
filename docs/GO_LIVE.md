@@ -2,6 +2,10 @@
 
 Use este checklist em staging e novamente antes de liberar produção. Registre responsável, data e evidência para cada item; não marque por suposição. O modelo de registro está em [Homologacao e evidencias](HOMOLOGACAO_EVIDENCIAS.md).
 
+## Estado observado no Raspberry Pi — 2026-11-18
+
+Este registro é evidência pontual do host e não equivale a aprovação de go-live. Serviço nativo `zokyo` ativo; Nginx, MariaDB, Redis e Cloudflare Tunnel ativos. `nginx -t` passou. Pelo Nginx local, `/healthz`, `/readyz` e as páginas de login dos dois tenants retornaram 200; as URLs públicas retornaram 403 do Cloudflare Access nesta sessão, portanto a validação pública autenticada segue pendente. `flask db check` não encontrou operações de migration e `privacy-encryption-audit --strict` reportou 0 valores legados em claro e 0 ciphertexts ilegíveis. MariaDB escuta em `127.0.0.1:3306`; Redis e Gunicorn também escutam em loopback. O serviço SSH escuta em todas as interfaces e não há UFW instalado nem regras nftables visíveis; confirmar exposição do SSH no roteador e definir firewall em janela de manutenção. `apt` listou 151 pacotes atualizáveis, incluindo atualizações de segurança; não foram aplicados para evitar reinicialização/manutenção não planejada. `production-check --strict-integrations` continua reprovando somente a integração Meta do WhatsApp Cloud. Não há timer nem remoto externo homologado para backup; `zokyo-scheduler.service` permanece desativado.
+
 ## Aprovação do produto
 
 - [ ] Fluxo de OS homologado por atendente, técnico e proprietário.
@@ -18,14 +22,14 @@ Use este checklist em staging e novamente antes de liberar produção. Registre 
 - [ ] Segredos foram gerados fora do repositório e armazenados em cofre/secret manager.
 - [ ] `FLASK_ENV=production` e `REQUIRE_ADMIN_2FA=true` estão ativos.
 - [ ] Todos os administradores configuraram TOTP e guardaram códigos de recuperação.
-- [ ] Banco não está exposto publicamente.
-- [ ] Firewall, SSH, atualizações do host e acesso administrativo foram revisados.
-- [ ] `production-check --strict-integrations` passou sem erros.
+- [x] MariaDB não está exposta publicamente segundo o bind observado (`127.0.0.1:3306`); Nginx não encaminha a porta SQL.
+- [~] Firewall, SSH, atualizações do host e acesso administrativo revisados parcialmente: SSH escuta na porta 22 em todas as interfaces, UFW ausente, sem regras nftables observadas; 151 pacotes atualizáveis. Confirmar exposição no roteador e executar manutenção planejada.
+- [~] `production-check --strict-integrations` executado; reprovou apenas `WHATSAPP_CLOUD` por ausência de credenciais Meta.
 
 ## Dados e recuperação
 
-- [ ] Migrations executadas e `flask --app wsgi:app db check` sem divergência.
-- [ ] `flask --app wsgi:app privacy-encryption-audit --strict` retornou zero campos em claro e zero ciphertexts ilegíveis no banco migrado; backups antigos foram avaliados separadamente.
+- [x] Migrations executadas e `flask --app wsgi:app db check` sem divergência no Pi em 2026-11-18.
+- [x] `flask --app wsgi:app privacy-encryption-audit --strict` retornou zero campos em claro e zero ciphertexts ilegíveis no banco de produção em 2026-11-18; backups antigos não foram avaliados nesta execução.
 - [ ] Backup de banco e uploads executado, criptografado e enviado para destino externo.
 - [ ] Restore completo realizado em ambiente descartável.
 - [ ] RPO/RTO e responsáveis confirmados conforme [recuperação de desastre](DISASTER_RECOVERY.md).

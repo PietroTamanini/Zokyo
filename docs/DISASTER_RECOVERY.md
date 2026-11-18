@@ -1,6 +1,6 @@
 # Recuperacao de desastre
 
-Estado revisado em 2026-11-06: os fluxos cifrados de banco e uploads locais foram testados em ambiente descartável; a recuperação externa e a operação no servidor de produção ainda precisam ser simuladas e documentadas.
+Estado revisado em 2026-11-18: os fluxos cifrados de banco e uploads locais foram testados em ambiente descartável; a recuperação externa e a operação no servidor de produção ainda precisam ser simuladas e documentadas. O Raspberry Pi usa deploy nativo por systemd, não Compose. Não há timer de backup configurado nem destino `rclone` homologado no Pi; os comandos Compose abaixo se aplicam somente a instalações Docker.
 
 ## Objetivos
 
@@ -50,7 +50,8 @@ Para restaurar o banco em destino descartável, defina `RESTORE_DATABASE_URL` e 
 
 ## Rollback
 
-- Aplicacao: mantenha a imagem Docker anterior identificada por digest e redeploy essa imagem.
+- Raspberry Pi (deploy nativo): preserve o release anterior em `~/sites/Zokyo/releases/`. Em janela de manutenção e após confirmar compatibilidade do schema, aponte `~/sites/Zokyo/current` de volta ao release anterior, reinicie `zokyo.service` e valide `/healthz`, `/readyz`, login dos tenants e logs. O symlink `.env` e `instance` permanecem na instalação persistente; não restaure banco sem falha comprovada e backup validado.
+- Compose: mantenha a imagem Docker anterior identificada por digest e redeploy essa imagem.
 - Banco: migrations destrutivas exigem backup validado e janela dedicada; nao execute downgrade automatico em dados de producao.
 - Em falha apos migration, preserve logs, interrompa escritas e restaure banco e storage do mesmo ponto temporal.
 
