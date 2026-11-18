@@ -1,0 +1,24 @@
+[Unit]
+Description=Zokyo background scheduler
+Wants=network-online.target redis-server.service
+After=network-online.target mariadb.service redis-server.service
+Requires=mariadb.service
+
+[Service]
+Type=simple
+User=tamanini
+Group=www-data
+WorkingDirectory=/home/tamanini/sites/Zokyo/current
+EnvironmentFile=/home/tamanini/sites/Zokyo/current/.env
+Environment=SCHEDULER_ENABLED=true
+UnsetEnvironment=BACKUP_ENCRYPTION_KEY
+ExecStart=/home/tamanini/sites/Zokyo/current/.venv/bin/flask --app wsgi:app run-scheduler
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+KillSignal=SIGTERM
+UMask=0007
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
