@@ -1,5 +1,9 @@
 # Memória técnica do Zokyo para IAs
 
+## Recuperação de senha revisada — 2026-11-18
+
+Suíte focada aprovada: 11 testes entre `test_password_reset.py`, `test_auth_config_whatsapp_edges.py` e `test_services_models_contracts.py`. O fluxo gera token aleatório de uso único, grava só SHA-256, valida TTL/usuário ativo, exige senha forte, incrementa `security_version`, revoga sessões e consome todos os tokens pendentes; respostas de pedido não enumeram e-mails. Os endpoints públicos da produção `/recuperar-senha` e `/redefinir-senha/token-invalido` responderam 200 e 302 de volta à solicitação, respectivamente. SMTP de teste já havia sido aceito, mas não foi enviado reset de conta real nem verificado recebimento em caixa de entrada nesta etapa; manter esse item como pendência de piloto.
+
 ## MariaDB local restrito a loopback — 2026-11-18
 
 O listener da MariaDB da estação de desenvolvimento foi alterado de `0.0.0.0`/`::` para apenas `127.0.0.1:3306`. A alteração em `/etc/my.cnf.d/server.cnf` foi só `bind-address=127.0.0.1` dentro de `[mysqld]`; backup original em `/etc/my.cnf.d/server.cnf.before-loopback-20261118`. `my_print_defaults mysqld` confirmou a opção resolvida, `systemctl is-active mariadb` retornou `active`, `ss` mostrou apenas loopback e `mariadb --protocol=socket -N -e 'SELECT 1'` retornou `1`. Nenhum dado ou schema foi alterado. O diretório de release/produção não foi afetado.
