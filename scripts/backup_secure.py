@@ -86,6 +86,8 @@ def main():
         raise ValueError("DATABASE_URL não configurada.")
     if not os.environ.get("BACKUP_ENCRYPTION_KEY") and values.get("BACKUP_ENCRYPTION_KEY"):
         os.environ["BACKUP_ENCRYPTION_KEY"] = values["BACKUP_ENCRYPTION_KEY"]
+    if not os.environ.get("BACKUP_ENCRYPTION_KEY_FILE") and values.get("BACKUP_ENCRYPTION_KEY_FILE"):
+        os.environ["BACKUP_ENCRYPTION_KEY_FILE"] = values["BACKUP_ENCRYPTION_KEY_FILE"]
     result = create_secure_database_backup(
         database_url, Path(args.output_dir),
         mysqldump=args.mysqldump, extra_args=args.extra_mysqldump_arg,

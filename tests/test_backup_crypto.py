@@ -1,8 +1,10 @@
+import base64
 import os
 
 import pytest
 from cryptography.exceptions import InvalidTag
 
+from scripts import backup_crypto
 from scripts.backup_crypto import decrypt_file, encrypt_file
 
 
@@ -34,3 +36,24 @@ def test_backup_criptografado_rejeita_adulteracao_sem_criar_destino(tmp_path):
     with pytest.raises((InvalidTag, ValueError)):
         decrypt_file(encrypted, restored, key)
     assert not restored.exists()
+
+
+def test_key_from_protected_file(monkeypatch, tmp_path):
+    key_file = tmp_path / "backup.key"
+    key_file.write_text(base64.urlsafe_b64encode(b"b" * 32).decode("ascii"), encoding="ascii")
+    key_file.chmod(0o600)
+    monkeypatch.delenv("BACKUP_ENCRYPTION_KEY", raising=False)
+    monkeypatch.setenv("BACKUP_ENCRYPTION_KEY_FILE", str(key_file))
+
+    assert backup_crypto.key_from_env() == b"b" * 32
+
+
+def test_key_from_file_rejects_group_readable_file(monkeypatch, tmp_path):
+    key_file = tmp_path / "backup.key"
+    key_file.write_text(base64.urlsafe_b64encode(b"c" * 32).decode("ascii"), encoding="ascii")
+    key_file.chmod(0o640)
+    monkeypatch.delenv("BACKUP_ENCRYPTION_KEY", raising=False)
+    monkeypatch.setenv("BACKUP_ENCRYPTION_KEY_FILE", str(key_file))
+
+    with pytest.raises(ValueError, match="somente ao proprietário"):
+        backup_crypto.key_from_env()

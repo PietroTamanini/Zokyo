@@ -12,7 +12,7 @@ O Cloudflare Tunnel encaminha ambos os hosts ao Nginx local. O TLS público term
 - Deploy nativo, sem Docker: o Pi já tinha Nginx, MariaDB, Cloudflare Tunnel e o serviço systemd `zokyo`.
 - O release fica em `~/sites/Zokyo/releases/<revisão>`; `.env` e `instance` são symlinks para a instalação persistente. `~/sites/Zokyo/current` aponta para o release ativo; trocar esse symlink permite rollback sem mover o banco ou uploads.
 - Gunicorn usa um worker por causa dos recursos do Pi. Backups locais ficam em `~/backups/zokyo-deploy-<data>` com modo restrito.
-- O serviço nativo `zokyo` remove `BACKUP_ENCRYPTION_KEY` do ambiente do Gunicorn via `UnsetEnvironment`; o valor continua no `.env` protegido porque os comandos de backup ainda o leem. A unidade `zokyo-scheduler.service` fica instalada, mas desativada até homologar envio de notificações/e-mails e políticas de retenção. Ela também remove a chave do ambiente do processo.
+- A chave de backup fica em `/etc/zokyo-secrets/backup.key`, root-owned e modo `0600`, fora do diretório de aplicação. O `.env` contém somente `BACKUP_ENCRYPTION_KEY_FILE` com esse caminho. `zokyo.service` e `zokyo-scheduler.service` removem qualquer `BACKUP_ENCRYPTION_KEY` do ambiente dos processos; o usuário `tamanini` não consegue ler o arquivo protegido. Para backup/restore manual, execute o script como root para que leia a chave, usando `--env-file /home/tamanini/sites/Zokyo/current/.env` para obter o `DATABASE_URL`; os artefatos ficam em diretório restrito. A unidade `zokyo-scheduler.service` permanece desativada até homologar notificações/e-mails e políticas de retenção.
 
 ## Procedimento de atualização
 

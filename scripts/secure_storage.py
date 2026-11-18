@@ -22,6 +22,8 @@ def _key_from_env_file(path: Path):
     values = backup_database.load_env_file(path)
     if not os.environ.get("BACKUP_ENCRYPTION_KEY") and values.get("BACKUP_ENCRYPTION_KEY"):
         os.environ["BACKUP_ENCRYPTION_KEY"] = values["BACKUP_ENCRYPTION_KEY"]
+    if not os.environ.get("BACKUP_ENCRYPTION_KEY_FILE") and values.get("BACKUP_ENCRYPTION_KEY_FILE"):
+        os.environ["BACKUP_ENCRYPTION_KEY_FILE"] = values["BACKUP_ENCRYPTION_KEY_FILE"]
     return backup_crypto.key_from_env()
 
 

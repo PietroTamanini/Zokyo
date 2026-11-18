@@ -58,6 +58,21 @@ def test_production_readiness_aprova_env_completo_em_modo_estrito():
     assert issues == []
 
 
+def test_production_readiness_aceita_caminho_de_chave_root_only(monkeypatch):
+    from app.utils import production_readiness
+
+    monkeypatch.setattr(
+        production_readiness,
+        "_protected_backup_key_file",
+        lambda path: path == "/etc/zokyo-secrets/backup.key",
+    )
+    env = _production_env()
+    env.pop("BACKUP_ENCRYPTION_KEY")
+    env["BACKUP_ENCRYPTION_KEY_FILE"] = "/etc/zokyo-secrets/backup.key"
+
+    assert check_production_readiness(env, strict_integrations=True) == []
+
+
 def test_production_readiness_cobre_configuracoes_inseguras_especificas():
     env = _production_env()
     env.update(

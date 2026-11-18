@@ -19,7 +19,7 @@ Este registro é evidência pontual do host e não equivale a aprovação de go-
 
 - [ ] Domínio e DNS apontam para o host correto.
 - [ ] HTTPS válido, redirecionamento HTTP e HSTS confirmados.
-- [ ] Segredos foram gerados fora do repositório e armazenados em cofre/secret manager.
+- [~] Segredos fora do repositório: `.env` de produção em `0600`; chave de backup em arquivo root-only separado. Falta comprovar cofre/secret manager externo para recuperação segura das chaves.
 - [ ] `FLASK_ENV=production` e `REQUIRE_ADMIN_2FA=true` estão ativos.
 - [ ] Todos os administradores configuraram TOTP e guardaram códigos de recuperação.
 - [x] MariaDB não está exposta publicamente segundo o bind observado (`127.0.0.1:3306`); Nginx não encaminha a porta SQL.

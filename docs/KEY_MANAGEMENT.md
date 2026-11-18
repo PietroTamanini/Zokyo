@@ -18,7 +18,9 @@ Desde `0055`, IP e navegador das sessões, além de nome/IP do signatário de OS
 |---|---|---|---|
 | `SECRET_KEY` e `ENCRYPTION_SALT` | Chave derivada para `EncryptedText`/`EncryptedJSON` e sessões | `app`, `scheduler`, manutenção que lê campos | Campos e notificações cifrados ficam ilegíveis; sessões podem ser invalidadas |
 | `BLIND_INDEX_KEY` | HMAC para busca por CPF, CNPJ, telefone e e-mail | `app`, `scheduler`, migrações que recalculam índices | Busca exata existente deixa de corresponder |
-| `BACKUP_ENCRYPTION_KEY` | AES-GCM dos dumps e uploads | Apenas `backup` e `backup-storage`; restore controlado | Backups cifrados ficam irrecuperáveis |
+| `BACKUP_ENCRYPTION_KEY` | AES-GCM dos dumps e uploads | Somente scripts de backup/restore em processo de manutenção | Backups cifrados ficam irrecuperáveis |
+
+No Raspberry Pi nativo, guarde a chave em `/etc/zokyo-secrets/backup.key` como arquivo regular `root:root`, modo `0600`, dentro de diretório `root:root` modo `0711`. O `.env` contém apenas `BACKUP_ENCRYPTION_KEY_FILE=/etc/zokyo-secrets/backup.key`. A checagem de prontidão valida dono e permissões sem ler o conteúdo; `scripts/backup_crypto.py` valida formato/tamanho quando um comando de manutenção lê a chave. Execute esses comandos com uma conta privilegiada e mantenha arquivos de backup em diretório privado. O gerador de `.env` também atende a implantação Docker; para o deploy nativo, mova a chave gerada para esse arquivo protegido e substitua sua variável por `BACKUP_ENCRYPTION_KEY_FILE`.
 | Credenciais MariaDB | Migração, execução e backup | Separadas conforme `docs/DEPLOY.md` | Indisponibilidade ou acesso indevido ao banco |
 
 ## Procedimento antes de produção

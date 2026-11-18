@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -37,6 +38,20 @@ def _base64_decodes_to_32_bytes(value: str, *, urlsafe: bool = False) -> bool:
         return len(decoder(value.encode("ascii"))) == 32
     except Exception:
         return False
+
+
+def _protected_backup_key_file(path_value: str) -> bool:
+    if not path_value:
+        return False
+    try:
+        info = Path(path_value).lstat()
+    except OSError:
+        return False
+    return (
+        stat.S_ISREG(info.st_mode)
+        and info.st_uid == 0
+        and stat.S_IMODE(info.st_mode) & 0o077 == 0
+    )
 
 
 def _is_truthy(value: str) -> bool:
@@ -94,8 +109,12 @@ def check_production_readiness(
         integration("METRICS_TOKEN", "Defina METRICS_TOKEN aleatorio com pelo menos 32 caracteres.")
 
     backup_key = _get(env, "BACKUP_ENCRYPTION_KEY")
-    if not _base64_decodes_to_32_bytes(backup_key, urlsafe=True):
-        integration("BACKUP_ENCRYPTION_KEY", "Defina BACKUP_ENCRYPTION_KEY URL-safe Base64 com exatamente 32 bytes.")
+    key_file = _get(env, "BACKUP_ENCRYPTION_KEY_FILE")
+    if not _base64_decodes_to_32_bytes(backup_key, urlsafe=True) and not _protected_backup_key_file(key_file):
+        integration(
+            "BACKUP_ENCRYPTION_KEY",
+            "Defina uma chave Base64 URL-safe de 32 bytes ou um arquivo root-owned sem permissões de grupo/outros.",
+        )
 
     upload_folder = _get(env, "REPORTS_UPLOAD_FOLDER")
     if not upload_folder:

@@ -141,6 +141,8 @@ def main() -> int:
         env_values = load_env_file(Path(args.env_file))
         if not os.environ.get("BACKUP_ENCRYPTION_KEY") and env_values.get("BACKUP_ENCRYPTION_KEY"):
             os.environ["BACKUP_ENCRYPTION_KEY"] = env_values["BACKUP_ENCRYPTION_KEY"]
+        if not os.environ.get("BACKUP_ENCRYPTION_KEY_FILE") and env_values.get("BACKUP_ENCRYPTION_KEY_FILE"):
+            os.environ["BACKUP_ENCRYPTION_KEY_FILE"] = env_values["BACKUP_ENCRYPTION_KEY_FILE"]
         payload = verify_backup(backup, metadata)
         if args.verify_only:
             with prepared_backup(backup, payload):

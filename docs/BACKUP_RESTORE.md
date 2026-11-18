@@ -16,7 +16,7 @@ docker compose -f docker-compose.prod.yml --profile maintenance run --rm backup
 
 O serviço de manutenção `backup` usa a conta de migração para incluir triggers e rotinas e grava no volume dedicado `backups_data`; ele não inicia com `app` e precisa de agendamento externo. O comando requer `BACKUP_ENCRYPTION_KEY`, escreve o dump em claro apenas em diretório temporário privado, cifra com AES-256-GCM, decripta uma cópia para conferir o SHA-256 e publica somente `.sql.gz.enc` e `.enc.json`. O arquivo temporário em claro é removido ao final. Configure retenção e cópia externa dos dois artefatos; a chave deve permanecer em cofre separado do backup.
 
-Fora do Compose, execute `python scripts/backup_secure.py --output-dir backups` com `DATABASE_URL` da conta de backup/migração e a chave no ambiente ou em `--env-file` protegido.
+Fora do Compose, execute `python scripts/backup_secure.py --output-dir backups` com `DATABASE_URL` da conta de backup/migração e a chave no ambiente ou em `--env-file` protegido. No deploy nativo do Raspberry Pi, o `.env` aponta para um arquivo root-only em `BACKUP_ENCRYPTION_KEY_FILE`; execute os scripts de manutenção como root para que possam ler essa chave. Exemplo: `sudo /home/tamanini/sites/Zokyo/current/.venv/bin/python /home/tamanini/sites/Zokyo/current/scripts/backup_secure.py --env-file /home/tamanini/sites/Zokyo/current/.env --output-dir /home/tamanini/backups/zokyo`. O arquivo de chave não é colocado no ambiente do Gunicorn.
 
 O comando legado abaixo continua útil para diagnóstico local, mas não produz backup cifrado:
 
@@ -53,7 +53,7 @@ Defina `RESTORE_DATABASE_URL` no ambiente do processo apontando para um banco de
 python scripts/restore_database.py --backup backups/zokyo_banco_DATA.sql.gz.enc
 ```
 
-Para `.enc`, o restaurador exige `BACKUP_ENCRYPTION_KEY`, confere tamanho/SHA-256 do arquivo cifrado, decripta em diretório temporário privado, confere o SHA-256 do dump e remove o arquivo em claro após o restore. O mesmo comando continua aceitando dumps legados `.sql`/`.sql.gz` para recuperação controlada.
+Para `.enc`, o restaurador exige `BACKUP_ENCRYPTION_KEY` ou `BACKUP_ENCRYPTION_KEY_FILE`, confere tamanho/SHA-256 do arquivo cifrado, decripta em diretório temporário privado, confere o SHA-256 do dump e remove o arquivo em claro após o restore. O mesmo comando continua aceitando dumps legados `.sql`/`.sql.gz` para recuperação controlada.
 
 O restaurador exige destino explícito e recusa um nome de banco igual ao do backup sem `--confirm-in-place`. A restauração no banco operacional requer janela de manutenção e a flag explícita `--confirm-in-place`; nesse caso, retire `RESTORE_DATABASE_URL` do ambiente para usar `DATABASE_URL` apenas depois de conferir o destino.
 

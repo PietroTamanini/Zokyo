@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import os
+import stat
 import struct
 import tempfile
 from pathlib import Path
@@ -17,6 +18,20 @@ CHUNK_SIZE = 1024 * 1024
 
 def key_from_env() -> bytes:
     encoded = os.environ.get("BACKUP_ENCRYPTION_KEY", "").strip()
+    if not encoded:
+        key_file = os.environ.get("BACKUP_ENCRYPTION_KEY_FILE", "").strip()
+        if key_file:
+            path = Path(key_file)
+            try:
+                info = path.lstat()
+            except OSError as exc:
+                raise ValueError("Arquivo protegido da chave de backup indisponível.") from exc
+            if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
+                raise ValueError("Arquivo da chave de backup deve ser regular e acessível somente ao proprietário.")
+            try:
+                encoded = path.read_text(encoding="ascii").strip()
+            except (OSError, UnicodeError) as exc:
+                raise ValueError("Não foi possível ler o arquivo protegido da chave de backup.") from exc
     try:
         key = base64.urlsafe_b64decode(encoded)
     except Exception as exc:
