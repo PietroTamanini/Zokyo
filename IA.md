@@ -1,8 +1,12 @@
 # Memória técnica do Zokyo para IAs
 
+## MariaDB local restrito a loopback — 2026-11-18
+
+O listener da MariaDB da estação de desenvolvimento foi alterado de `0.0.0.0`/`::` para apenas `127.0.0.1:3306`. A alteração em `/etc/my.cnf.d/server.cnf` foi só `bind-address=127.0.0.1` dentro de `[mysqld]`; backup original em `/etc/my.cnf.d/server.cnf.before-loopback-20261118`. `my_print_defaults mysqld` confirmou a opção resolvida, `systemctl is-active mariadb` retornou `active`, `ss` mostrou apenas loopback e `mariadb --protocol=socket -N -e 'SELECT 1'` retornou `1`. Nenhum dado ou schema foi alterado. O diretório de release/produção não foi afetado.
+
 ## Continuação de auditoria — acesso, contas e MariaDB local, 2026-11-18
 
-Após login no Cloudflare Access, SSH voltou a funcionar. Produção: Zokyo, Nginx, MariaDB, Redis e cloudflared ativos; MariaDB escuta apenas em `127.0.0.1:3306`. Conferi sem expor credenciais que existem quatro contas admin ativas: os dois donos exigem troca de senha; as contas de Pietro via aliases Gmail estão separadas por empresa e têm TOTP ativo. A estação de desenvolvimento, por outro lado, escuta MariaDB em `0.0.0.0:3306` e `[::]:3306`; não há containers Docker nem clientes TCP conectados. `/etc/my.cnf.d/server.cnf` tem `bind-address` comentado; não alterei porque falta autenticação sudo local. Não encontrei `ufw` ou `firewalld` instalados. `npm` não está instalado, mas os equivalentes locais foram executados diretamente: 18 arquivos JS sem erro de sintaxe, 13 testes de validadores e cobertura V8 integral dos dois módulos, além de 3 testes de localização de estoque, todos aprovados. `production-check --strict-integrations` segue bloqueado somente por credenciais Meta ausentes.
+Após login no Cloudflare Access, SSH voltou a funcionar. Produção: Zokyo, Nginx, MariaDB, Redis e cloudflared ativos; MariaDB escuta apenas em `127.0.0.1:3306`. Conferi sem expor credenciais que existem quatro contas admin ativas: os dois donos exigem troca de senha; as contas de Pietro via aliases Gmail estão separadas por empresa e têm TOTP ativo. No momento da inspeção inicial, a estação de desenvolvimento escutava em todas as interfaces e não tinha containers Docker nem clientes TCP conectados; o listener foi então restrito conforme o bloco acima. `npm` não está instalado, mas os equivalentes locais foram executados diretamente: 18 arquivos JS sem erro de sintaxe, 13 testes de validadores e cobertura V8 integral dos dois módulos, além de 3 testes de localização de estoque, todos aprovados. `production-check --strict-integrations` segue bloqueado somente por credenciais Meta ausentes.
 
 ## Hardening de SQL publicado em produção — 2026-11-18
 
