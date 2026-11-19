@@ -21,7 +21,23 @@ for (const [name, path, expectedStatus] of pages) {
     const projectOctet = projectOctets[testInfo.project.name] || 60;
     const pageOctet = pages.findIndex(item => item[1] === path) + 1;
     const runOctet = Math.floor(Math.random() * 200) + 1;
-    await page.context().setExtraHTTPHeaders({ 'X-Forwarded-For': `198.${projectOctet}.${pageOctet}.${runOctet}` });
+    const baseURL = testInfo.project.use.baseURL || process.env.E2E_BASE_URL || 'http://127.0.0.1:8000';
+    const appOrigin = new URL(baseURL).origin;
+    await page.route('**/*', async route => {
+      let requestOrigin;
+      try {
+        requestOrigin = new URL(route.request().url()).origin;
+      } catch {
+        return route.continue();
+      }
+      if (requestOrigin !== appOrigin) return route.continue();
+      return route.continue({
+        headers: {
+          ...route.request().headers(),
+          'x-forwarded-for': `198.${projectOctet}.${pageOctet}.${runOctet}`,
+        },
+      });
+    });
     const response = await page.goto(path, { waitUntil: 'networkidle' });
     expect(response.status()).toBe(expectedStatus);
     await expect(page.locator('body')).toBeVisible();
