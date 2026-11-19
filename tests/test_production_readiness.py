@@ -73,6 +73,27 @@ def test_production_readiness_aceita_caminho_de_chave_root_only(monkeypatch):
     assert check_production_readiness(env, strict_integrations=True) == []
 
 
+def test_production_readiness_rejeita_arquivo_de_chave_ausente():
+    env = _production_env()
+    env.pop("BACKUP_ENCRYPTION_KEY")
+    env["BACKUP_ENCRYPTION_KEY_FILE"] = "/arquivo-inexistente/zokyo-backup.key"
+
+    issues = check_production_readiness(env, strict_integrations=True)
+
+    assert "BACKUP_ENCRYPTION_KEY" in {issue.code for issue in issues}
+
+
+def test_production_readiness_aceita_webhook_https_em_host_allowlisted():
+    env = _production_env()
+    env["ALERT_EMAIL"] = ""
+    env["ALERT_WEBHOOK_URL"] = "https://alerts.example.com/hook"
+    env["ALERT_WEBHOOK_ALLOWED_HOSTS"] = " alerts.example.com , other.example.com "
+
+    issues = check_production_readiness(env, strict_integrations=True)
+
+    assert "ALERT_WEBHOOK_ALLOWED_HOSTS" not in {issue.code for issue in issues}
+
+
 def test_production_readiness_cobre_configuracoes_inseguras_especificas():
     env = _production_env()
     env.update(

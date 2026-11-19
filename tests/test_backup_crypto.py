@@ -57,3 +57,22 @@ def test_key_from_file_rejects_group_readable_file(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="somente ao proprietário"):
         backup_crypto.key_from_env()
+
+
+def test_key_from_env_reports_missing_and_non_ascii_protected_files(monkeypatch, tmp_path):
+    monkeypatch.delenv("BACKUP_ENCRYPTION_KEY", raising=False)
+    monkeypatch.delenv("BACKUP_ENCRYPTION_KEY_FILE", raising=False)
+    with pytest.raises(ValueError, match="32 bytes"):
+        backup_crypto.key_from_env()
+
+    missing = tmp_path / "missing.key"
+    monkeypatch.setenv("BACKUP_ENCRYPTION_KEY_FILE", str(missing))
+    with pytest.raises(ValueError, match="indisponível"):
+        backup_crypto.key_from_env()
+
+    unreadable = tmp_path / "non-ascii.key"
+    unreadable.write_bytes(b"\xff")
+    unreadable.chmod(0o600)
+    monkeypatch.setenv("BACKUP_ENCRYPTION_KEY_FILE", str(unreadable))
+    with pytest.raises(ValueError, match="ler o arquivo"):
+        backup_crypto.key_from_env()

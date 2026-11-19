@@ -98,21 +98,36 @@ def test_login_logout_e_csrf():
 
 def test_senha_temporaria_exige_troca_antes_de_usar_o_sistema():
     app = make_app()
+    client = app.test_client()
+    logged_out = client.get("/primeiro-login/senha")
+    assert logged_out.status_code == 302
+    assert logged_out.headers["Location"].endswith("/login")
     with app.app_context():
         user = Usuario.query.filter_by(email="ativo@example.com").one()
         user.must_change_password = True
         db.session.commit()
 
-    client = app.test_client()
     response = client.post("/login", data={
         "email": "ativo@example.com", "senha": "Senha!123", "_csrf_token": csrf(client),
     })
     assert response.status_code == 302
     assert response.headers["Location"].endswith("/primeiro-login/senha")
     assert client.get("/api/v1/conta").status_code == 403
+    blocked_page = client.get("/dashboard")
+    assert blocked_page.status_code == 302
+    assert blocked_page.headers["Location"].endswith("/primeiro-login/senha")
     page = client.get("/primeiro-login/senha")
     assert page.status_code == 200
     assert "Crie sua senha pessoal".encode() in page.data
+
+    mismatch = client.post("/primeiro-login/senha", data={
+        "_csrf_token": csrf(client), "senha": "Nova!Senha456", "confirmar_senha": "Outra!Senha789",
+    })
+    assert mismatch.status_code == 200
+    same_as_temporary = client.post("/primeiro-login/senha", data={
+        "_csrf_token": csrf(client), "senha": "Senha!123", "confirmar_senha": "Senha!123",
+    })
+    assert same_as_temporary.status_code == 200
 
     weak = client.post("/primeiro-login/senha", data={
         "_csrf_token": csrf(client), "senha": "fraca", "confirmar_senha": "fraca",
@@ -131,6 +146,29 @@ def test_senha_temporaria_exige_troca_antes_de_usar_o_sistema():
         assert user.must_change_password is False
         assert user.check_senha("Nova!Senha456")
         assert UserSession.query.filter_by(revoked_at=None).count() == 0
+
+
+def test_primeiro_login_redireciona_conta_inexistente_ou_sem_troca_pendente():
+    from flask import session
+
+    from app.routes.auth import primeiro_login_senha
+
+    app = make_app()
+    with app.app_context():
+        with app.test_request_context("/primeiro-login/senha"):
+            response = primeiro_login_senha()
+            assert response.headers["Location"].endswith("/login")
+
+        with app.test_request_context("/primeiro-login/senha"):
+            session["usuario_id"] = 99999
+            response = primeiro_login_senha()
+            assert response.headers["Location"].endswith("/app")
+
+        with app.test_request_context("/primeiro-login/senha"):
+            session["usuario_id"] = Usuario.query.filter_by(email="ativo@example.com").one().id
+            session["auth_area"] = "platform"
+            response = primeiro_login_senha()
+            assert response.headers["Location"].endswith("/platform")
 
 
 def test_troca_de_senha_temporaria_precede_configuracao_2fa_admin():

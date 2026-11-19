@@ -902,6 +902,13 @@ class Batch1CoreCoverageTests(unittest.TestCase):
                 with patch("app.utils.auth.has_app_context", return_value=False):
                     self.assertEqual(_nivel_view(), "ok")
 
+            with self.app.test_request_context("/api/test"):
+                from flask import session
+                session["usuario_id"] = 2
+                session["nivel"] = "admin"
+                with patch.object(db.session, "get", side_effect=RuntimeError("no session")):
+                    self.assertEqual(_nivel_view(), "ok")
+
             @auth_utils.platform_controlled_page_required
             def _plat_page():
                 return "ok"

@@ -15,6 +15,14 @@ ROOT = Path(__file__).resolve().parent
 ENDPOINT = '/api/public/os-consulta'
 
 
+def _panel_api_is_allowed(value):
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    return parsed.scheme in ('http', 'https') and bool(parsed.hostname)
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -59,6 +67,9 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError, TypeError, AttributeError, UnicodeDecodeError):
             self._json(400, {'status': False, 'message': 'Confira o número da OS e o CPF/CNPJ.'})
             return
+        if not _panel_api_is_allowed(PANEL_API):
+            self._json(502, {'status': False, 'message': 'Consulta temporariamente indisponível.'})
+            return
         request = Request(PANEL_API + ENDPOINT,
                           data=json.dumps({'numero': numero, 'documento': documento}).encode(),
                           headers={'Content-Type': 'application/json', 'Accept': 'application/json',
@@ -66,7 +77,8 @@ class Handler(SimpleHTTPRequestHandler):
                      # Pin the upstream tenant; never trust a client supplied company slug.
                      'Host': 'respawntech.tamanini.dev.br'}, method='POST')
         try:
-            with urlopen(request, timeout=10) as response:
+            # PANEL_API is allowlisted as HTTP(S), and urllib rejects non-HTTP redirects.
+            with urlopen(request, timeout=10) as response:  # nosec B310
                 payload = json.loads(response.read(1024 * 1024))
                 self._json(response.status, payload)
         except HTTPError as error:

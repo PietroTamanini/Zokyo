@@ -42,6 +42,21 @@ def test_public_tenant_rejects_unknown_slug_and_host_mismatch(env):
         assert client_api._public_organization_id({}) is None
 
 
+def test_public_tenant_production_slug_requires_valid_matching_config(env):
+    app, _, _ = env
+    with app.app_context():
+        db.session.add(Organization(id=2, nome="Empresa pública", slug="public-other", ativo=True))
+        db.session.commit()
+    app.testing = False
+    with app.test_request_context("/"):
+        app.config["PUBLIC_SITE_ORGANIZATION_ID"] = None
+        assert client_api._public_organization_id({"organization": "public-other"}) is None
+        app.config["PUBLIC_SITE_ORGANIZATION_ID"] = "nao-numerico"
+        assert client_api._public_organization_id({"organization": "public-other"}) is None
+        app.config["PUBLIC_SITE_ORGANIZATION_ID"] = "1"
+        assert client_api._public_organization_id({"organization": "public-other"}) is None
+
+
 def test_public_helpers_and_defensive_json_contract(env):
     app, _, _ = env
     assert client_api._cliente_primeiro_nome("  ") == "Cliente"

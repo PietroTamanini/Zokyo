@@ -227,6 +227,11 @@ def test_auth_password_policy_and_decorators():
         session["nivel"] = "admin"
     assert client.get("/api-admin").status_code == 200
     assert client.get("/page").status_code == 200
+    with app.app_context():
+        user = db.session.get(Usuario, 1)
+        user.must_change_password = True
+        db.session.commit()
+    assert client.get("/api").status_code == 403
 
 
 def test_security_helpers_and_upload_validation(monkeypatch):
