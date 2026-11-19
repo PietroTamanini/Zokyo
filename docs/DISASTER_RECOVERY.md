@@ -1,6 +1,6 @@
 # Recuperacao de desastre
 
-Estado revisado em 2026-11-18: os fluxos cifrados de banco e uploads locais foram testados em ambiente descartável; a recuperação externa e a operação no servidor de produção ainda precisam ser simuladas e documentadas. O Raspberry Pi usa deploy nativo por systemd, não Compose. Não há timer de backup configurado nem destino `rclone` homologado no Pi; os comandos Compose abaixo se aplicam somente a instalações Docker.
+Estado revisado em 2026-11-19: o Raspberry Pi usa deploy nativo por systemd. Timers locais de backup e verificação de frescor estão ativos, com retenção de 14 dias; backup externo e restore integral dos artefatos reais seguem pendentes. O restore MariaDB E2E foi feito com dump sintético em schema descartável. Os comandos Compose abaixo se aplicam somente a instalações Docker.
 
 ## Objetivos
 
@@ -28,9 +28,9 @@ docker compose -f docker-compose.prod.yml --profile maintenance run --rm backup-
 
 Os dois serviços publicam somente arquivos `.enc` e respectivos metadados no volume `backups_data`. Agende ambos fora da aplicação, copie esses pares para storage externo e monitore a idade de cada tipo separadamente. Nunca envie a chave junto com o backup. Se houver S3 para anexos, mantenha uma rotina separada de recuperação e retenção daquele bucket.
 
-Na implantação nativa do Raspberry Pi, os comandos Compose não se aplicam. A rotina manual equivalente é descrita em [Backup e restore](BACKUP_RESTORE.md), arquiva toda a pasta persistente `instance` (para abranger relatórios e uploads), usa a chave root-only em `/etc/zokyo-secrets/backup.key`, executa os scripts com `sudo` e grava no diretório privado `/home/tamanini/backups/zokyo`. Esse destino é local e ainda não há timer ou cópia externa configurada.
+Na implantação nativa do Raspberry Pi, os comandos Compose não se aplicam. A rotina manual equivalente é descrita em [Backup e restore](BACKUP_RESTORE.md), arquiva toda a pasta persistente `instance` (para abranger relatórios e uploads), usa a chave root-only em `/etc/zokyo-secrets/backup.key`, executa os scripts com `sudo` e grava no diretório privado `/home/tamanini/backups/zokyo`. Timers systemd executam MariaDB às 02:15, storage às 02:35 e watchdog às 04:00 (horário local); a retenção local é de 14 dias. O destino continua no mesmo Pi.
 
-Para copiar com `rclone` após os dois jobs, use `backup_offsite.py --require-kind database-backup --require-kind private-storage-backup` conforme [Backup e restore](BACKUP_RESTORE.md). O host precisa ter acesso ao volume de backups e um destino externo configurado; nenhum remoto foi homologado nesta revisão.
+Para copiar com `rclone` após os dois jobs, use `backup_offsite.py --require-kind database-backup --require-kind private-storage-backup` conforme [Backup e restore](BACKUP_RESTORE.md). Nenhum remoto foi configurado ou homologado. A chave de cifragem também precisa de cópia segura fora do Pi; sem ela, perder o host pode tornar os artefatos irrecuperáveis.
 
 ## Restauracao
 

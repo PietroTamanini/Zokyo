@@ -1,0 +1,24 @@
+[Unit]
+Description=Check freshness and integrity metadata of Zokyo backups
+After=zokyo-backup-database.service zokyo-backup-storage.service
+OnFailure=zokyo-backup-alert@freshness.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/home/tamanini/sites/Zokyo/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/home/tamanini/sites/Zokyo/current/.venv/bin/python /home/tamanini/sites/Zokyo/current/scripts/check_backup_freshness.py --directory /home/tamanini/backups/zokyo --max-age-hours 30
+UMask=0077
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=2min

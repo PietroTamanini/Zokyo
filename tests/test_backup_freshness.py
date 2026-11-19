@@ -1,0 +1,97 @@
+import json
+import os
+import runpy
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from scripts.check_backup_freshness import check_backup_freshness
+
+
+def _write_backup(directory, filename, kind, created_at):
+    archive = directory / filename
+    archive.write_bytes(b"encrypted fixture")
+    os.utime(archive, (created_at, created_at))
+    metadata = {
+        "kind": kind,
+        "output_file": filename,
+        "output_size_bytes": archive.stat().st_size,
+    }
+    Path(str(archive) + ".json").write_text(json.dumps(metadata), encoding="utf-8")
+    return archive
+
+
+def test_freshness_accepts_current_pairs(tmp_path):
+    now = time.time()
+    _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", now - 30)
+    _write_backup(tmp_path, "zokyo_uploads_one.tar.gz.enc", "private-storage-backup", now - 60)
+
+    ages = check_backup_freshness(tmp_path, 30, now=now)
+
+    assert set(ages) == {"database-backup", "private-storage-backup"}
+    assert ages["database-backup"] < 0.02
+
+
+def test_freshness_rejects_missing_backup(tmp_path):
+    with pytest.raises(RuntimeError, match="ausente: database-backup"):
+        check_backup_freshness(tmp_path, 30, now=100)
+
+
+def test_freshness_rejects_stale_backup(tmp_path):
+    _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", 1)
+    _write_backup(tmp_path, "zokyo_uploads_one.tar.gz.enc", "private-storage-backup", 1)
+
+    with pytest.raises(RuntimeError, match="vencido: database-backup"):
+        check_backup_freshness(tmp_path, 1, now=10_000)
+
+
+def test_freshness_rejects_divergent_metadata(tmp_path):
+    archive = _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", 90)
+    sidecar = Path(str(archive) + ".json")
+    sidecar.write_text("{}", encoding="utf-8")
+    _write_backup(tmp_path, "zokyo_uploads_one.tar.gz.enc", "private-storage-backup", 90)
+
+    with pytest.raises(RuntimeError, match="Metadata do backup divergente: database-backup"):
+        check_backup_freshness(tmp_path, 1, now=100)
+
+
+def test_freshness_rejects_invalid_directory_and_age(tmp_path):
+    with pytest.raises(ValueError, match="positiva"):
+        check_backup_freshness(tmp_path, 0, now=1)
+    with pytest.raises(ValueError, match="Diretório"):
+        check_backup_freshness(tmp_path / "missing", 1, now=1)
+
+
+def test_freshness_rejects_invalid_json_and_missing_sidecar(tmp_path):
+    archive = tmp_path / "zokyo_db.sql.gz.enc"
+    archive.write_bytes(b"encrypted")
+    Path(str(archive) + ".json").write_text("{broken", encoding="utf-8")
+    _write_backup(tmp_path, "zokyo_uploads_one.tar.gz.enc", "private-storage-backup", time.time())
+
+    with pytest.raises(RuntimeError, match="Metadata do backup inválida: database-backup"):
+        check_backup_freshness(tmp_path, 30)
+
+    Path(str(archive) + ".json").unlink()
+    with pytest.raises(RuntimeError, match="Metadata do backup inválida: database-backup"):
+        check_backup_freshness(tmp_path, 30)
+
+
+def test_freshness_cli_prints_age(monkeypatch, tmp_path, capsys):
+    now = time.time()
+    _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", now)
+    _write_backup(tmp_path, "zokyo_uploads_one.tar.gz.enc", "private-storage-backup", now)
+    monkeypatch.setattr(sys, "argv", ["check_backup_freshness.py", "--directory", str(tmp_path)])
+
+    from scripts.check_backup_freshness import main
+
+    assert main() == 0
+    assert "database-backup: age=" in capsys.readouterr().out
+
+    _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", time.time())
+    _write_backup(tmp_path, "zokyo_uploads_two.tar.gz.enc", "private-storage-backup", time.time())
+    monkeypatch.setattr(sys, "argv", ["check_backup_freshness.py", "--directory", str(tmp_path)])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path("scripts/check_backup_freshness.py", run_name="__main__")
+    assert exc.value.code == 0

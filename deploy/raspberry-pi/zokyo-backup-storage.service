@@ -1,0 +1,27 @@
+[Unit]
+Description=Create encrypted Zokyo private storage backup
+OnFailure=zokyo-backup-alert@storage.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/home/tamanini/sites/Zokyo/current
+Environment=BACKUP_ENCRYPTION_KEY_FILE=/etc/zokyo-secrets/backup.key
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/home/tamanini/sites/Zokyo/current/.venv/bin/python /home/tamanini/sites/Zokyo/current/scripts/secure_storage.py --env-file /home/tamanini/sites/Zokyo/current/.env create --source /home/tamanini/sites/Zokyo/instance --output-dir /home/tamanini/backups/zokyo
+ExecStartPost=/usr/bin/find /home/tamanini/backups/zokyo -maxdepth 1 -type f -name zokyo_uploads_*.tar.gz.enc -mmin +20160 -delete
+ExecStartPost=/usr/bin/find /home/tamanini/backups/zokyo -maxdepth 1 -type f -name zokyo_uploads_*.tar.gz.enc.json -mmin +20160 -delete
+UMask=0077
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/tamanini/backups/zokyo
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=15min

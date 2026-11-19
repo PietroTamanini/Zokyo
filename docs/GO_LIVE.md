@@ -6,6 +6,10 @@ Use este checklist em staging e novamente antes de liberar produção. Registre 
 
 Este registro é evidência pontual do host e não equivale a aprovação de go-live. Serviço nativo `zokyo` ativo; Nginx, MariaDB, Redis e Cloudflare Tunnel ativos. `nginx -t` passou. Pelo Nginx local, `/healthz`, `/readyz` e as páginas de login dos dois tenants retornaram 200; as URLs públicas retornaram 403 do Cloudflare Access nesta sessão, portanto a validação pública autenticada segue pendente. `flask db check` não encontrou operações de migration e `privacy-encryption-audit --strict` reportou 0 valores legados em claro e 0 ciphertexts ilegíveis. MariaDB escuta em `127.0.0.1:3306`; Redis e Gunicorn também escutam em loopback. O serviço SSH escuta em todas as interfaces e não há UFW instalado nem regras nftables visíveis; confirmar exposição do SSH no roteador e definir firewall em janela de manutenção. `apt` listou 151 pacotes atualizáveis, incluindo atualizações de segurança; não foram aplicados para evitar reinicialização/manutenção não planejada. `production-check --strict-integrations` continua reprovando somente a integração Meta do WhatsApp Cloud. Não há timer nem remoto externo homologado para backup; `zokyo-scheduler.service` permanece desativado.
 
+### Atualização de host e backup — 2026-11-19
+
+`nftables` está ativo com política de entrada deny-by-default e SSH/HTTP permitidos apenas pela LAN `192.168.100.0/24`. SSH por senha, autenticação interativa e login root estão desativados; uma nova conexão por chave via túnel e a rejeição de senha foram verificadas. Timers locais de banco (02:15), storage `instance` (02:35) e freshness watchdog (04:00), todos com retenção de 14 dias, estão ativos. Serviços executados com sucesso; artefatos cifrados reais passaram `--verify-only`; restore MariaDB validado apenas em schema descartável com dump sintético. SMTP aceitou uma mensagem de teste; entrega na caixa não foi confirmada. Backups ainda residem no próprio Pi, a chave não tem cópia externa e o roteador não foi auditado. 151 atualizações do sistema permanecem pendentes.
+
 ## Aprovação do produto
 
 - [ ] Fluxo de OS homologado por atendente, técnico e proprietário.
@@ -23,17 +27,17 @@ Este registro é evidência pontual do host e não equivale a aprovação de go-
 - [ ] `FLASK_ENV=production` e `REQUIRE_ADMIN_2FA=true` estão ativos.
 - [ ] Todos os administradores configuraram TOTP e guardaram códigos de recuperação.
 - [x] MariaDB não está exposta publicamente segundo o bind observado (`127.0.0.1:3306`); Nginx não encaminha a porta SQL.
-- [~] Firewall, SSH, atualizações do host e acesso administrativo revisados parcialmente: SSH escuta na porta 22 em todas as interfaces, UFW ausente, sem regras nftables observadas; 151 pacotes atualizáveis. Confirmar exposição no roteador e executar manutenção planejada.
+- [~] Firewall e SSH endurecidos e testados em 2026-11-19; confirmar exposição/encaminhamento no roteador. 151 pacotes atualizáveis aguardam manutenção planejada.
 - [~] `production-check --strict-integrations` executado; reprovou apenas `WHATSAPP_CLOUD` por ausência de credenciais Meta.
 
 ## Dados e recuperação
 
 - [x] Migrations executadas e `flask --app wsgi:app db check` sem divergência no Pi em 2026-11-18.
 - [x] `flask --app wsgi:app privacy-encryption-audit --strict` retornou zero campos em claro e zero ciphertexts ilegíveis no banco de produção em 2026-11-18; backups antigos não foram avaliados nesta execução.
-- [ ] Backup de banco e uploads executado, criptografado e enviado para destino externo.
-- [ ] Restore completo realizado em ambiente descartável.
+- [~] Backups locais cifrados de MariaDB e `instance` ativos por timer; falta cópia externa, cofre da chave e validação de restore do artefato real.
+- [~] Restore E2E sintético de MariaDB aprovado em schema descartável; restore integral dos dados reais não foi executado.
 - [ ] RPO/RTO e responsáveis confirmados conforme [recuperação de desastre](DISASTER_RECOVERY.md).
-- [ ] Alertas de backup falho e vencido testados.
+- [~] Watchdog de backup vencido e SMTP foram testados; SMTP aceitou a mensagem de teste. Falta confirmação de recebimento e teste operacional de falha real.
 
 ## Integrações
 

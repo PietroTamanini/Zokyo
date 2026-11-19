@@ -1,0 +1,18 @@
+[Unit]
+Description=Send Zokyo backup failure alert for %i
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/home/tamanini/sites/Zokyo/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=ZOKYO_BACKUP_UNIT=zokyo-backup-%i.service
+ExecStart=/home/tamanini/sites/Zokyo/current/.venv/bin/python /home/tamanini/sites/Zokyo/current/scripts/notify_backup_failure.py --env-file /home/tamanini/sites/Zokyo/current/.env
+UMask=0077
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=1min

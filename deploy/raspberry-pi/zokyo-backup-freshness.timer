@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily check for missing or stale Zokyo backups
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+AccuracySec=1min
+Unit=zokyo-backup-freshness.service
+
+[Install]
+WantedBy=timers.target

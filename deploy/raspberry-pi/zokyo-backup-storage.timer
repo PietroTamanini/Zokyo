@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily encrypted Zokyo private storage backup
+
+[Timer]
+OnCalendar=*-*-* 02:35:00
+Persistent=true
+RandomizedDelaySec=5min
+AccuracySec=1min
+Unit=zokyo-backup-storage.service
+
+[Install]
+WantedBy=timers.target

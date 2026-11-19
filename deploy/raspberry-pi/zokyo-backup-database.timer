@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily encrypted Zokyo MariaDB backup
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+Persistent=true
+RandomizedDelaySec=5min
+AccuracySec=1min
+Unit=zokyo-backup-database.service
+
+[Install]
+WantedBy=timers.target
