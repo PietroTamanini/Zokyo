@@ -8,7 +8,7 @@ Este registro é evidência pontual do host e não equivale a aprovação de go-
 
 ### Atualização de host e backup — 2026-11-19
 
-`nftables` está ativo com política de entrada deny-by-default e SSH/HTTP permitidos apenas pela LAN `192.168.100.0/24`. SSH por senha, autenticação interativa e login root estão desativados; uma nova conexão por chave via túnel e a rejeição de senha foram verificadas. Timers locais de banco (02:15), storage `instance` (02:35) e freshness watchdog (04:00), todos com retenção de 14 dias, estão ativos. Serviços executados com sucesso; artefatos cifrados reais passaram `--verify-only`; restore MariaDB validado apenas em schema descartável com dump sintético. SMTP aceitou uma mensagem de teste; entrega na caixa não foi confirmada. Backups ainda residem no próprio Pi, a chave não tem cópia externa e o roteador não foi auditado. 151 atualizações do sistema permanecem pendentes.
+`nftables` está ativo com política de entrada deny-by-default e SSH/HTTP permitidos apenas pela LAN `192.168.100.0/24`. SSH por senha, autenticação interativa e login root estão desativados; uma nova conexão por chave via túnel e a rejeição de senha foram verificadas. Timers locais de banco (02:15), storage `instance` (02:35) e freshness watchdog (04:00), todos com retenção de 14 dias, estão ativos. Serviços executados com sucesso; artefatos cifrados reais passaram `--verify-only`; restore MariaDB validado apenas em schema descartável com dump sintético. SMTP aceitou uma mensagem de teste; entrega na caixa não foi confirmada. Backups ainda residem no próprio Pi e a chave não tem cópia externa. UPnP não encontrou gateway IGD; TCP 80/443 do gateway responde, mas não foi possível consultar regras de encaminhamento sem acesso ao painel. `apt upgrade` atualizou 140 pacotes sem remoções; 11 pacotes ficaram retidos, incluindo kernel/câmera. Não há marcador de reboot requerido; os serviços e endpoints foram testados após upgrade.
 
 ## Aprovação do produto
 
@@ -27,7 +27,7 @@ Este registro é evidência pontual do host e não equivale a aprovação de go-
 - [ ] `FLASK_ENV=production` e `REQUIRE_ADMIN_2FA=true` estão ativos.
 - [ ] Todos os administradores configuraram TOTP e guardaram códigos de recuperação.
 - [x] MariaDB não está exposta publicamente segundo o bind observado (`127.0.0.1:3306`); Nginx não encaminha a porta SQL.
-- [~] Firewall e SSH endurecidos e testados em 2026-11-19; confirmar exposição/encaminhamento no roteador. 151 pacotes atualizáveis aguardam manutenção planejada.
+- [~] Firewall e SSH endurecidos e testados; `apt upgrade` aplicado e 140 pacotes atualizados. 11 pacotes (incluindo kernel/câmera) ficaram retidos. UPnP não revelou IGD e o acesso ao painel do roteador não está disponível; revisar encaminhamentos e dependências dos pacotes retidos.
 - [~] `production-check --strict-integrations` executado; reprovou apenas `WHATSAPP_CLOUD` por ausência de credenciais Meta.
 
 ## Dados e recuperação

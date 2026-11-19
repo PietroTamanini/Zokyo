@@ -747,3 +747,10 @@ O detector visual usado na revisão não encontrou erro funcional; os avisos res
 - O watchdog valida presença, idade, metadados, tipo e tamanho dos dois backups. Falhas ou backups vencidos acionam serviço de alerta SMTP com conteúdo mínimo. Testes direcionados de backup/restore e CLI: **43 aprovados**; Ruff aprovado. Os testes próprios de `check_backup_freshness.py` e `notify_backup_failure.py` atingiram **100% de statement e branch coverage**. Um e-mail marcado como teste foi aceito pelo servidor SMTP configurado; isso não prova entrega na caixa. Nenhuma falha real foi provocada.
 - A cópia permanece no mesmo Raspberry Pi e não há cópia externa nem da chave em cofre externo; portanto não está protegida contra perda do host. O scheduler geral da aplicação continua desativado. A auditoria do roteador/port-forward não foi feita. Permanecem 151 pacotes de sistema atualizáveis, inclusive de segurança, aguardando janela de manutenção.
 - Atualizei `oque_falta.md`, `docs/DEPLOY_RASPBERRY_PI.md`, `docs/DISASTER_RECOVERY.md` e `docs/GO_LIVE.md` para descrever estado, evidências e limites atuais.
+
+## Continuação — manutenção do host, 2026-11-18
+
+- Com autorização do proprietário, executei `apt-get upgrade -y` (sem `full-upgrade`): **140 pacotes atualizados, zero instalados, zero removidos e 11 retidos** por dependências, incluindo kernel e componentes de câmera. Não houve reinicialização. Não há marcador `/var/run/reboot-required`; pacotes de kernel permanecem pendentes e o kernel ativo não foi trocado.
+- Pós-upgrade: `dpkg --audit` vazio; `systemctl --failed` vazio; Zokyo, Nginx, MariaDB, Redis, nftables, SSH e Cloudflare Tunnel ativos; `nginx -t` passou. `/healthz`, `/readyz`, login DJTech e login Respawn Tech retornaram HTTP 200 localmente. Timers de backup permanecem ativos.
+- Revisão limitada do roteador: `upnpc -l` não encontrou gateway IGD; TCP 80/443 no gateway responderam e 7547/8080 não responderam. Isso não revela regras NAT/port-forward; sem acesso administrativo ao roteador, a revisão externa permanece pendente.
+- Atualizei o status da manutenção e do roteador em `oque_falta.md` e `docs/GO_LIVE.md`.
