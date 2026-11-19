@@ -757,3 +757,9 @@ O detector visual usado na revisão não encontrou erro funcional; os avisos res
 - Em 2026-11-19, a simulação sem alterações de `apt-get -s full-upgrade` explicou os 11 retidos: planeja 10 upgrades, 11 instalações, 1 remoção (substitui `libcamera0.7` por `libcamera0.8`) e inclui kernel `6.18.60`. Não executei porque exige reboot remoto do Pi headless sem canal físico de recuperação. Revalidação posterior: serviços principais ativos, sem unidades failed, health/readiness e os dois logins HTTP 200; 11 pacotes ainda aparecem atualizáveis.
 - Verificação pública desta continuação: `https://zokyo.tamanini.dev.br/healthz`, logins DJTech e Respawn Tech e `https://respawn.tec.br/` responderam HTTP 200, com tempos entre 0,39s e 1,93s nessa rodada. É uma amostra pontual, não medição de carga.
 - Atualizei o status da manutenção e do roteador em `oque_falta.md` e `docs/GO_LIVE.md`.
+
+## Continuação — smoke test público e JavaScript, 2026-11-19
+
+- A verificação pública de Zokyo `/healthz`, login DJTech, login Respawn Tech e home de `respawn.tec.br` retornou 200 (0,39–1,93 s, rodada pontual).
+- No checkout atual, `node scripts/check-js.js` passou para 18 arquivos; `node scripts/check-validator-coverage.js` passou e executou 13 casos; `node tests/js/stock-location.test.js` passou 3 casos. Total: **16 testes JavaScript aprovados** e validação de sintaxe.
+- Nesta estação não há `pytest`, `ruff` ou `npm`, e a imagem Docker de produção não contém `pytest`; não repeti a suíte Python nesta rodada. A suíte Python focada (41 casos) havia passado na rodada anterior; não instalei ferramentas/dependências nesta continuação.

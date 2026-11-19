@@ -1,5 +1,7 @@
 # O que falta para concluir o Zokyo
 
+**Validação de continuação — 2026-11-19:** quatro URLs públicas (`zokyo/healthz`, logins DJTech/Respawn Tech e home Respawn) retornaram HTTP 200. Verificação JavaScript passou em 18 arquivos; 13 testes de validação e 3 de localização de estoque passaram. Não foi possível repetir os testes Python nesta estação porque `pytest`/`ruff` não estão instalados; a suíte focada anterior teve 41 aprovações.
+
 **MariaDB da estação — 2026-11-18:** restringi o listener de desenvolvimento a `127.0.0.1:3306`; o serviço reiniciou e continua ativo, o cliente local executou `SELECT 1`, `my_print_defaults` confirma o bind e `ss` não mostra listener IPv4/IPv6 externo. Backup da configuração anterior: `/etc/my.cnf.d/server.cnf.before-loopback-20261118`. A alteração foi apenas adicionar `bind-address=127.0.0.1` em `[mysqld]`; nenhum dado do banco foi alterado.
 
 **Operação e scheduler — 2026-11-18:** painel global `/platform/operations`, endpoint agregado `/api/operations/status` e `/metrics` já estão implementados; 20 testes de alertas, prontidão e healthchecks passaram. No Pi, segredos obrigatórios foram verificados sem imprimir valores: `.env` modo `0600` e chave de backups separada em arquivo root-only. A unidade systemd dedicada do scheduler foi instalada e validada, mas segue `disabled/inactive`: os jobs enviam notificações/e-mails e aplicam políticas de retenção, então requerem homologação operacional antes da ativação.
