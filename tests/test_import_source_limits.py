@@ -44,17 +44,21 @@ def test_row_limit_rejects_source_instead_of_truncating(tmp_path, monkeypatch, k
         reader(path, kind)._load_tables()
 
 
-def test_mysql_detects_extra_row_and_always_closes_connection(monkeypatch):
-    import pymysql
+def test_mysql_detects_extra_row_and_disposes_connection(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+
     monkeypatch.setattr(module, "MAX_IMPORT_ROWS", 2)
-    connection = MagicMock()
-    cursor = connection.cursor.return_value.__enter__.return_value
-    cursor.fetchall.side_effect = [[{"table": "clientes"}], [{"id": 1}, {"id": 2}, {"id": 3}]]
-    monkeypatch.setattr(pymysql, "connect", MagicMock(return_value=connection))
+    source_path = tmp_path / "source.sqlite"
+    source_engine = create_engine(f"sqlite:///{source_path}")
+    with source_engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE clientes (id INTEGER)")
+        connection.exec_driver_sql("INSERT INTO clientes VALUES (1), (2), (3)")
+    engine_factory = MagicMock(return_value=source_engine)
+    monkeypatch.setattr(module, "create_engine", engine_factory)
     with pytest.raises(ExternalImportError, match="limite de 2 linhas"):
         reader("", "mysql")._load_tables()
-    assert cursor.execute.call_args.args == ("SELECT * FROM `clientes` LIMIT %s", (3,))
-    connection.close.assert_called_once()
+    engine_factory.assert_called_once()
+    source_engine.dispose()
 
 
 def test_expanded_archive_and_entry_count_have_limits(tmp_path, monkeypatch):

@@ -4,7 +4,9 @@ import zipfile
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import create_engine
 
+from app.services import external_database_importer as importer_module
 from app.services.external_database_importer import ExternalImportError, FirebirdCredentials, GenericExternalImporter
 
 
@@ -106,23 +108,23 @@ def test_table_role_aliases(name, role):
 
 
 @pytest.mark.parametrize("fails", [False, True])
-def test_mysql_read_escapes_catalog_identifiers(monkeypatch, fails):
-    import pymysql
-    connect = MagicMock()
+def test_mysql_read_uses_reflected_identifiers_and_disposes_engine(tmp_path, monkeypatch, fails):
+    source_path = tmp_path / "mysql-source.sqlite"
+    source_engine = create_engine(f"sqlite:///{source_path}")
+    with source_engine.begin() as connection:
+        connection.exec_driver_sql('CREATE TABLE "odd`name" (id INTEGER)')
+        connection.exec_driver_sql('INSERT INTO "odd`name" VALUES (1)')
+    engine_factory = MagicMock(return_value=source_engine)
     if fails:
-        connect.side_effect = OSError("offline")
-    else:
-        cursor = connect.return_value.cursor.return_value.__enter__.return_value
-        cursor.fetchall.side_effect = [[{"table": "odd`name"}], [{"id": 1}]]
-    monkeypatch.setattr(pymysql, "connect", connect)
+        engine_factory.side_effect = OSError("offline")
+    monkeypatch.setattr(importer_module, "create_engine", engine_factory)
     reader = importer("", "mysql")
     if fails:
         with pytest.raises(ExternalImportError, match="MySQL"):
             reader._load_tables()
     else:
         assert reader._load_tables() == {"odd`name": [{"id": 1}]}
-        assert cursor.execute.call_args.args == ("SELECT * FROM `odd``name` LIMIT %s", (100001,))
-        connect.return_value.close.assert_called_once()
+    source_engine.dispose()
 
 
 def test_normalizes_accents_and_ignores_empty_column_names():

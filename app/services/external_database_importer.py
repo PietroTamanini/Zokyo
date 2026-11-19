@@ -6,7 +6,6 @@ import io
 import json
 import os
 import re
-import sqlite3
 import unicodedata
 import zipfile
 from dataclasses import dataclass
@@ -18,7 +17,7 @@ from typing import Any
 from uuid import uuid4
 
 from flask import current_app, g, has_app_context, has_request_context
-from sqlalchemy import text
+from sqlalchemy import URL, MetaData, Table, create_engine, inspect, select, text
 
 from app.extensions import db
 from app.models import Cliente, OrdemServico, OSHistorico, Peca, Transacao, Usuario, proximo_numero_os
@@ -1055,70 +1054,63 @@ class GenericExternalImporter(ExternalFirebirdImporter):
         if len(entries) > MAX_IMPORT_ARCHIVE_ENTRIES or sum(item.file_size for item in entries) > MAX_IMPORT_BYTES:
             raise ExternalImportError("Arquivo expandido excede os limites seguros de importação.")
 
-    @staticmethod
-    def _quote_sqlite_identifier(name):
-        """Quote schema names returned by sqlite_master, not request values."""
-        return '"' + str(name).replace('"', '""') + '"'
-
-    @staticmethod
-    def _quote_mysql_identifier(name):
-        """Quote schema names returned by SHOW TABLES."""
-        return '`' + str(name).replace('`', '``') + '`'
-
     def _read_sqlite(self, path):
         if not Path(path).exists():
             raise ExternalImportError("Arquivo SQLite não encontrado no servidor.")
-        con = sqlite3.connect(path)
-        con.row_factory = sqlite3.Row
+        engine = None
         try:
-            names = [r[0] for r in con.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-            ).fetchall()]
-            tables = {}
-            for name in names:
-                # Identifiers must be quoted because SQL parameters cannot bind
-                # table names. The row limit remains a bound value.
-                query = f"SELECT * FROM {self._quote_sqlite_identifier(name)} LIMIT ?"
-                rows = con.execute(query, (MAX_IMPORT_ROWS + 1,))
-                tables[name] = self._limited_rows(dict(row) for row in rows)
-            return tables
-        except sqlite3.Error as exc:
-            raise ExternalImportError(f"Não foi possível ler o SQLite: {exc}") from exc
-        finally:
-            con.close()
-
-    def _read_mysql(self):
-        try:
-            import pymysql
-        except ImportError as exc:
-            raise ExternalImportError("O driver PyMySQL não está instalado para MySQL/MariaDB.") from exc
-        try:
-            con = pymysql.connect(
-                host=self.credentials.host or "127.0.0.1",
-                port=int(self.credentials.port or 3306),
-                user=self.credentials.user,
-                password=self.credentials.password,
-                database=self.credentials.database,
-                charset=self.credentials.charset or "utf8mb4",
-                cursorclass=pymysql.cursors.DictCursor,
-                connect_timeout=10,
-            )
-            with con.cursor() as cur:
-                cur.execute("SHOW TABLES")
-                names = [next(iter(row.values())) for row in cur.fetchall()]
+            database_url = URL.create("sqlite+pysqlite", database=str(Path(path).resolve()))
+            engine = create_engine(database_url)
+            with engine.connect() as connection:
+                names = [name for name in inspect(connection).get_table_names() if not name.startswith("sqlite_")]
+                metadata = MetaData()
                 tables = {}
                 for name in names:
-                    query = f"SELECT * FROM {self._quote_mysql_identifier(name)} LIMIT %s"
-                    cur.execute(query, (MAX_IMPORT_ROWS + 1,))
-                    tables[str(name)] = self._limited_rows(cur.fetchall())
+                    table = Table(name, metadata, autoload_with=connection)
+                    rows = connection.execute(select(table).limit(MAX_IMPORT_ROWS + 1))
+                    tables[name] = self._limited_rows(dict(row._mapping) for row in rows)
+                return tables
+        except ExternalImportError:
+            raise
+        except Exception as exc:
+            raise ExternalImportError(f"Não foi possível ler o SQLite: {exc}") from exc
+        finally:
+            if engine is not None:
+                engine.dispose()
+
+    def _read_mysql(self):
+        engine = None
+        try:
+            try:
+                import pymysql  # noqa: F401
+            except ImportError as exc:
+                raise ExternalImportError("O driver PyMySQL não está instalado para MySQL/MariaDB.") from exc
+            database_url = URL.create(
+                "mysql+pymysql",
+                username=self.credentials.user,
+                password=self.credentials.password,
+                host=self.credentials.host or "127.0.0.1",
+                port=int(self.credentials.port or 3306),
+                database=self.credentials.database,
+                query={"charset": self.credentials.charset or "utf8mb4", "connect_timeout": "10"},
+            )
+            engine = create_engine(database_url, pool_pre_ping=True)
+            with engine.connect() as connection:
+                names = inspect(connection).get_table_names()
+                metadata = MetaData()
+                tables = {}
+                for name in names:
+                    table = Table(name, metadata, autoload_with=connection)
+                    rows = connection.execute(select(table).limit(MAX_IMPORT_ROWS + 1))
+                    tables[str(name)] = self._limited_rows(dict(row._mapping) for row in rows)
             return tables
+        except ExternalImportError:
+            raise
         except Exception as exc:
             raise ExternalImportError(f"Não foi possível ler MySQL/MariaDB: {exc}") from exc
         finally:
-            try:
-                con.close()
-            except UnboundLocalError:
-                pass
+            if engine is not None:
+                engine.dispose()
 
     def _read_file(self, path):
         if not Path(path).exists():

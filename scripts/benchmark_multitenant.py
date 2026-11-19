@@ -10,6 +10,7 @@ import argparse
 import csv
 import json
 import os
+import secrets
 import statistics
 import sys
 import time
@@ -23,10 +24,23 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 ENV_KEYS = (
-    "DATABASE_URL", "SECRET_KEY", "SCHEDULER_ENABLED", "RATE_LIMIT_ENABLED", "REDIS_URL",
-    "SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "WPP_SERVER_URL", "WHATSAPP_CLOUD_PHONE_NUMBER_ID",
-    "ASAAS_API_KEY", "ASAAS_TOKEN", "ASAAS_ACCESS_TOKEN", "S3_BUCKET", "S3_ENDPOINT_URL",
-    "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_ID", "SENTRY_DSN", "ALERT_WEBHOOK_URL",
+    "DATABASE_URL", "SECRET_KEY", "ENCRYPTION_SALT", "BLIND_INDEX_KEY", "PYTHON_DOTENV_DISABLED",
+    "SCHEDULER_ENABLED", "RATE_LIMIT_ENABLED", "REDIS_URL", "SMTP_HOST", "SMTP_PORT",
+    "SMTP_STARTTLS", "SMTP_USERNAME", "SMTP_PASSWORD", "MAIL_FROM", "WPP_SERVER_URL",
+    "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN", "WHATSAPP_CLOUD_API_TOKEN",
+    "WHATSAPP_CLOUD_API_VERSION", "WHATSAPP_CLOUD_PHONE_NUMBER_ID", "WHATSAPP_CLOUD_TEMPLATES",
+    "ASAAS_API_KEY", "ASAAS_TOKEN", "ASAAS_ACCESS_TOKEN", "ASAAS_WEBHOOK_TOKEN", "BILLING_SANDBOX_SECRET",
+    "S3_BUCKET", "S3_ENDPOINT_URL", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY",
+    "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_ID", "SENTRY_DSN", "BACKUP_ENCRYPTION_KEY",
+    "BACKUP_ENCRYPTION_KEY_FILE", "ALERT_WEBHOOK_ALLOWED_HOSTS", "APP_DB_PASSWORD", "MYSQL_ROOT_PASSWORD",
+    "ALERT_EMAIL", "ALERT_WEBHOOK_URL", "METRICS_TOKEN", "REPORTS_UPLOAD_FOLDER", "SITES_UPLOAD_FOLDER",
+    "TENANT_BASE_DOMAIN", "TENANT_DNS_MODE", "TENANT_DNS_TARGET", "REQUIRE_ADMIN_2FA",
+    "PLATFORM_ADMIN_EMAILS", "FIREBIRD_CLIENT_LIBRARY", "ZOKYO_BACKUP_UNIT", "ZOKYO_TEST_MODE",
+    "AUDIT_ANCHOR_DIR", "SENTRY_TRACES_SAMPLE_RATE", "ASAAS_BASE_URL", "ASAAS_SANDBOX",
+    "ASAAS_TIMEOUT", "ASAAS_USER_AGENT", "APP_DB_USER", "DB_ISOLATION_LEVEL", "DB_MAX_OVERFLOW", "DB_POOL_RECYCLE",
+    "DB_POOL_SIZE", "DB_POOL_TIMEOUT", "MYSQL_DATABASE", "MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER",
+    "FLASK_ENV", "LOG_DIR", "LAUDO_CONCURRENCY_RESERVATIONS", "LAUDO_CONCURRENCY_TEST_YEAR",
+    "LAUDO_CONCURRENCY_WORKERS",
 )
 
 
@@ -103,12 +117,12 @@ def summarize(samples: list[dict]) -> list[dict]:
     return rows
 
 
-def _request(client, method, operation, path, *, json_body=None, expected_statuses=None):
+def _request(client, method, operation, path, *, csrf_token, json_body=None, expected_statuses=None):
     started = time.perf_counter()
     try:
         response = client.open(
             path, method=method, json=json_body,
-            headers={"X-CSRFToken": "bench-csrf"},
+            headers={"X-CSRFToken": csrf_token},
         )
         payload = response.get_json(silent=True)
         ok = (
@@ -142,12 +156,12 @@ def _request(client, method, operation, path, *, json_body=None, expected_status
         }
 
 
-def _login(client, user):
+def _login(client, user, csrf_token):
     with client.session_transaction() as state:
         state.update(
             usuario_id=user["id"], usuario_nome=user["name"], nivel="admin", perfil="admin",
             security_version=user["security_version"], _last_active=4_102_444_800,
-            _csrf_token="bench-csrf",
+            _csrf_token=csrf_token,
         )
 
 
@@ -167,7 +181,11 @@ def _validated_list_sample(result, operation, forbidden_names):
 
 def _worker(app, user, part_id, iterations):
     client = app.test_client()
-    _login(client, user)
+    csrf_token = secrets.token_urlsafe(32)
+    _login(client, user, csrf_token)
+
+    def request(*args, **kwargs):
+        return _request(client, *args, csrf_token=csrf_token, **kwargs)
     samples = []
     foreign_customer_names = {
         f"Cliente Base {tenant_no}"
@@ -188,28 +206,28 @@ def _worker(app, user, part_id, iterations):
             ("page_finance", "/financeiro"),
             ("api_order_list", "/api/v1/os?per_page=20"),
         ):
-            samples.append(_request(client, "GET", operation, path)["sample"])
+            samples.append(request("GET", operation, path)["sample"])
 
-        customer_list = _request(client, "GET", "api_customer_list", "/api/v1/clientes?limit=100")
+        customer_list = request("GET", "api_customer_list", "/api/v1/clientes?limit=100")
         samples.append(customer_list["sample"])
         samples.append(_validated_list_sample(
             customer_list, "api_customer_list_isolated", foreign_customer_names,
         ))
-        part_list = _request(client, "GET", "api_part_list", "/api/v1/produtos?limit=100")
+        part_list = request("GET", "api_part_list", "/api/v1/produtos?limit=100")
         samples.append(part_list["sample"])
         samples.append(_validated_list_sample(part_list, "api_part_list_isolated", foreign_part_names))
 
-        samples.append(_request(
-            client, "GET", "cross_tenant_customer_404",
+        samples.append(request(
+            "GET", "cross_tenant_customer_404",
             f"/api/v1/clientes/{user['foreign_customer_id']}", expected_statuses=(404,),
         )["sample"])
-        samples.append(_request(
-            client, "GET", "cross_tenant_order_404",
+        samples.append(request(
+            "GET", "cross_tenant_order_404",
             f"/api/v1/os/{user['foreign_order_id']}", expected_statuses=(404,),
         )["sample"])
 
         suffix = f"t{user['tenant']}u{user['number']}i{iteration}"
-        customer_result = _request(client, "POST", "api_customer_create", "/api/v1/clientes", json_body={
+        customer_result = request("POST", "api_customer_create", "/api/v1/clientes", json_body={
             "nome": f"Carga {suffix}",
             "telefone": f"4799{(user['tenant'] * 100000 + user['number'] * 1000 + iteration):07d}",
         })
@@ -221,7 +239,7 @@ def _worker(app, user, part_id, iterations):
         if not customer_result["sample"]["ok"] or not customer_id:
             continue
 
-        order_result = _request(client, "POST", "api_order_create", "/api/v1/os", json_body={
+        order_result = request("POST", "api_order_create", "/api/v1/os", json_body={
             "cliente_id": customer_id, "tipo_aparelho": "Benchmark",
             "defeito_alegado": "Carga automatizada", "valor_servico": 100,
         })
@@ -231,24 +249,24 @@ def _worker(app, user, part_id, iterations):
         if not order_result["sample"]["ok"] or not order_id:
             continue
 
-        samples.append(_request(client, "GET", "api_order_detail", f"/api/v1/os/{order_id}")["sample"])
-        samples.append(_request(client, "PUT", "api_order_update", f"/api/v1/os/{order_id}", json_body={
+        samples.append(request("GET", "api_order_detail", f"/api/v1/os/{order_id}")["sample"])
+        samples.append(request("PUT", "api_order_update", f"/api/v1/os/{order_id}", json_body={
             "observacoes": f"Atualização sintética {suffix}",
         })["sample"])
-        service_result = _request(
-            client, "POST", "api_service_add", f"/api/v1/os/{order_id}/servicos",
+        service_result = request(
+            "POST", "api_service_add", f"/api/v1/os/{order_id}/servicos",
             json_body={"descricao": f"Serviço {suffix}", "valor": 25, "quantidade": 1},
         )
         samples.append(service_result["sample"])
-        samples.append(_request(client, "GET", "api_service_list", f"/api/v1/os/{order_id}/servicos")["sample"])
+        samples.append(request("GET", "api_service_list", f"/api/v1/os/{order_id}/servicos")["sample"])
 
-        part_result = _request(client, "POST", "api_order_part_add", f"/api/v1/os/{order_id}/pecas", json_body={
+        part_result = request("POST", "api_order_part_add", f"/api/v1/os/{order_id}/pecas", json_body={
             "peca_id": part_id, "quantidade": 1, "valor_unitario": 20,
         })
         samples.append(part_result["sample"])
         if part_result["sample"]["ok"]:
-            samples.append(_request(
-                client, "DELETE", "api_order_part_remove",
+            samples.append(request(
+                "DELETE", "api_order_part_remove",
                 f"/api/v1/os/{order_id}/pecas/{part_id}",
             )["sample"])
     return samples
@@ -332,15 +350,13 @@ def run(args):
     schema_claimed = False
     samples = []
     try:
+        for key in ENV_KEYS:
+            os.environ.pop(key, None)
         os.environ.update({
             "DATABASE_URL": args.database_url,
-            "SECRET_KEY": "multitenant-benchmark-only-secret",
+            "SECRET_KEY": secrets.token_urlsafe(48),
+            "PYTHON_DOTENV_DISABLED": "true",
             "SCHEDULER_ENABLED": "false", "RATE_LIMIT_ENABLED": "false", "REDIS_URL": "",
-            "SMTP_HOST": "", "SMTP_USERNAME": "", "SMTP_PASSWORD": "", "WPP_SERVER_URL": "",
-            "WHATSAPP_CLOUD_PHONE_NUMBER_ID": "", "ASAAS_API_KEY": "", "ASAAS_TOKEN": "",
-            "ASAAS_ACCESS_TOKEN": "", "S3_BUCKET": "", "S3_ENDPOINT_URL": "",
-            "CLOUDFLARE_API_TOKEN": "", "CLOUDFLARE_ZONE_ID": "", "SENTRY_DSN": "",
-            "ALERT_WEBHOOK_URL": "",
         })
         from sqlalchemy import inspect, text
 

@@ -88,7 +88,10 @@ def upgrade():
     if "quantity_delta" not in inventory_columns:
         op.add_column("inventory_movements", sa.Column("quantity_delta", sa.Integer(), nullable=True))
         op.execute("UPDATE inventory_movements SET quantity_delta = quantity_after - quantity_before")
-        op.alter_column("inventory_movements", "quantity_delta", nullable=False)
+        # SQLite needs Alembic's batch rebuild for ALTER COLUMN; on MySQL this
+        # emits the native ALTER TABLE operation used by production.
+        with op.batch_alter_table("inventory_movements") as batch_op:
+            batch_op.alter_column("quantity_delta", nullable=False, existing_type=sa.Integer())
 
 
 def downgrade():

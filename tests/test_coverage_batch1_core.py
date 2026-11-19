@@ -402,7 +402,14 @@ class Batch1CoreCoverageTests(unittest.TestCase):
             missing_dir.mkdir(parents=True, exist_ok=True)
             fake_file = missing_dir / ("a" * 32 + ".csv")
             fake_file.write_text("a,b\n1,2\n", encoding="utf-8")
-            with patch.object(Path, "stat", side_effect=FileNotFoundError()):
+            original_stat = Path.stat
+
+            def stat_with_disappearing_file(path, *args, **kwargs):
+                if path == fake_file:
+                    raise FileNotFoundError
+                return original_stat(path, *args, **kwargs)
+
+            with patch.object(Path, "stat", autospec=True, side_effect=stat_with_disappearing_file):
                 self.assertEqual(import_files.cleanup_expired_imports(missing_dir), 0)
 
         with self.app.test_request_context("/"):
