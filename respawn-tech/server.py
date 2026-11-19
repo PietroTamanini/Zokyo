@@ -60,7 +60,7 @@ class Handler(SimpleHTTPRequestHandler):
             numero, documento = data.get('numero', ''), data.get('documento', '')
             if not isinstance(numero, str) or not isinstance(documento, str):
                 raise ValueError()
-            if not numero.isascii() or not numero.isdigit() or len(numero) > 20:
+            if not numero.isascii() or not numero.isdigit() or len(numero) > 10:
                 raise ValueError()
             if not documento.isascii() or not documento.isdigit() or len(documento) not in (11, 14):
                 raise ValueError()

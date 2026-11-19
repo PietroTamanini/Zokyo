@@ -9,9 +9,9 @@
   form.addEventListener('submit',async event=>{
     event.preventDefault();const button=form.querySelector('[type=submit]');if(button.disabled)return;
     const numero=digits(form.elements.numero.value),documento=digits(form.elements.documento.value);
-    const validNumber=numero.length>0,validDocument=[11,14].includes(documento.length);
+    const validNumber=numero.length>0&&numero.length<=10,validDocument=[11,14].includes(documento.length);
     form.elements.numero.setAttribute('aria-invalid',String(!validNumber));form.elements.documento.setAttribute('aria-invalid',String(!validDocument));
-    if(!validNumber||!validDocument){state('warn','<strong>Confira os dados.</strong><span>Informe o número da OS e o CPF com 11 dígitos ou CNPJ com 14 dígitos usado no atendimento.</span>');(!validNumber?form.elements.numero:form.elements.documento).focus();return;}
+    if(!validNumber||!validDocument){state('warn','<strong>Confira os dados.</strong><span>Informe um número de OS com até 10 dígitos e o CPF com 11 dígitos ou CNPJ com 14 dígitos usado no atendimento.</span>');(!validNumber?form.elements.numero:form.elements.documento).focus();return;}
     button.disabled=true;button.textContent='Consultando…';form.setAttribute('aria-busy','true');
     state('loading','<strong>Buscando sua OS…</strong><span>Aguarde enquanto consultamos o atendimento.</span>');
     const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),15000);

@@ -83,6 +83,11 @@ def test_static_site_allowlist_and_api_method_guard():
         ),
         (
             server_module.ENDPOINT,
+            json.dumps({"numero": "1" * 11, "documento": "52998224725"}).encode(),
+            {},
+        ),
+        (
+            server_module.ENDPOINT,
             json.dumps({"numero": "1", "documento": "123"}).encode(),
             {},
         ),
