@@ -28,6 +28,8 @@ docker compose -f docker-compose.prod.yml --profile maintenance run --rm backup-
 
 Os dois serviços publicam somente arquivos `.enc` e respectivos metadados no volume `backups_data`. Agende ambos fora da aplicação, copie esses pares para storage externo e monitore a idade de cada tipo separadamente. Nunca envie a chave junto com o backup. Se houver S3 para anexos, mantenha uma rotina separada de recuperação e retenção daquele bucket.
 
+Na implantação nativa do Raspberry Pi, os comandos Compose não se aplicam. A rotina manual equivalente é descrita em [Backup e restore](BACKUP_RESTORE.md), arquiva toda a pasta persistente `instance` (para abranger relatórios e uploads), usa a chave root-only em `/etc/zokyo-secrets/backup.key`, executa os scripts com `sudo` e grava no diretório privado `/home/tamanini/backups/zokyo`. Esse destino é local e ainda não há timer ou cópia externa configurada.
+
 Para copiar com `rclone` após os dois jobs, use `backup_offsite.py --require-kind database-backup --require-kind private-storage-backup` conforme [Backup e restore](BACKUP_RESTORE.md). O host precisa ter acesso ao volume de backups e um destino externo configurado; nenhum remoto foi homologado nesta revisão.
 
 ## Restauracao

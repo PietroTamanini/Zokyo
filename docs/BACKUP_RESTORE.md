@@ -18,6 +18,14 @@ O serviço de manutenção `backup` usa a conta de migração para incluir trigg
 
 Fora do Compose, execute `python scripts/backup_secure.py --output-dir backups` com `DATABASE_URL` da conta de backup/migração e a chave no ambiente ou em `--env-file` protegido. No deploy nativo do Raspberry Pi, o `.env` aponta para um arquivo root-only em `BACKUP_ENCRYPTION_KEY_FILE`; execute os scripts de manutenção como root para que possam ler essa chave. Exemplo: `sudo /home/tamanini/sites/Zokyo/current/.venv/bin/python /home/tamanini/sites/Zokyo/current/scripts/backup_secure.py --env-file /home/tamanini/sites/Zokyo/current/.env --output-dir /home/tamanini/backups/zokyo`. O arquivo de chave não é colocado no ambiente do Gunicorn.
 
+No Pi, o destino local foi preparado como `/home/tamanini/backups/zokyo`, `root:root`, modo `0700`. Como essa implantação guarda relatórios em `instance/reports` e outras mídias privadas sob `instance/uploads`, arquive a pasta persistente `instance` inteira para não omitir nenhuma dessas categorias:
+
+```bash
+sudo /home/tamanini/sites/Zokyo/current/.venv/bin/python /home/tamanini/sites/Zokyo/current/scripts/secure_storage.py --env-file /home/tamanini/sites/Zokyo/current/.env create --source /home/tamanini/sites/Zokyo/instance --output-dir /home/tamanini/backups/zokyo
+```
+
+Esses comandos ainda não estão agendados e o diretório está no mesmo host; isso não substitui cópia offsite.
+
 O comando legado abaixo continua útil para diagnóstico local, mas não produz backup cifrado:
 
 ```bash
