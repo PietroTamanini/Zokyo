@@ -10,6 +10,8 @@ Este registro é evidência pontual do host e não equivale a aprovação de go-
 
 `nftables` está ativo com política de entrada deny-by-default e SSH/HTTP permitidos apenas pela LAN `192.168.100.0/24`. SSH por senha, autenticação interativa e login root estão desativados; uma nova conexão por chave via túnel e a rejeição de senha foram verificadas. Timers locais de banco (02:15), storage `instance` (02:35) e freshness watchdog (04:00), todos com retenção de 14 dias, estão ativos. Serviços executados com sucesso; artefatos cifrados reais passaram `--verify-only`; restore MariaDB validado apenas em schema descartável com dump sintético. SMTP aceitou uma mensagem de teste; entrega na caixa não foi confirmada. Uma cópia manual dos oito arquivos cifrados/metadados foi feita para outro equipamento e conferida por SHA-256, mas não é off-site, automática ou acompanhada pela chave. UPnP não encontrou gateway IGD; TCP 80/443 do gateway responde, mas não foi possível consultar regras de encaminhamento sem acesso ao painel. `apt upgrade` atualizou 140 pacotes sem remoções. Simulação de `full-upgrade` prevê 10 upgrades, 11 instalações novas, 1 remoção (`libcamera0.7` substituído por `libcamera0.8`) e atualização do kernel para 6.18.60; não aplicada por exigir reboot remoto sem canal físico de recuperação. O kernel atual não exige reboot. Pós-upgrade, serviços principais e os quatro endpoints testados responderam normalmente.
 
+Na verificação externa seguinte, `/healthz` de Zokyo, os logins de DJTech e Respawn Tech e a página inicial de Respawn Tech também retornaram HTTP 200 (rodada pontual, sem autenticação nos logins).
+
 ## Aprovação do produto
 
 - [ ] Fluxo de OS homologado por atendente, técnico e proprietário.
