@@ -108,7 +108,7 @@ def test_env_reader_ignores_empty_key_and_database_cli_reports_pruned_files(tmp_
     from scripts import backup_database
 
     env_file = tmp_path / "fake.env"
-    env_file.write_text("=ignored\nDATABASE_URL=mysql://synthetic:unused@localhost/disposable\n")
+    env_file.write_text("=ignored\nDATABASE_URL=mysql://synthetic:unused@localhost/disposable\n")  # pragma: allowlist secret
     assert "" not in backup_database.load_env_file(env_file)
     monkeypatch.setenv("DATABASE_URL", "mysql://synthetic:unused@localhost/disposable")
     monkeypatch.setattr(sys, "argv", ["backup", "--output-dir", str(tmp_path / "backups"), "--env-file", str(env_file)])

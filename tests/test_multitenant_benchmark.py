@@ -12,7 +12,7 @@ from scripts import benchmark_multitenant as benchmark
 def test_validate_database_url_accepts_only_explicit_local_disposable_schema(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     url = benchmark.validate_database_url(
-        "mysql+pymysql://tester:secret@127.0.0.1:3306/zokyo_bench_12345678",
+        "mysql+pymysql://tester:secret@127.0.0.1:3306/zokyo_bench_12345678",  # pragma: allowlist secret
         "zokyo_bench_",
     )
     assert url.database == "zokyo_bench_12345678"
@@ -35,7 +35,7 @@ def test_validate_database_url_rejects_unsafe_targets(database_url, prefix):
 
 def test_benchmark_login_and_requests_share_the_supplied_csrf_token():
     app = Flask(__name__)
-    app.secret_key = "unit-test-session-key"
+    app.secret_key = "unit-test-session-key"  # pragma: allowlist secret
     client = app.test_client()
     user = {"id": 12, "name": "Synthetic", "security_version": 3}
     benchmark._login(client, user, "request-specific-csrf")

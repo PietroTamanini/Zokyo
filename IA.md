@@ -16,6 +16,10 @@ Deploy via tunnel concluído: release `/home/tamanini/sites/Zokyo/releases/20261
 
 A execução Python 3.11 do workflow `bf30691` passou testes e cobertura em 100%, mas falhou no passo `Validate migrations command`: a etapa iniciava a aplicação dev com SQLite sem `ZOKYO_TEST_MODE=1`, e a guarda de backend corretamente recusou. O workflow agora define esse modo somente nessa validação de migration. Reproduzi localmente `db current` e `db upgrade` numa base SQLite temporária de teste; a cadeia inteira terminou em `20261118_0068`. A CI do workflow corrigido está pendente.
 
+## CI e falsos positivos do scanner — 2026-11-19
+
+No commit `19934d5`, o CI passou **1.721 testes, 13 subtestes e 3 avisos**, cobertura integral de 100%, validação das migrations, readiness, upgrade limpo em MariaDB, concorrência, carga e templates. A carga de smoke fechou 200/200 respostas, zero erros, média 52,0 ms e p95 97,6 ms. O único passo reprovado foi `detect-secrets`: 11 candidatos em documentação e exemplos/credenciais sintéticas. Revisei os novos registros, classifiquei os seis falsos positivos não cobertos por pragmas como `is_secret=false` no baseline, adicionei pragmas às strings sintéticas e rodei o hook localmente com sucesso. Novo CI ainda deve confirmar o baseline atualizado; nenhum valor real de produção foi inserido no baseline nesta revisão.
+
 ## Recuperação de senha revisada — 2026-11-18
 
 Suíte focada aprovada: 11 testes entre `test_password_reset.py`, `test_auth_config_whatsapp_edges.py` e `test_services_models_contracts.py`. O fluxo gera token aleatório de uso único, grava só SHA-256, valida TTL/usuário ativo, exige senha forte, incrementa `security_version`, revoga sessões e consome todos os tokens pendentes; respostas de pedido não enumeram e-mails. Os endpoints públicos da produção `/recuperar-senha` e `/redefinir-senha/token-invalido` responderam 200 e 302 de volta à solicitação, respectivamente. SMTP de teste já havia sido aceito, mas não foi enviado reset de conta real nem verificado recebimento em caixa de entrada nesta etapa; manter esse item como pendência de piloto.

@@ -34,7 +34,7 @@ def test_restore_broken_pipe_with_zero_exit_is_not_success(tmp_path, monkeypatch
     monkeypatch.setattr(restore_database, "write_defaults_file", lambda _: defaults)
     monkeypatch.setattr(restore_database.subprocess, "Popen", Mock(return_value=process))
     with pytest.raises(RuntimeError, match="pipe"):
-        restore_database.restore(backup, "mysql://synthetic:unused@localhost/disposable")
+        restore_database.restore(backup, "mysql://synthetic:unused@localhost/disposable")  # pragma: allowlist secret
     assert not defaults.exists()
 
 

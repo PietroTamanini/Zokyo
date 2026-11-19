@@ -213,7 +213,7 @@ def register_cli(app):
         non_production = {"dev", "development", "local", "test", "testing"}
         if not environments.intersection(non_production) or environments.intersection({"prod", "production"}):
             raise click.ClickException("seed-demo só pode ser executado com ambiente não produtivo explicitamente definido.")
-        demo_password = "Zk!" + secrets.token_urlsafe(18) + "9"
+        demo_password = "Zk!" + secrets.token_urlsafe(18) + "9"  # pragma: allowlist secret
         plans = {}
         for code, name, limits in (
             ("starter", "Starter", {"max_users": 3, "max_clients": 500, "max_open_orders": 100}),

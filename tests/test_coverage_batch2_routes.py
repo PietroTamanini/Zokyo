@@ -68,7 +68,7 @@ def post(client, path, **kwargs):
 
 # --------------------------------------------------------------------------- WhatsApp webhook
 
-def _signed(client, payload, secret="meta-secret"):
+def _signed(client, payload, secret="meta-secret"):  # pragma: allowlist secret
     raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
     signature = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     return client.post("/api/whatsapp/webhook", data=raw, content_type="application/json",

@@ -18,7 +18,7 @@ def test_backup_secure_main_loads_protected_key_path(monkeypatch, tmp_path, caps
     key_file = _protected_key_file(tmp_path)
     env_file = tmp_path / ".env"
     env_file.write_text(
-        f"DATABASE_URL=mysql://synthetic:unused@localhost/disposable\n"
+        f"DATABASE_URL=mysql://synthetic:unused@localhost/disposable\n"  # pragma: allowlist secret
         f"BACKUP_ENCRYPTION_KEY_FILE={key_file}\n",
         encoding="utf-8",
     )

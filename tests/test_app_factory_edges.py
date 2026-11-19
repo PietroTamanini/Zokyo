@@ -349,7 +349,7 @@ def test_run_with_context_registra_sucesso_e_falha(monkeypatch):
 
 
 def test_banco_da_aplicacao_exige_mysql_ou_mariadb(monkeypatch):
-    assert validate_database_backend("mysql+pymysql://user:pass@localhost/app") == "mysql"
+    assert validate_database_backend("mysql+pymysql://user:pass@localhost/app") == "mysql"  # pragma: allowlist secret
     assert validate_database_backend("mariadb+pymysql://user:pass@localhost/app") == "mariadb"
     assert validate_database_backend("sqlite:///:memory:", allow_test_sqlite=True) == "sqlite"
     with pytest.raises(RuntimeError, match="MySQL ou MariaDB"):

@@ -730,7 +730,7 @@ class Batch1CoreCoverageTests(unittest.TestCase):
                 "WHATSAPP_APP_SECRET": "",
                 "WHATSAPP_WEBHOOK_VERIFY_TOKEN": "",
                 "WHATSAPP_CLOUD_TEMPLATES": "{bad-json",
-                "ASAAS_API_KEY": "asaas_key",
+                "ASAAS_API_KEY": "asaas_key",  # pragma: allowlist secret
                 "ASAAS_WEBHOOK_TOKEN": "short",
                 "S3_BUCKET": "my-bucket",
                 "S3_ACCESS_KEY_ID": "",

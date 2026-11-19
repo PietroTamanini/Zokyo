@@ -52,9 +52,9 @@ def test_api_login_refuses_invalid_password_and_required_second_factor(env, monk
     app, _, _ = env
     monkeypatch.setattr(auth.time, "sleep", lambda _: None)
     client = app.test_client()
-    assert client.post("/api/v1/login", json={"email": "admin.pages@example.com", "password": "wrong"}).status_code == 401
+    assert client.post("/api/v1/login", json={"email": "admin.pages@example.com", "password": "wrong"}).status_code == 401  # pragma: allowlist secret
     app.config["REQUIRE_ADMIN_2FA"] = True
-    assert client.post("/api/v1/login", json={"email": "admin.pages@example.com", "password": "Senha!123"}).status_code == 403
+    assert client.post("/api/v1/login", json={"email": "admin.pages@example.com", "password": "Senha!123"}).status_code == 403  # pragma: allowlist secret
 
 
 def test_regeneration_rejects_missing_token_at_route_layer(env):
