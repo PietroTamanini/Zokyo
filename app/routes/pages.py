@@ -864,8 +864,12 @@ def dashboard():
                   .order_by(OrdemServico.data_entrada.desc())
                   .limit(8).all())
 
+    tour_user = db.session.get(
+        Usuario, session.get("usuario_id"), execution_options={"include_all_tenants": True}
+    )
     return render_template("pages/dashboard.html",
         active="dashboard",
+        start_product_tour=(request.args.get("tour") == "1" or not tour_user.dashboard_tour_seen or tour_user.dashboard_tour_auto),
         dashboard_finance=dashboard_finance, executive=executive, priorities=priorities,
         maintenance_due_count=maintenance_due(g.organization_id).count(),
         stock_expiry=stock_expiry(g.organization_id, now),
@@ -897,6 +901,28 @@ def dashboard():
         dias_medio=dias_medio, os_com_tempo=os_com_tempo,
         servicos_top=servicos_top,
     )
+
+
+@pages_bp.route("/ajuda/tour/preferencia", methods=["POST"])
+@login_required
+def salvar_preferencia_tour():
+    user = g.usuario
+    user.dashboard_tour_seen = True
+    user.dashboard_tour_auto = request.form.get("dashboard_tour_auto") == "1"
+    db.session.commit()
+
+    if request.form.get("return_to") in {"settings", "platform_tour"}:
+        from app.admin.security import can_manage_platform
+        from app.models import Organization
+
+        organization_id = request.form.get("organization_id", type=int)
+        if can_manage_platform(user) and organization_id and db.session.get(
+            Organization, organization_id, execution_options={"include_all_tenants": True}
+        ):
+            if request.form.get("return_to") == "platform_tour":
+                return redirect(url_for("platform.company_tour", organization_id=organization_id))
+            return redirect(url_for("platform.company_settings", organization_id=organization_id) + "#tab-dashboard")
+    return redirect(url_for("pages.dashboard"))
 
 
 # ════════════════════════════════════════════════════════════════════════

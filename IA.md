@@ -1,5 +1,13 @@
 # Memória técnica do Zokyo para IAs
 
+## Tour guiado e acabamento visual da dashboard — 2026-11-20
+
+- A dashboard organiza primeiro os alertas, atalhos de início e prioridades, deixando indicadores executivos depois dessas ações. O CSS do grupo Atendimento ganhou estados de foco/abertura mais claros e indicadores de expansão sem o caractere textual antigo.
+- Adicionado tour acessível de até sete etapas pelos módulos, atalhos, prioridades, visão executiva e ajuda. Ele aparece na primeira visita ao Início, pode ser revisto por `?tour=1` ou na central de ajuda, e a opção de exibição automática fica salva por usuário.
+- A preferência usa as colunas `usuarios.dashboard_tour_seen` e `usuarios.dashboard_tour_auto`, adicionadas pela migration `20261120_0069`; a aplicação de produção ainda depende do deploy e da migração nesse ambiente.
+- Configurações globais exibe a opção do tour no painel “Dashboard e alertas”; a rota `platform.company_tour` abre a dashboard da assistência selecionada para revisão pelo admin global, e usuários da assistência podem rever o tour pela central de ajuda.
+- Auditoria visual Playwright local: desktop 33 aprovados e um caso mobile-only ignorado; compacto/celular/tablet/desktop largo totalizaram 132 aprovados e quatro casos de viewport ignorados. Foram percorridas 25 páginas com checagem de runtime, respostas 5xx, overflow horizontal e axe. Teste adicional validou a acessibilidade do modal do tour. Suíte completa: 1.737 testes e 13 subtestes passaram; cobertura geral 100% (19.543 instruções / 5.034 branches) e modelos/serviços 100% (5.658 / 1.474).
+
 ## Dashboard, desempenho e ajuda contextual — 2026-11-19
 
 - A dashboard passou a consultar somente os quatro campos usados no indicador de tempo médio, sem carregar entidades completas de OS nem clientes associados. O ranking de peças por período agora agrega diretamente no banco e filtra tenant e intervalo semiaberto; a contagem de estoque crítico deixou de executar duas vezes.

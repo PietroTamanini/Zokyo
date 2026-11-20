@@ -3,6 +3,7 @@
 {% block breadcrumb %}Início{% endblock %}
 
 {% block content %}
+<div class="dashboard-page">
 <div class="zokyo-dashboard-title">
   <div class="dashboard-heading-row">
     <div>
@@ -40,7 +41,7 @@
 {% endif %}
 
 
-<section class="zokyo-widget-panel mb20" aria-labelledby="executive-heading">
+<section class="zokyo-widget-panel mb20 dashboard-overview" aria-labelledby="executive-heading" data-tour-target="overview">
   <h2 class="zokyo-widget-header" id="executive-heading">Visão executiva</h2>
   <div class="zokyo-widget-body">
     <form class="zokyo-agenda-filter" method="get" action="{{ url_for('pages.dashboard') }}">
@@ -110,7 +111,7 @@
 {% for part in servicos_top %}<p>{{ part.nome }} — {{ part.quantidade }} unidade(s)</p>{% else %}<p>Nenhum consumo de peças no período.</p>{% endfor %}
 </div></section>
 {% endif %}
-<section class="zokyo-start-panel mb20" aria-label="Comece aqui">
+<section class="zokyo-start-panel mb20 dashboard-start" aria-label="Comece aqui" data-tour-target="start">
   <div class="zokyo-start-head">
     <div>
       <div class="zokyo-priority-title">Comece aqui</div>
@@ -147,7 +148,7 @@
   </div>
 </section>
 
-<section class="zokyo-priority-panel mb20" aria-label="Prioridades de hoje">
+<section class="zokyo-priority-panel mb20 dashboard-priorities" aria-label="Prioridades de hoje" data-tour-target="priorities">
   <div class="zokyo-priority-head">
     <div>
       <div class="zokyo-priority-title">Prioridades de hoje</div>
@@ -399,4 +400,25 @@
     </div>
   </section>
 </div>
+</div>
+
+<dialog class="zokyo-tour" id="zokyo-product-tour" aria-labelledby="tour-title" data-start="{{ '1' if start_product_tour else '0' }}" data-help-url="{{ url_for('platform.company_settings', organization_id=g.organization_id) if can_manage_platform and current_user and not current_user.organization_id else url_for('pages.ajuda') }}">
+  <form method="post" action="{{ url_for('platform.tour_preference' if can_manage_platform and current_user and not current_user.organization_id else 'pages.salvar_preferencia_tour') }}" id="tour-preference-form">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="return_to" value="{{ 'platform_tour' if can_manage_platform and current_user and not current_user.organization_id else 'dashboard' }}">
+    {% if can_manage_platform and current_user and not current_user.organization_id %}<input type="hidden" name="organization_id" value="{{ g.organization_id }}">{% endif %}
+    <div class="tour-topline"><span>GUIA DO ZOKYO</span><button class="tour-close" type="submit" aria-label="Fechar tour">×</button></div>
+    <div class="tour-progress" aria-hidden="true"><span id="tour-progress-bar"></span></div>
+    <p class="tour-count" id="tour-count" aria-live="polite"></p>
+    <h2 id="tour-title"></h2>
+    <p class="tour-copy" id="tour-copy"></p>
+    <a class="tour-link" id="tour-link" href="#" hidden>Ir para esta área <span aria-hidden="true">→</span></a>
+    <label class="tour-repeat"><input type="checkbox" name="dashboard_tour_auto" value="1" {% if current_user.dashboard_tour_auto %}checked{% endif %}><span><strong>Mostrar automaticamente ao abrir Início</strong><small>Você também pode rever este tour pela ajuda ou configurações.</small></span></label>
+    <div class="tour-actions"><button type="button" class="btn btn-ghost" id="tour-back">Voltar</button><button type="submit" class="btn btn-ghost" name="tour_skip" value="1">Pular tour</button><button type="button" class="btn btn-primary" id="tour-next">Próximo</button><button type="submit" class="btn btn-primary" id="tour-finish" hidden>Concluir</button></div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block extra_scripts %}
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/dashboard-tour.js', v='20261120-1') }}"></script>
 {% endblock %}

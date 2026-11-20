@@ -273,6 +273,8 @@ GLOBAL_PLATFORM_ENDPOINTS = {
     "pages.zokyo_alterar_senha",
     "pages.zokyo_mine_conta",
     "platform.index",
+    "platform.company_tour",
+    "platform.tour_preference",
     "platform.create_organization",
     "platform.update_organization",
     "platform.create_tenant_admin",

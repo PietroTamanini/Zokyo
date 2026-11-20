@@ -171,6 +171,66 @@ def test_dashboard_help_menu_and_module_guides_render(tmp_path):
     assert "Portal do cliente e notificações" in help_html
 
 
+def test_dashboard_tour_salva_preferencia_replay_e_retorno_de_configuracoes(tmp_path):
+    app, client, _order_id = _make_pages_client(tmp_path)
+    dashboard = client.get("/app")
+    assert b'data-start="1"' in dashboard.data
+
+    saved = client.post("/ajuda/tour/preferencia", data={"_csrf_token": "csrf-pages"})
+    assert saved.headers["Location"].endswith("/app")
+    dashboard = client.get("/app")
+    assert b'data-start="0"' in dashboard.data
+
+    replay = client.get("/app?tour=1")
+    assert b'data-start="1"' in replay.data
+    client.post("/ajuda/tour/preferencia", data={
+        "_csrf_token": "csrf-pages", "dashboard_tour_auto": "1",
+    })
+    assert b'data-start="1"' in client.get("/app").data
+
+    denied = client.post("/ajuda/tour/preferencia", data={
+        "_csrf_token": "csrf-pages", "return_to": "settings", "organization_id": "1",
+    })
+    assert denied.headers["Location"].endswith("/app")
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.organization_id = None
+        user.is_platform_admin = True
+        db.session.commit()
+        from app.admin.security import can_manage_platform
+        assert can_manage_platform(user)
+        assert db.session.get(Organization, 1, execution_options={"include_all_tenants": True})
+        security_version = user.security_version
+    with client.session_transaction() as flask_session:
+        flask_session["security_version"] = security_version
+
+    no_company = client.post("/platform/tour/preference", data={
+        "_csrf_token": "csrf-pages", "return_to": "settings",
+    })
+    assert no_company.headers["Location"].endswith("/app")
+    missing_company = client.post("/platform/tour/preference", data={
+        "_csrf_token": "csrf-pages", "return_to": "settings", "organization_id": "9999",
+    })
+    assert missing_company.headers["Location"].endswith("/app")
+    settings = client.post("/platform/tour/preference", data={
+        "_csrf_token": "csrf-pages", "return_to": "settings", "organization_id": "1",
+        "dashboard_tour_auto": "1",
+    })
+    assert settings.headers["Location"].endswith("/platform/companies/1/settings#tab-dashboard")
+    page = client.get("/platform/companies/1/settings")
+    assert page.status_code == 200
+    assert b"Tour guiado do sistema" in page.data
+    assert b"Rever tour agora" in page.data
+    assert b"/platform/companies/1/tour?tour=1" in page.data
+    tour = client.get("/platform/companies/1/tour?tour=1")
+    assert tour.status_code == 200
+    assert b'data-start="1"' in tour.data
+    back_to_tour = client.post("/platform/tour/preference", data={
+        "_csrf_token": "csrf-pages", "return_to": "platform_tour", "organization_id": "1",
+    })
+    assert back_to_tour.headers["Location"].endswith("/platform/companies/1/tour")
+
+
 def test_os_baixadas_filtros_rapidos_pelo_cliente_e_operacao(tmp_path):
     app, client, ordem_id = _make_pages_client(tmp_path)
     archived = _post(client, f"/os/{ordem_id}/baixar", {})

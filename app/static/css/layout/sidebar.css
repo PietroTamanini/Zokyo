@@ -100,28 +100,23 @@
   border-radius: 8px;
   background-clip: padding-box;
 }
-.nav-module { margin: 2px 0; }
+.nav-module { margin: 3px 0 7px; }
 .nav-group-toggle {
-  width: calc(100% - 16px); min-height: 34px; margin: 4px 8px 2px; padding: 7px 10px;
+  width: calc(100% - 20px); min-height: 38px; margin: 5px 10px 3px; padding: 8px 11px;
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  border: 0; border-radius: 6px; background: transparent; color: var(--text-3);
-  font: inherit; font-size: 10px; font-weight: 750; text-transform: uppercase;
-  cursor: pointer; text-align: left;
+  border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-2);
+  font: inherit; font-size: 11px; font-weight: 750; letter-spacing: .045em; text-transform: uppercase;
+  cursor: pointer; text-align: left; transition: background-color .16s, border-color .16s, color .16s;
 }
-.nav-group-toggle:hover { background: var(--surface2); color: var(--text-2); }
-.nav-group-toggle:focus-visible { outline: 3px solid var(--blue-ring); outline-offset: 1px; }
+.nav-group-toggle:hover, .nav-group-toggle[aria-expanded="true"] { border-color: var(--border); background: var(--surface2); color: var(--text); }
+.nav-group-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.nav-group-toggle::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform .16s; }
+.nav-group-toggle[aria-expanded="false"]::after { transform: rotate(-45deg); }
+.nav-group-toggle:hover { background: var(--surface2); color: var(--text); }
+.nav-group-toggle:focus-visible { outline: 2px solid var(--blue-ring); outline-offset: 1px; }
 .nav-chevron {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  color: currentColor;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1;
-  transition: transform .18s ease;
+  display: none;
 }
-.nav-group-toggle[aria-expanded="false"] .nav-chevron { transform: rotate(-90deg); }
 .nav-module-links[hidden] { display: none; }
 .nav-item {
   display: flex; align-items: center; gap: 11px;

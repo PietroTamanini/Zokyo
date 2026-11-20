@@ -175,6 +175,22 @@ def company_settings(organization_id):
     )
 
 
+@platform_bp.route("/companies/<int:organization_id>/tour")
+@global_admin_required
+def company_tour(organization_id):
+    organization = get_organization_or_404(organization_id)
+    g.organization_id = organization.id
+    g.cfg = Configuracao.get(organization.id)
+    from app.routes.pages import dashboard as render_company_dashboard
+    return render_company_dashboard()
+
+
+@platform_bp.route("/tour/preference", methods=["POST"])
+def tour_preference():
+    from app.routes.pages import salvar_preferencia_tour
+    return salvar_preferencia_tour()
+
+
 def _platform_company_site_action(organization_id, handler_name):
     organization = get_organization_or_404(organization_id)
     g.organization_id = organization.id

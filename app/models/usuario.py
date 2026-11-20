@@ -45,6 +45,8 @@ class Usuario(db.Model):
     max_open_orders = db.Column(db.Integer, nullable=False, default=5, server_default="5")
     is_platform_admin = db.Column(db.Boolean, default=False, nullable=False)
     onboarding_completed = db.Column(db.Boolean, default=True, nullable=False)
+    dashboard_tour_seen = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
+    dashboard_tour_auto = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
     must_change_password = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
     security_version = db.Column(db.Integer, default=1, nullable=False)
     organization = db.relationship("Organization", backref=db.backref("usuarios", lazy=True))

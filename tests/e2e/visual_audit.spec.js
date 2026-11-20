@@ -41,6 +41,11 @@ test.beforeEach(async ({ page }) => {
     page.waitForURL(url => !url.pathname.endsWith('/login')),
     page.getByRole('button', { name: 'Entrar' }).click(),
   ]);
+  const productTour = page.locator('#zokyo-product-tour');
+  if (await productTour.count() && await productTour.evaluate(element => element.open)) {
+    await page.getByRole('button', { name: 'Pular tour' }).click();
+    await expect(productTour).not.toHaveAttribute('open', '');
+  }
 });
 
 for (const [name, path] of pages) {
@@ -126,6 +131,27 @@ test('indicador do dashboard navega para ordens', async ({ page }) => {
   await page.getByText('OS em aberto', { exact: true }).click();
   await expect(page).toHaveURL(/\/os\/?$/);
   await expect(page.locator('#content .page-title')).toHaveText('Ordens de serviço');
+});
+
+test('tour guiado avanca, salva a preferencia e pode ser revisto', async ({ page }) => {
+  await page.goto('/?tour=1');
+  const dialog = page.locator('#zokyo-product-tour');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#tour-title')).toHaveText('Boas-vindas ao Zokyo');
+  const tourAccessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(tourAccessibility.violations.filter(item => ['critical', 'serious'].includes(item.impact))).toEqual([]);
+  await page.getByRole('button', { name: 'Próximo' }).click();
+  await expect(page.locator('#tour-count')).toHaveText('Etapa 2 de 7');
+  await page.getByRole('button', { name: 'Voltar' }).click();
+  await expect(page.locator('#tour-count')).toHaveText('Etapa 1 de 7');
+  await page.getByLabel('Mostrar automaticamente ao abrir Início').check();
+  await page.getByRole('button', { name: 'Pular tour' }).click();
+  await expect(dialog).toBeVisible();
+  await page.locator('#tour-preference-form input[name="dashboard_tour_auto"]').uncheck();
+  await page.getByRole('button', { name: 'Fechar tour' }).click();
+  await expect(dialog).not.toHaveAttribute('open', '');
+  await page.goto('/');
+  await expect(dialog).not.toHaveAttribute('open', '');
 });
 
 test('menu responsivo gerencia foco e estado acessivel', async ({ page }) => {

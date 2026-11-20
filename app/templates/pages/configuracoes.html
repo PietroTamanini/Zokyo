@@ -239,6 +239,18 @@
       </form>
     </div>
   </div>
+  <div class="card settings-card tour-settings-card">
+    <div class="card-header"><div><span class="card-title">Tour guiado do sistema</span><p>Gerencie quando o guia visual aparece na sua conta.</p></div></div>
+    <div class="card-body tour-settings-body">
+      <form method="POST" action="{{ url_for('platform.tour_preference') }}" class="tour-settings-form">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="return_to" value="settings">
+        <input type="hidden" name="organization_id" value="{{ platform_org.id }}">
+        <label class="tour-settings-option"><input type="checkbox" name="dashboard_tour_auto" value="1" {% if current_user.dashboard_tour_auto %}checked{% endif %}><span><strong>Mostrar automaticamente ao abrir Início</strong><small>O tour aparecerá sempre que você entrar na dashboard.</small></span></label>
+        <div class="tour-settings-actions"><span>O guia será aberto na área desta assistência.</span><a class="btn btn-outline" href="{{ url_for('platform.company_tour', organization_id=platform_org.id, tour=1) }}">Rever tour agora</a><button class="btn btn-primary" type="submit">Salvar preferência</button></div>
+      </form>
+    </div>
+  </div>
 </div>
 
 <!-- TAB: WHATSAPP -->
