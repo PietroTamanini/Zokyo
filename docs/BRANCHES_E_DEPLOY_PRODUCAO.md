@@ -6,7 +6,7 @@
 - `prod` representa exclusivamente o código de produção do Raspberry Pi e está protegido contra pushes diretos, force-push e exclusão.
 - Mudanças chegam à produção por promoção de `develop` para `prod`; não faça commits diretos em `prod`.
 - O CI valida pushes e pull requests para `develop` e `prod`.
-- `deploy/raspberry-pi/pull-prod.sh` busca somente `refs/heads/prod` e compara o SHA. Quando o timer for habilitado, commits em `develop` nunca atualizarão o servidor.
+- `deploy/raspberry-pi/pull-prod.sh` busca somente `refs/heads/prod` e compara o SHA. Commits em `develop` nunca atualizam o servidor.
 - A branch `prod` exige PR, os três jobs (`python`, `node`, `container-security`) e resolução de conversas antes do merge. Não exige segundo aprovador, já que o repositório tem um único proprietário.
 
 ## Inicialização segura
@@ -19,4 +19,4 @@ Antes de habilitar o timer no Pi:
 2. Em cada SHA novo de `prod`, o timer cria um release isolado, salva backup cifrado, aplica migrations, reinicia o serviço e valida `/readyz`.
 3. Se o serviço não ficar saudável, o symlink do código retorna ao release anterior; o banco nunca é revertido automaticamente.
 
-O deploy é iniciado pelo próprio Pi, sem abrir outra porta pública. O workflow manual antigo de deploy Docker foi retirado porque não correspondia ao deploy nativo. O acesso ao GitHub via deploy key read-only, a simulação do fetch, a execução no-op via systemd e o timer de um minuto foram validados. O caminho de sucesso e o rollback após falha de healthcheck foram simulados em diretório descartável; não foi feito deploy de um novo código nem migration real nesta configuração.
+O deploy é iniciado pelo próprio Pi, sem abrir outra porta pública. O workflow manual antigo de deploy Docker foi retirado porque não correspondia ao deploy nativo. O acesso ao GitHub via deploy key read-only, a simulação do fetch, a execução no-op via systemd e o timer de um minuto foram validados. Mudanças apenas em testes, documentação e CI avançam o marcador sem restart; mudanças em `app`, `migrations`, `scripts`, configuração WSGI/Gunicorn ou dependências iniciam o deploy. O caminho de sucesso e o rollback após falha de healthcheck foram simulados em diretório descartável; não foi feito deploy de novo código nem migration real nesta configuração.

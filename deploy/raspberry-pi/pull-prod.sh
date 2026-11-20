@@ -41,8 +41,38 @@ git --git-dir="$GIT_DIR" cat-file -e "$deployed^{commit}" 2>/dev/null || fail "m
 git --git-dir="$GIT_DIR" merge-base --is-ancestor "$deployed" "$target" || \
   fail "prod não descende do SHA implantado; recusando force-push ou rollback implícito"
 
+runtime_paths=(
+  app
+  migrations
+  scripts
+  config.py
+  gunicorn.conf.py
+  wsgi.py
+  requirements.txt
+  requirements-prod.txt
+  requirements-prod.lock
+)
+if git --git-dir="$GIT_DIR" diff --quiet "$deployed" "$target" -- "${runtime_paths[@]}"; then
+  runtime_changed=0
+else
+  runtime_changed=1
+fi
+
 if [[ "${ZOKYO_DRY_RUN:-0}" == "1" ]]; then
-  log "SIMULAÇÃO: implantaria somente prod $target (marcador atual $deployed)."
+  if [[ "$runtime_changed" == "1" ]]; then
+    log "SIMULAÇÃO: implantaria prod $target porque arquivos de runtime mudaram."
+  else
+    log "SIMULAÇÃO: avançaria o marcador para $target sem reiniciar; runtime não mudou."
+  fi
+  exit 0
+fi
+
+if [[ "$runtime_changed" == "0" ]]; then
+  state_tmp="$STATE_FILE.tmp-$$"
+  printf '%s\n' "$target" > "$state_tmp"
+  chmod 0640 "$state_tmp"
+  mv -Tf -- "$state_tmp" "$STATE_FILE"
+  log "prod avançou para $target sem reiniciar; nenhum arquivo de runtime mudou."
   exit 0
 fi
 
