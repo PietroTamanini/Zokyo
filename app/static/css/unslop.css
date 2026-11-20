@@ -132,6 +132,48 @@ th {
 .btn-danger { background: var(--red); }
 .btn-success { background: var(--green); }
 
+/* Legacy row actions use the same semantic, theme-aware treatments. */
+.btn-nwe3,
+.btn-nwe6 {
+  color: var(--text-2);
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+}
+
+.btn-nwe4 {
+  color: var(--red-text);
+  background: var(--red-g);
+  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--border));
+}
+
+.btn-nwe5 {
+  color: var(--green);
+  background: var(--green-g);
+  border: 1px solid color-mix(in srgb, var(--green) 28%, var(--border));
+}
+
+.btn-nwe3:hover,
+.btn-nwe6:hover {
+  color: var(--text);
+  background: var(--surface3);
+  border-color: var(--border2);
+  filter: none;
+}
+
+.btn-nwe4:hover {
+  color: var(--red-text);
+  background: color-mix(in srgb, var(--red) 20%, var(--surface));
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+  filter: none;
+}
+
+.btn-nwe5:hover {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+  filter: none;
+}
+
 .stat-card:hover,
 .stat-card-static:hover {
   transform: none;

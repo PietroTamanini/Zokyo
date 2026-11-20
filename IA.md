@@ -20,6 +20,12 @@
 - Revisão Playwright do formulário sintético com o CSS real em 390, 600, 768, 900 e 1024 px: respectivamente 1, 1, 2, 2 e 4 colunas, sem overflow horizontal. Captura em `/tmp/zokyo-os-form-tablet.png`.
 - A revisão visual autenticada da rota real continua pendente por falta de credenciais E2E nesta sessão.
 
+## Ações de tabela coerentes entre temas — 2026-11-20
+
+- Ações legadas de edição e PDF deixaram o fundo âmbar/roxo sólido e passaram a usar estilo neutro; arquivar/excluir agora usa vermelho suave e marcar como pago/atualizar usa verde suave. As cores de texto acompanham os tokens de cada tema, inclusive no hover, melhorando legibilidade no claro e no escuro.
+- Revisão Playwright com os tokens e CSS reais em tema claro e escuro: cinco ações renderizadas, sem overflow; captura em `/tmp/zokyo-row-actions-light.png` e `/tmp/zokyo-row-actions-dark.png`.
+- O HTML usado foi sintético; não valida ações funcionais nem substitui a revisão autenticada das tabelas reais.
+
 ## Raiz dos subdomínios de empresas sem site publicado — 2026-11-20
 
 - Corrigido o fallback de `djtech.tamanini.dev.br/` e `respawntech.tamanini.dev.br/`: quando o tenant não tem bundle ZIP publicado (modo `builder`, `upload` sem versão ou site desabilitado), usuários anônimos vão ao login e usuários autenticados da própria empresa chegam à dashboard. A checagem central de tenant continua impedindo abrir a raiz de outra empresa com uma sessão alheia.
