@@ -1,5 +1,7 @@
 # O que falta para concluir o Zokyo
 
+**Banco de produção — 2026-11-19:** no release ativo `20261119_1a64bdd_opssearch`, `flask db heads` e `flask db current` apontam para `20261118_0068 (head)`. Executei `flask db upgrade`: nenhuma migration estava pendente. `flask db check` retornou “No new upgrade operations detected”; `/healthz` e `/readyz` confirmaram aplicação e banco disponíveis. Nenhum dado foi alterado por uma migration nesta rodada.
+
 **Continuação e publicação — 2026-11-19:** a busca global agora reconhece consultas operacionais simples de OS (atrasadas, prontas para retirada, em reparo, aguardando aprovação, em análise e recepção), sem serviço de IA externo. A busca por texto passou a omitir módulos sem permissão do usuário; antes, a tela podia incluir linhas financeiras para perfis sem `financeiro.view`. Suíte final: **1.732 testes, 13 subtestes e 3 avisos**, 100% de cobertura (**19.496 instruções e 5.028 branches**; modelos/serviços: **5.653 e 1.474**, também 100%). Ruff, Bandit HIGH e pip-audit passaram. CI `44657797567` verde. Commit `1a64bdd` publicado no Raspberry em `/home/tamanini/sites/Zokyo/releases/20261119_1a64bdd_opssearch`; sem migration. `/healthz`, `/readyz`, login DJTech e login Respawn Tech retornaram 200, o banco continua no head `20261118_0068` e `flask db check` não detectou operações. Hashes de `pages.py` e `natural_search.py` conferem com o release. Busca semântica ampla sobre clientes/peças/financeiro e geração de textos por IA seguem pendentes; o parser é intencionalmente limitado. Não foi feito login real ou teste visual autenticado nesta publicação.
 
 Também corrigi dois itens desatualizados: a página global de operação e saúde já está em `/platform/operations`, acompanhada por `/api/operations/status`; a tela tem teste de autorização/estado, e o Playwright valida CSP, acessibilidade e overflow. Isso não substitui alertas externos nem uma página pública de status.
@@ -78,6 +80,20 @@ O build local está operacional para continuar um piloto controlado, mas ainda n
 
 Continuam pendentes backup externo criptografado com restauração completa, monitoramento/alertas comprovados, homologações de integrações e validação com uma assistência real. O wildcard DNS antigo foi removido. Nesta continuação, a checagem pública via Cloudflare Access respondeu 403 por falta de sessão; validações internas no próprio Pi retornaram 200 e não substituem a confirmação externa autenticada. SSH voltou a funcionar após login no Cloudflare Access. Isso não equivale a ensaio de recuperação ou piloto operacional. Não tratar credenciais locais dev-only como segredos de produção. Use `scripts/generate_production_env.py` para preparar segredos fora do Git e [Homologação e evidências](docs/HOMOLOGACAO_EVIDENCIAS.md) para registrar testes e responsáveis.
 
+## Pendências finais para fechar o checklist
+
+O release ativo e o estado da migration estão publicados e verificados. Os itens abaixo permanecem abertos porque dependem de implementação ainda não feita, credenciais/serviços externos, execução em ambiente físico, validação de usuários ou decisão/aprovação do responsável:
+
+- **Integrações e operação externa:** credenciais/templates oficiais da Meta; homologação real de cobrança Asaas e decisão fiscal; confirmação de entrega SMTP; cópia criptografada de backup e recuperação de chaves fora do Pi; ativação do scheduler após aprovação dos envios e retenção.
+- **Assistência piloto:** atendente, técnico, proprietário e clientes para validar OS ponta a ponta, tempo de balcão, financeiro/caixa, inventário, busca em base real, PDFs em impressora, rotas móveis e usabilidade.
+- **Segurança física e recuperação:** janela com recuperação física para o reboot/kernel; acesso ao roteador para revisar encaminhamento; backup externo e simulado de desastre completo.
+- **Decisões do proprietário e revisão especializada:** domínio final, política de backup, operação manual ou WhatsApp oficial, licença, preço/impostos/moeda, SLA/suporte, controlador LGPD, termos, retenção e validade jurídica da assinatura.
+- **Implementação local restante:** lembretes recorrentes com cadência/cancelamento, assistente para orçamento/laudo, busca natural além dos estados de OS e consolidação de tokens CSS. O assistente exige escolher e operar um modelo local; lembretes precisam de regras de negócio antes de ativar envios.
+- **Material comercial:** ainda requer demonstração validada e decisões sobre concorrentes, contrato, licença, preço e suporte; não publiquei alegações competitivas sem pesquisa e validação.
+- **Revisão humana de acabamento:** revisão integral de português, telas autenticadas/dark mode em aparelhos reais, hierarquia dos formulários e leitura de tabelas com diferentes usuários.
+
+O checklist só pode ser encerrado após essas evidências e aprovações serem anexadas. O caminho operacional restante está em [GO_LIVE.md](docs/GO_LIVE.md); registre cada validação em [HOMOLOGACAO_EVIDENCIAS.md](docs/HOMOLOGACAO_EVIDENCIAS.md).
+
 ## Roadmap para superar concorrentes
 
 Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente e lucro real por OS. Novos módulos só entram quando melhorarem esses três pontos sem deixar a operação mais pesada.
@@ -139,7 +155,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Admin global, planos, assinaturas e limites implementados.
 - [x] Compose de produção com app, Redis, MariaDB, scheduler, migrate e Nginx.
 - [x] Gerador local de variáveis de produção com segredos fortes.
-- [ ] Trial, cobrança real e inadimplência homologados.
+- [~] Estrutura de trial, cobrança recorrente e inadimplência implementada; faltam credenciais, configuração e homologação comercial do gateway em produção.
 - [x] Onboarding guiado da primeira empresa implementado em 10 etapas; falta apenas homologação com usuários reais.
 - [x] Mensagens genéricas de conflito e limite de 20 criações/convites por hora/IP implantados para reduzir enumeração, preservando a unicidade global; testes focados e healthchecks passaram.
 - [x] Painel global de operação/saúde em `/platform/operations` e API restrita a admin em `/api/operations/status`; cobertura de testes da tela, alertas, autorização, CSP e acessibilidade. Não é status page pública nem monitoramento externo.
@@ -277,7 +293,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 
 ## Ordem recomendada
 
-1. [x] Salvar e publicar as correções verificadas; release `20261119_f121256` ativo e endpoints smoke test aprovados.
+1. [x] Salvar e publicar as correções verificadas; release `20261119_1a64bdd_opssearch` ativo, CI verde, health/readiness 200 e schema no head `20261118_0068`.
 2. Configurar staging com segredos, HTTPS, SMTP, alertas e WhatsApp.
 3. Configurar backup externo e provar o restore.
 4. Homologar o fluxo de OS, financeiro e PDFs com usuários reais.
