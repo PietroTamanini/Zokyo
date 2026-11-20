@@ -35,7 +35,11 @@ def index():
             return dashboard()
         return redirect(url_for("auth.login_page"))
     if not site:
-        abort(404, description="Site publico nao esta habilitado para esta empresa.")
+        user = getattr(g, "current_user", None)
+        if user and user.organization_id == organization.id:
+            from app.routes.pages import dashboard
+            return dashboard()
+        return redirect(url_for("auth.login_page"))
 
     response = send_bundle_file(site, site.site_bundle_entrypoint or "index.html")
     if response is None:

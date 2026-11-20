@@ -4,9 +4,14 @@
 
 - A dashboard organiza primeiro os alertas, atalhos de início e prioridades, deixando indicadores executivos depois dessas ações. O CSS do grupo Atendimento ganhou estados de foco/abertura mais claros e indicadores de expansão sem o caractere textual antigo.
 - Adicionado tour acessível de até sete etapas pelos módulos, atalhos, prioridades, visão executiva e ajuda. Ele aparece na primeira visita ao Início, pode ser revisto por `?tour=1` ou na central de ajuda, e a opção de exibição automática fica salva por usuário.
-- A preferência usa as colunas `usuarios.dashboard_tour_seen` e `usuarios.dashboard_tour_auto`, adicionadas pela migration `20261120_0069`; a aplicação de produção ainda depende do deploy e da migração nesse ambiente.
+- A preferência usa as colunas `usuarios.dashboard_tour_seen` e `usuarios.dashboard_tour_auto`, adicionadas pela migration `20261120_0069`; migration aplicada em produção no Raspberry Pi, banco confirmado em `20261120_0069` e `flask db check` sem divergências.
 - Configurações globais exibe a opção do tour no painel “Dashboard e alertas”; a rota `platform.company_tour` abre a dashboard da assistência selecionada para revisão pelo admin global, e usuários da assistência podem rever o tour pela central de ajuda.
 - Auditoria visual Playwright local: desktop 33 aprovados e um caso mobile-only ignorado; compacto/celular/tablet/desktop largo totalizaram 132 aprovados e quatro casos de viewport ignorados. Foram percorridas 25 páginas com checagem de runtime, respostas 5xx, overflow horizontal e axe. Teste adicional validou a acessibilidade do modal do tour. Suíte completa: 1.737 testes e 13 subtestes passaram; cobertura geral 100% (19.543 instruções / 5.034 branches) e modelos/serviços 100% (5.658 / 1.474).
+
+## Raiz dos subdomínios de empresas sem site publicado — 2026-11-20
+
+- Corrigido o fallback de `djtech.tamanini.dev.br/` e `respawntech.tamanini.dev.br/`: sem site público habilitado, usuários anônimos vão ao login e usuários autenticados da própria empresa chegam à dashboard. A checagem central de tenant continua impedindo abrir a raiz de outra empresa com uma sessão alheia.
+- Teste com dois tenants e sessões independentes validou redirecionamento anônimo, dashboard do tenant correspondente e bloqueio de acesso cruzado. `tests/test_tenant_sites.py`: 18 testes e 3 subtestes aprovados. Ainda depende de CI e publicação do commit desta correção.
 
 ## Dashboard, desempenho e ajuda contextual — 2026-11-19
 

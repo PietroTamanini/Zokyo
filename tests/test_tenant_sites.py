@@ -11,6 +11,7 @@ Cobre:
 - Empresas diferentes nao acessam ambientes umas das outras
 """
 import os
+import re
 import tempfile
 import uuid
 
@@ -21,7 +22,7 @@ import unittest
 
 from app import create_app
 from app.extensions import db
-from app.models import Organization, TenantSite
+from app.models import Configuracao, Organization, TenantSite, Usuario
 from app.services.domain_resolution import (
     DomainResolutionError,
     is_valid_host,
@@ -178,6 +179,55 @@ class TenantSiteResolutionTestCase(unittest.TestCase):
             organization, site_ret = get_public_site_by_host("alpha.tamanini.dev.br")
             self.assertIsNotNone(organization)
             self.assertIsNone(site_ret)
+
+    def test_raiz_do_tenant_sem_site_publicado_abre_o_sistema_com_isolamento(self):
+        with self.app.app_context():
+            site = TenantSite.query.filter_by(organization_id=self.ids["org_a_id"]).one()
+            site.site_enabled = False
+            db.session.add_all([
+                Configuracao(organization_id=self.ids["org_a_id"]),
+                Configuracao(organization_id=self.ids["org_b_id"]),
+            ])
+            alpha_user = Usuario(
+                organization_id=self.ids["org_a_id"], nome="Alpha", email="alpha@test.example",
+                nivel="admin", ativo=True,
+            )
+            beta_user = Usuario(
+                organization_id=self.ids["org_b_id"], nome="Beta", email="beta@test.example",
+                nivel="admin", ativo=True,
+            )
+            alpha_user.set_senha("Senha!123")
+            beta_user.set_senha("Senha!123")
+            db.session.add_all([alpha_user, beta_user])
+            db.session.commit()
+
+        client = self.app.test_client()
+        host = "https://alpha.tamanini.dev.br"
+        anonymous = client.get("/", base_url=host, follow_redirects=False)
+        self.assertEqual(anonymous.status_code, 302)
+        self.assertTrue(anonymous.headers["Location"].endswith("/login"))
+
+        login_page = client.get("/login", base_url=host)
+        csrf_token = re.search(rb'name="_csrf_token" value="([^"]+)"', login_page.data).group(1).decode()
+        login = client.post("/login", base_url=host, data={
+            "email": "alpha@test.example", "senha": "Senha!123", "_csrf_token": csrf_token,
+        })
+        self.assertEqual(login.status_code, 302)
+        same_tenant = client.get("/", base_url=host)
+        self.assertEqual(same_tenant.status_code, 200, same_tenant.headers.get("Location"))
+        self.assertIn(b"In\xc3\xadcio", same_tenant.data)
+
+        other_client = self.app.test_client()
+        beta_host = "https://beta.tamanini.dev.br"
+        beta_login_page = other_client.get("/login", base_url=beta_host)
+        beta_csrf = re.search(rb'name="_csrf_token" value="([^"]+)"', beta_login_page.data).group(1).decode()
+        beta_login = other_client.post("/login", base_url=beta_host, data={
+            "email": "beta@test.example", "senha": "Senha!123", "_csrf_token": beta_csrf,
+        })
+        self.assertEqual(beta_login.status_code, 302)
+        other_tenant = other_client.get("/", base_url=host)
+        self.assertEqual(other_tenant.status_code, 302)
+        self.assertTrue(other_tenant.headers["Location"].endswith("/login"))
 
     def test_empresa_diferente_nao_acessa_site_da_outra(self):
         with self.app.app_context():
