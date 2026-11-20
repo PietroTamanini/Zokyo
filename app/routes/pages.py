@@ -87,6 +87,7 @@ from app.services.financial_analytics import (
     period_financial_summary,
 )
 from app.services.inventory import record_movement
+from app.services.natural_search import order_search_intent
 from app.services.order_assignment import assign_open_orders, auto_assign_open_orders
 from app.services.purchase_requests import (
     create_purchase_request,
@@ -882,162 +883,121 @@ def zokyo_pesquisar():
     q = sanitize_text(termo, max_length=120).strip()
     digitos = "".join(ch for ch in q if ch.isdigit())
     rows = []
+    usuario = db.session.get(Usuario, session.get("usuario_id"))
+    intent = order_search_intent(q) if q else None
+
+    def allowed(permission):
+        return has_permission(usuario, permission)
+
     if q:
-        cliente_filters = [
-            _ilike(Cliente.nome, q),
-            _ilike(Cliente.telefone, q),
-            _ilike(Cliente.email, q),
-        ]
-        if digitos:
-            cliente_filters.extend([
-                Cliente.cpf.ilike(f"%{digitos}%"),
-                Cliente.cnpj.ilike(f"%{digitos}%"),
-                Cliente.telefone.ilike(f"%{digitos}%"),
-            ])
-        clientes = Cliente.query.filter(db.or_(*cliente_filters)).order_by(Cliente.nome).limit(10).all()
-        rows.extend({
-            "tipo": "Cliente",
-            "codigo": f"C{item.id:04d}",
-            "nome": item.nome,
-            "detalhe": item.documento or item.telefone or item.email or "-",
-            "acao": "Abrir",
-            "acao_url": url_for("pages.clientes", q=item.nome),
-        } for item in clientes)
+        if intent and allowed("os.view"):
+            query = OrdemServico.query.join(Cliente).filter(
+                OrdemServico.deletado_em.is_(None),
+                OrdemServico.baixada_em.is_(None),
+            )
+            if intent["status"]:
+                query = query.filter(OrdemServico.status == intent["status"])
+            if intent["overdue"]:
+                query = query.filter(
+                    OrdemServico.data_prev.is_not(None),
+                    OrdemServico.data_prev < datetime.now(),
+                    OrdemServico.status.notin_(("entregue", "cancelado")),
+                )
+            ordens = query.order_by(OrdemServico.data_prev.asc(), OrdemServico.data_entrada.desc()).limit(50).all()
+            rows.extend({
+                "tipo": "OS",
+                "codigo": f"OS{item.id:04d}",
+                "nome": item.cliente.nome if item.cliente else "-",
+                "detalhe": " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part) or "-",
+                "acao": "Abrir",
+                "acao_url": url_for("pages.os_detalhe", id=item.id),
+            } for item in ordens)
+        elif not intent:
+            def add_results(permission, query_factory, serializer):
+                if allowed(permission):
+                    rows.extend(serializer(item) for item in query_factory())
 
-        produtos = _pecas_ativas_query().filter(db.or_(
-            _ilike(Peca.nome, q),
-            _ilike(Peca.codigo, q),
-            _ilike(Peca.categoria, q),
-            _ilike(Peca.localizacao, q),
-        )).order_by(Peca.nome).limit(10).all()
-        rows.extend({
-            "tipo": "Produto",
-            "codigo": item.codigo or f"P{item.id:04d}",
-            "nome": item.nome,
-            "detalhe": item.categoria or item.localizacao or "-",
-            "acao": "Abrir",
-            "acao_url": url_for("pages.estoque", q=item.nome),
-        } for item in produtos)
+            cliente_filters = [_ilike(Cliente.nome, q), _ilike(Cliente.telefone, q), _ilike(Cliente.email, q)]
+            if digitos:
+                cliente_filters.extend([Cliente.cpf.ilike(f"%{digitos}%"), Cliente.cnpj.ilike(f"%{digitos}%"), Cliente.telefone.ilike(f"%{digitos}%")])
+            add_results("clientes.view", lambda: Cliente.query.filter(db.or_(*cliente_filters)).order_by(Cliente.nome).limit(10).all(), lambda item: {
+                "tipo": "Cliente", "codigo": f"C{item.id:04d}", "nome": item.nome,
+                "detalhe": item.documento or item.telefone or item.email or "-", "acao": "Abrir",
+                "acao_url": url_for("pages.clientes", q=item.nome),
+            })
 
-        os_filters = [
-            _ilike(Cliente.nome, q),
-            _ilike(Cliente.telefone, q),
-            _ilike(OrdemServico.tipo_aparelho, q),
-            _ilike(OrdemServico.marca, q),
-            _ilike(OrdemServico.modelo, q),
-            _ilike(OrdemServico.numero_serie, q),
-            _ilike(OrdemServico.defeito_alegado, q),
-            _ilike(OrdemServico.defeito_encontrado, q),
-            _ilike(OrdemServico.solucao, q),
-            _ilike(OrdemServico.observacoes, q),
-        ]
-        if digitos:
-            os_filters.extend([
-                OrdemServico.numero == int(digitos),
-                Cliente.cpf.ilike(f"%{digitos}%"),
-                Cliente.cnpj.ilike(f"%{digitos}%"),
-                Cliente.telefone.ilike(f"%{digitos}%"),
-            ])
-        ordens = (
-            OrdemServico.query
-            .join(Cliente)
-            .filter(OrdemServico.deletado_em.is_(None))
-            .filter(db.or_(*os_filters))
-            .order_by(OrdemServico.data_entrada.desc())
-            .limit(10)
-            .all()
-        )
-        rows.extend({
-            "tipo": "OS",
-            "codigo": f"OS{item.id:04d}",
-            "nome": item.cliente.nome if item.cliente else "-",
-            "detalhe": " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part) or "-",
-            "acao": "Abrir",
-            "acao_url": url_for("pages.os_detalhe", id=item.id),
-        } for item in ordens)
+            add_results("estoque.view", lambda: _pecas_ativas_query().filter(db.or_(
+                _ilike(Peca.nome, q), _ilike(Peca.codigo, q), _ilike(Peca.categoria, q), _ilike(Peca.localizacao, q),
+            )).order_by(Peca.nome).limit(10).all(), lambda item: {
+                "tipo": "Produto", "codigo": item.codigo or f"P{item.id:04d}", "nome": item.nome,
+                "detalhe": item.categoria or item.localizacao or "-", "acao": "Abrir",
+                "acao_url": url_for("pages.estoque", q=item.nome),
+            })
 
-        fornecedores = Fornecedor.query.filter(db.or_(
-            _ilike(Fornecedor.nome, q),
-            _ilike(Fornecedor.email, q),
-            _ilike(Fornecedor.telefone, q),
-            _ilike(Fornecedor.cidade, q),
-            Fornecedor.cnpj.ilike(f"%{digitos}%") if digitos else False,
-        )).order_by(Fornecedor.nome).limit(8).all()
-        rows.extend({
-            "tipo": "Fornecedor",
-            "codigo": f"F{item.id:04d}",
-            "nome": item.nome,
-            "detalhe": item.telefone or item.email or item.cidade or "-",
-            "acao": "Abrir",
-            "acao_url": url_for("pages.fornecedores", q=item.nome),
-        } for item in fornecedores)
+            os_filters = [
+                _ilike(Cliente.nome, q), _ilike(Cliente.telefone, q), _ilike(OrdemServico.tipo_aparelho, q),
+                _ilike(OrdemServico.marca, q), _ilike(OrdemServico.modelo, q), _ilike(OrdemServico.numero_serie, q),
+                _ilike(OrdemServico.defeito_alegado, q), _ilike(OrdemServico.defeito_encontrado, q),
+                _ilike(OrdemServico.solucao, q), _ilike(OrdemServico.observacoes, q),
+            ]
+            if digitos:
+                os_filters.extend([OrdemServico.numero == int(digitos), Cliente.cpf.ilike(f"%{digitos}%"), Cliente.cnpj.ilike(f"%{digitos}%"), Cliente.telefone.ilike(f"%{digitos}%")])
+            add_results("os.view", lambda: OrdemServico.query.join(Cliente).filter(
+                OrdemServico.deletado_em.is_(None), db.or_(*os_filters),
+            ).order_by(OrdemServico.data_entrada.desc()).limit(10).all(), lambda item: {
+                "tipo": "OS", "codigo": f"OS{item.id:04d}", "nome": item.cliente.nome if item.cliente else "-",
+                "detalhe": " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part) or "-",
+                "acao": "Abrir", "acao_url": url_for("pages.os_detalhe", id=item.id),
+            })
 
-        servicos = _servicos_ativos_query().filter(db.or_(
-            _ilike(DefeitoPadrao.tipo_aparelho, q),
-            _ilike(DefeitoPadrao.sintoma, q),
-            _ilike(DefeitoPadrao.causa, q),
-            _ilike(DefeitoPadrao.solucao, q),
-        )).order_by(DefeitoPadrao.tipo_aparelho, DefeitoPadrao.sintoma).limit(8).all()
-        rows.extend({
-            "tipo": "Serviço",
-            "codigo": f"S{item.id:04d}",
-            "nome": item.sintoma,
-            "detalhe": item.tipo_aparelho or item.causa or "-",
-            "acao": "Abrir",
-            "acao_url": url_for("pages.servicos", q=item.sintoma),
-        } for item in servicos)
+            add_results("fornecedores.view", lambda: Fornecedor.query.filter(db.or_(
+                _ilike(Fornecedor.nome, q), _ilike(Fornecedor.email, q), _ilike(Fornecedor.telefone, q),
+                _ilike(Fornecedor.cidade, q), Fornecedor.cnpj.ilike(f"%{digitos}%") if digitos else False,
+            )).order_by(Fornecedor.nome).limit(8).all(), lambda item: {
+                "tipo": "Fornecedor", "codigo": f"F{item.id:04d}", "nome": item.nome,
+                "detalhe": item.telefone or item.email or item.cidade or "-", "acao": "Abrir",
+                "acao_url": url_for("pages.fornecedores", q=item.nome),
+            })
 
-        laudos = (
-            LaudoTecnico.query
-            .join(Cliente, LaudoTecnico.cliente_id == Cliente.id)
-            .join(OrdemServico, LaudoTecnico.os_id == OrdemServico.id)
-            .filter(db.or_(
-                _ilike(LaudoTecnico.numero, q),
-                _ilike(LaudoTecnico.tecnico_responsavel_nome, q),
-                _ilike(LaudoTecnico.diagnostico_tecnico, q),
-                _ilike(Cliente.nome, q),
-                _ilike(OrdemServico.marca, q),
-                _ilike(OrdemServico.modelo, q),
-                _ilike(OrdemServico.numero_serie, q),
+            add_results("servicos.view", lambda: _servicos_ativos_query().filter(db.or_(
+                _ilike(DefeitoPadrao.tipo_aparelho, q), _ilike(DefeitoPadrao.sintoma, q),
+                _ilike(DefeitoPadrao.causa, q), _ilike(DefeitoPadrao.solucao, q),
+            )).order_by(DefeitoPadrao.tipo_aparelho, DefeitoPadrao.sintoma).limit(8).all(), lambda item: {
+                "tipo": "Serviço", "codigo": f"S{item.id:04d}", "nome": item.sintoma,
+                "detalhe": item.tipo_aparelho or item.causa or "-", "acao": "Abrir",
+                "acao_url": url_for("pages.servicos", q=item.sintoma),
+            })
+
+            add_results("laudos.view", lambda: LaudoTecnico.query.join(
+                Cliente, LaudoTecnico.cliente_id == Cliente.id,
+            ).join(OrdemServico, LaudoTecnico.os_id == OrdemServico.id).filter(db.or_(
+                _ilike(LaudoTecnico.numero, q), _ilike(LaudoTecnico.tecnico_responsavel_nome, q),
+                _ilike(LaudoTecnico.diagnostico_tecnico, q), _ilike(Cliente.nome, q),
+                _ilike(OrdemServico.marca, q), _ilike(OrdemServico.modelo, q), _ilike(OrdemServico.numero_serie, q),
                 Cliente.cpf.ilike(f"%{digitos}%") if digitos else False,
                 Cliente.cnpj.ilike(f"%{digitos}%") if digitos else False,
-            ))
-            .order_by(LaudoTecnico.criado_em.desc())
-            .limit(8)
-            .all()
-        )
-        rows.extend({
-            "tipo": "Laudo",
-            "codigo": item.numero or f"L{item.id:04d}",
-            "nome": item.cliente.nome if item.cliente else "Cliente",
-            "detalhe": LAUDO_STATUS_LABELS.get(item.status, item.status),
-            "acao": "Abrir",
-            "acao_url": url_for("laudos.detalhe", id=item.id),
-        } for item in laudos)
+            )).order_by(LaudoTecnico.criado_em.desc()).limit(8).all(), lambda item: {
+                "tipo": "Laudo", "codigo": item.numero or f"L{item.id:04d}",
+                "nome": item.cliente.nome if item.cliente else "Cliente",
+                "detalhe": LAUDO_STATUS_LABELS.get(item.status, item.status), "acao": "Abrir",
+                "acao_url": url_for("laudos.detalhe", id=item.id),
+            })
 
-        transacoes = Transacao.query.filter(db.or_(
-            _ilike(Transacao.descricao, q),
-            _ilike(Transacao.categoria, q),
-            _ilike(Transacao.forma_pagamento, q),
-            _ilike(Transacao.conciliacao_ref, q),
-        )).order_by(
-            Transacao.criado_em.desc()
-        ).limit(8).all()
-        rows.extend({
-            "tipo": "Financeiro",
-            "codigo": f"L{item.id:04d}",
-            "nome": item.descricao,
-            "detalhe": f"{item.tipo} / {item.status}",
-            "acao": "Abrir",
-            "acao_url": url_for("pages.financeiro", q=item.descricao),
-        } for item in transacoes)
+            add_results("financeiro.view", lambda: Transacao.query.filter(db.or_(
+                _ilike(Transacao.descricao, q), _ilike(Transacao.categoria, q),
+                _ilike(Transacao.forma_pagamento, q), _ilike(Transacao.conciliacao_ref, q),
+            )).order_by(Transacao.criado_em.desc()).limit(8).all(), lambda item: {
+                "tipo": "Financeiro", "codigo": f"L{item.id:04d}", "nome": item.descricao,
+                "detalhe": f"{item.tipo} / {item.status}", "acao": "Abrir",
+                "acao_url": url_for("pages.financeiro", q=item.descricao),
+            })
 
     return render_template(
         "pages/zokyo_modulo.html",
         active="pesquisa",
         title="Pesquisa",
         breadcrumb="Pesquisa",
-        subtitle="Busca global do sistema.",
+        subtitle=(f"Filtro reconhecido: {intent['label']}." if intent else "Busca por texto ou por frase: OS atrasadas, OS prontas para retirada, OS em reparo ou OS aguardando aprovação."),
         empty="Informe um termo para pesquisar." if not q else "Nenhum resultado encontrado.",
         search=q,
         search_name="termo",

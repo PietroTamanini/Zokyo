@@ -1,5 +1,9 @@
 # O que falta para concluir o Zokyo
 
+**Continuação local — 2026-11-19:** a busca global agora reconhece consultas operacionais simples de OS (atrasadas, prontas para retirada, em reparo, aguardando aprovação, em análise e recepção), sem serviço de IA externo. A busca por texto passou a omitir módulos sem permissão do usuário; antes, a tela podia incluir linhas financeiras para perfis sem `financeiro.view`. Suíte final: **1.732 testes, 13 subtestes e 3 avisos**, 100% de cobertura (**19.496 instruções e 5.028 branches**; modelos/serviços: **5.653 e 1.474**, também 100%). Ruff e Bandit HIGH passaram. A busca semântica ampla sobre clientes/peças/financeiro e geração de textos por IA seguem pendentes; o parser é intencionalmente limitado e não infere respostas livres.
+
+Também corrigi dois itens desatualizados: a página global de operação e saúde já está em `/platform/operations`, acompanhada por `/api/operations/status`; a tela tem teste de autorização/estado, e o Playwright valida CSP, acessibilidade e overflow. Isso não substitui alertas externos nem uma página pública de status.
+
 **Validação local — 2026-11-19:** suíte completa em Python 3.14 antes dos últimos três casos do proxy: **1.717 aprovados, 13 subtestes, 3 avisos, 486,22 s**. A cobertura combinada com retestes direcionados ficou em **100%: 19.475 instruções e 5.018 branches**. A CI de `5afb772` havia apontado 99,44%; acrescentei testes para rotas de senha temporária, resolução de tenant, chaves protegidas, entrypoints de backup/restore e proxy do Respawn. O proxy aceita somente `PANEL_API` HTTP/HTTPS; URLs `file://`, sem host ou malformadas são recusadas sem chamada upstream. A consulta sintética revelou divergência entre o limite da API (10 dígitos) e a página/proxy (20); alinhei página, JavaScript e proxy em 10 dígitos, e 26 testes focados passaram. Publicado em `/opt/respawn-tech/public/releases/20261119T185222Z_oslimit`; o formulário público agora entrega `maxlength=10`, a página e home respondem 200 e o serviço não registra erros recentes. Consulta pública sintética com 11 dígitos retorna 400; com 10 dígitos e documento válido de teste retorna 404 esperado (OS inexistente). Não foi possível testar um resultado real de sucesso sem dados de cliente. A suíte completa Python 3.13 anterior passou com 1.687 testes; após estes ajustes, **79 testes focados passaram em Python 3.13**. A CI Python 3.11 do commit `66a7faa` confirmou o total integral: 1.721 testes aprovados, cobertura 100% em 19.475 instruções e 5.018 branches.
 
 **Verificação CI e produção — 2026-11-19:** workflow `44630218456` concluído com sucesso em todos os jobs: 1.721 testes, 13 subtestes, cobertura de 100% (19.475 instruções e 5.018 branches), migrations/readiness, upgrade limpo MariaDB, concorrência, carga (200 requisições, 0 erros; média 64,1 ms, p95 121,6 ms), templates, secret scan, Node e scanner de imagem. Os workflows posteriores `44639526136` (commit `40bbc07`, correção do teste E2E) e `44639916197` (commit `4a6cdfb`, documentação) também terminaram verdes. Playwright público: 20/20 aprovados em cinco viewports; Axe adicional Respawn/Tamanini: 9/9 sem violações sérias/críticas. Revalidação de agora: Zokyo health, logins DJTech/Respawn e site/consulta Respawn deram HTTP 200; serviços Zokyo, Respawn, Nginx, MariaDB, Redis e Cloudflare Tunnel estão ativos no Pi.
@@ -127,7 +131,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] PWA responsivo com auditoria visual em múltiplos viewports.
 - [x] Templates de laudo por equipamento/serviço, seleção automática e fotos obrigatórias por perfil. [Regras e evidências](docs/MODELOS_LAUDO.md); homologação dos textos e impressão continua pendente.
 - [ ] Assistente de texto para orçamento/laudo com revisão humana.
-- [ ] Busca operacional em linguagem natural sobre OS, clientes, peças e financeiro.
+- [~] Busca operacional local reconhece frases simples de status de OS e a busca textual respeita permissões; falta ampliar filtros por clientes/peças/financeiro sem inferências imprecisas.
 - [ ] NFS-e/NF-e ou integração fiscal definida.
 
 ### E. SaaS comercial
@@ -138,7 +142,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [ ] Trial, cobrança real e inadimplência homologados.
 - [x] Onboarding guiado da primeira empresa implementado em 10 etapas; falta apenas homologação com usuários reais.
 - [x] Mensagens genéricas de conflito e limite de 20 criações/convites por hora/IP implantados para reduzir enumeração, preservando a unicidade global; testes focados e healthchecks passaram.
-- [ ] Página de status/saúde operacional para suporte.
+- [x] Painel global de operação/saúde em `/platform/operations` e API restrita a admin em `/api/operations/status`; cobertura de testes da tela, alertas, autorização, CSP e acessibilidade. Não é status page pública nem monitoramento externo.
 - [ ] Materiais comerciais: demonstração, comparação com concorrentes, contrato e política de suporte.
 
 ## 1. Bloqueadores de produção

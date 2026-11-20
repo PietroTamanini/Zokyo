@@ -898,6 +898,40 @@ def test_pesquisa_global_encontra_fluxos_principais(tmp_path):
         assert esperado in html
 
 
+def test_pesquisa_por_frase_reconhece_intencoes_de_os_e_filtra_por_permissao(tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, ordem_id)
+        order.status = "em_reparo"
+        order.data_prev = datetime.now() - timedelta(days=1)
+        db.session.commit()
+
+    overdue = client.get("/pesquisar?termo=Mostre+as+OS+atrasadas").get_data(as_text=True)
+    repair = client.get("/pesquisar?termo=OS+em+reparo").get_data(as_text=True)
+    assert "OS0001" in overdue and "OS0001" in repair
+    assert "Filtro reconhecido: OS atrasadas" in overdue
+
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.nivel = "consulta"
+        db.session.commit()
+    finance = client.get("/pesquisar?termo=Entrada").get_data(as_text=True)
+    assert "Financeiro" not in finance
+
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.permissoes_negadas = ["os.view"]
+        db.session.commit()
+    hidden_orders = client.get("/pesquisar?termo=OS+em+reparo").get_data(as_text=True)
+    assert "OS0001" not in hidden_orders
+
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.permissoes_negadas = ["pesquisa.view"]
+        db.session.commit()
+    assert client.get("/pesquisar?termo=Cliente").status_code == 403
+
+
 def test_logout_legado_exige_post_para_encerrar_sessao(tmp_path):
     _app, client, _ordem_id = _make_pages_client(tmp_path)
 
