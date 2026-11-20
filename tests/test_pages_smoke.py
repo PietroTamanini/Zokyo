@@ -151,6 +151,26 @@ def test_os_baixada_some_da_lista_principal_e_pode_restaurar(tmp_path):
     assert b"#0001" in client.get("/os").data
 
 
+def test_dashboard_help_menu_and_module_guides_render(tmp_path):
+    _app, client, _order_id = _make_pages_client(tmp_path)
+    response = client.get("/app")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "Como usar o Zokyo" in html
+    assert "Atendimento e OS" in html
+    assert "Estoque e compras" in html
+    assert "Financeiro e caixa" in html
+    help_response = client.get("/ajuda")
+    assert help_response.status_code == 200
+    help_html = help_response.get_data(as_text=True)
+    assert 'id="clientes"' in help_html
+    assert 'id="estoque"' in help_html
+    assert 'id="financeiro"' in help_html
+    assert 'id="agenda"' in help_html
+    assert 'id="relatorios"' in help_html
+    assert "Portal do cliente e notificações" in help_html
+
+
 def test_os_baixadas_filtros_rapidos_pelo_cliente_e_operacao(tmp_path):
     app, client, ordem_id = _make_pages_client(tmp_path)
     archived = _post(client, f"/os/{ordem_id}/baixar", {})

@@ -7,7 +7,7 @@ from test_completion_routes import env as env
 from app.extensions import db
 from app.models import InventoryLot, OrdemServico, Organization, Peca, Transacao, Usuario, os_pecas
 from app.services.executive_dashboard import stock_expiry
-from app.services.financial_analytics import most_performed_services
+from app.services.financial_analytics import most_performed_services, most_used_parts_for_period
 
 
 def test_stock_expiry_excludes_empty_inactive_foreign_or_inconsistent_lots(env):
@@ -61,6 +61,28 @@ def test_parts_ranking_counts_units_and_ignores_cross_tenant_associations(env):
     html = client.get("/app").get_data(as_text=True)
     assert "Mais utilizada — 8 unidade(s)" in html
     assert "Segredo" not in html
+
+
+def test_period_parts_ranking_uses_half_open_dates_and_tenant_scope(env):
+    app, _client, order_id = env
+    start = datetime(2026, 11, 1)
+    end = datetime(2026, 12, 1)
+    with app.app_context():
+        db.session.add(Organization(id=2, nome="Outra", slug="ranking-period-other"))
+        db.session.flush()
+        order = db.session.get(OrdemServico, order_id)
+        order.data_entrada = start
+        part = Peca.query.one()
+        foreign = Peca(organization_id=2, nome="Peça alheia", quantidade=10)
+        db.session.add(foreign)
+        db.session.flush()
+        db.session.execute(os_pecas.insert().values(os_id=order_id, peca_id=part.id,
+            quantidade=4, valor_unitario=1, custo_unitario=1))
+        db.session.execute(os_pecas.insert().values(os_id=order_id, peca_id=foreign.id,
+            quantidade=99, valor_unitario=1, custo_unitario=1))
+        db.session.commit()
+        assert most_used_parts_for_period(1, start, end) == [{"nome": part.nome, "quantidade": 4}]
+        assert most_used_parts_for_period(1, end, end + timedelta(days=1)) == []
 
 
 def test_productivity_average_uses_real_departure_and_ignores_cancelled_archived_workload(env, monkeypatch):

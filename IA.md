@@ -1,5 +1,12 @@
 # Memória técnica do Zokyo para IAs
 
+## Dashboard, desempenho e ajuda contextual — 2026-11-19
+
+- A dashboard passou a consultar somente os quatro campos usados no indicador de tempo médio, sem carregar entidades completas de OS nem clientes associados. O ranking de peças por período agora agrega diretamente no banco e filtra tenant e intervalo semiaberto; a contagem de estoque crítico deixou de executar duas vezes.
+- Adicionado menu expansível “Como usar o Zokyo” na dashboard, com atalhos para guias de clientes/equipamentos, OS, estoque, financeiro, agenda e relatórios. A central de ajuda ganhou guias curtos para rotinas de atendimento, equipe, relatórios e portal/notificações, com ajustes de hierarquia visual e layout responsivo.
+- Benchmark local com banco sintético isolado (SQLite de teste; 500 clientes, 2.000 OS, 300 peças e 4.000 transações; 20 respostas por rodada): dashboard mediu 94/104 ms na revisão anterior e 69/59 ms na atual. A mediana das médias caiu de ~99 ms para ~64 ms (aprox. 36%), mas a variação por execução é material; isto não representa MariaDB nem carga de produção.
+- Validação local: suíte integral **1.734 testes aprovados, 13 subtestes, 3 avisos**; cobertura geral e de modelos/serviços em **100%**; Ruff, `compileall`, Bandit e `git diff --check` aprovados. `pip-audit` está em execução neste momento. Não há Chromium nem credenciais E2E configuradas neste checkout, então não foi possível executar inspeção visual autenticada em navegador. A alteração ainda não foi publicada em produção.
+
 ## Busca operacional local e revisão de permissões — 2026-11-19
 
 A busca global `/pesquisar` ganhou interpretação determinística para frases comuns sobre status de OS: atrasadas/vencidas, prontas para retirada, em reparo, aguardando aprovação, em análise e na recepção. A normalização ignora acentos, caixa e alguns prefixos como “mostre”, “buscar” e “listar”; frases não suportadas continuam busca textual comum. Não há chamada a modelo nem promessa de compreensão geral. Testes cobrem sinônimos, recusa de palpites, resultado por status e perfis sem permissão de financeiro, OS e pesquisa.

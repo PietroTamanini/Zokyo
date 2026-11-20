@@ -4,8 +4,31 @@
 
 {% block content %}
 <div class="zokyo-dashboard-title">
-  <div class="bemv">Início</div>
-  <div class="page-sub">Atendimento do dia em poucos passos, com os atalhos mais usados primeiro.</div>
+  <div class="dashboard-heading-row">
+    <div>
+      <div class="bemv">Início</div>
+      <div class="page-sub">Atendimento do dia em poucos passos, com os atalhos mais usados primeiro.</div>
+    </div>
+    <details class="dashboard-help">
+      <summary><svg class="ui-icon" aria-hidden="true"><use href="#i-help"></use></svg><span>Como usar o Zokyo</span></summary>
+      <div class="dashboard-help-popover">
+        <div class="dashboard-help-intro"><strong>Guia rápido</strong><span>Escolha uma rotina para ver por onde começar.</span></div>
+        <a href="{{ url_for('pages.ajuda') }}#rotina-os"><span><strong>Atendimento e OS</strong><small>Cliente, checklist, orçamento, reparo e entrega</small></span><b aria-hidden="true">›</b></a>
+        <a href="{{ url_for('pages.ajuda') }}#clientes"><span><strong>Clientes e equipamentos</strong><small>Cadastro, aparelhos e histórico</small></span><b aria-hidden="true">›</b></a>
+        {% if can_permission('estoque.view') %}
+        <a href="{{ url_for('pages.ajuda') }}#estoque"><span><strong>Estoque e compras</strong><small>Peças, movimentações e reposição</small></span><b aria-hidden="true">›</b></a>
+        {% endif %}
+        {% if dashboard_finance %}
+        <a href="{{ url_for('pages.ajuda') }}#financeiro"><span><strong>Financeiro e caixa</strong><small>Recebimentos, cobranças e relatórios</small></span><b aria-hidden="true">›</b></a>
+        {% endif %}
+        <a href="{{ url_for('pages.ajuda') }}#agenda"><span><strong>Agenda e serviços externos</strong><small>Agendamentos, coletas e rotas</small></span><b aria-hidden="true">›</b></a>
+        {% if can_permission('relatorios.view') %}
+        <a href="{{ url_for('pages.ajuda') }}#relatorios"><span><strong>Relatórios</strong><small>Períodos, produtividade e exportação</small></span><b aria-hidden="true">›</b></a>
+        {% endif %}
+        <a class="dashboard-help-all" href="{{ url_for('pages.ajuda') }}">Abrir central de ajuda <span aria-hidden="true">→</span></a>
+      </div>
+    </details>
+  </div>
 </div>
 
 {% if alertas %}

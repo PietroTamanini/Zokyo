@@ -7,6 +7,65 @@
   margin-bottom: 18px;
 }
 
+.dashboard-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.dashboard-help { position: relative; z-index: 5; }
+.dashboard-help summary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 42px; padding: 0 15px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-sm); cursor: pointer; font-size: 13px; font-weight: 750;
+  list-style: none;
+}
+.dashboard-help summary::-webkit-details-marker { display: none; }
+.dashboard-help summary:hover, .dashboard-help[open] summary { border-color: var(--blue); color: var(--blue); }
+.dashboard-help summary .ui-icon { width: 17px; height: 17px; }
+.dashboard-help-popover {
+  position: absolute; top: calc(100% + 9px); right: 0; width: min(360px, calc(100vw - 32px));
+  padding: 8px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface); box-shadow: 0 20px 50px rgba(15,23,42,.18);
+}
+.dashboard-help-intro { display: grid; gap: 3px; padding: 11px 12px 13px; }
+.dashboard-help-intro strong { color: var(--text); font-size: 14px; }
+.dashboard-help-intro span { color: var(--text-3); font-size: 12px; line-height: 1.4; }
+.dashboard-help-popover > a:not(.dashboard-help-all) {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none;
+}
+.dashboard-help-popover > a:not(.dashboard-help-all):hover { background: var(--surface2); }
+.dashboard-help-popover > a span { display: grid; gap: 3px; min-width: 0; }
+.dashboard-help-popover > a strong { font-size: 12px; }
+.dashboard-help-popover > a small { color: var(--text-3); font-size: 11px; line-height: 1.35; }
+.dashboard-help-popover > a b { color: var(--text-3); font-size: 20px; font-weight: 500; }
+.dashboard-help-popover .dashboard-help-all {
+  display: flex; justify-content: space-between; align-items: center; margin-top: 5px;
+  padding: 11px 12px; border-top: 1px solid var(--border); color: var(--blue);
+  font-size: 12px; font-weight: 750; text-decoration: none;
+}
+.help-page-header {
+  padding: 24px 26px; border: 1px solid var(--border); border-radius: 12px;
+  background: radial-gradient(ellipse at 90% 0%, color-mix(in srgb, var(--blue) 10%, transparent), transparent 48%), var(--surface);
+}
+.help-eyebrow, .help-guide-label { color: var(--blue); font-size: 10px; font-weight: 850; letter-spacing: .1em; }
+.help-page-header .page-title { margin: 6px 0; }
+.help-guide-card { padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.help-guide-card > strong { display: block; margin-top: 7px; color: var(--text); font-size: 15px; }
+.help-guide-card ol { padding-left: 20px; color: var(--text-2); font-size: 13px; line-height: 1.65; }
+.help-guide-card li + li { margin-top: 6px; }
+
+@media (max-width: 640px) {
+  .dashboard-heading-row { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .dashboard-help { width: 100%; }
+  .dashboard-help summary { width: 100%; justify-content: flex-start; }
+  .dashboard-help-popover { left: 0; right: auto; width: 100%; }
+  .help-page-header { padding: 18px; }
+}
+
 .zokyo-dashboard-title .bemv {
   color: var(--text);
   font-size: 28px;

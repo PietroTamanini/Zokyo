@@ -82,7 +82,7 @@ from app.services.finance import create_installments
 from app.services.financial_analytics import (
     _period_date_range,
     average_attendance_time,
-    most_performed_services,
+    most_used_parts_for_period,
     order_financial_snapshot,
     period_financial_summary,
 )
@@ -189,6 +189,14 @@ def ajuda():
         ]
     roteiros = [
         {
+            "titulo": "Clientes e equipamentos",
+            "passos": [
+                "Pesquise antes de cadastrar para evitar duplicidade.",
+                "Mantenha telefone e documento atualizados para localizar o histórico.",
+                "Vincule cada aparelho ao cliente e informe o número de série quando houver.",
+            ],
+        },
+        {
             "titulo": "Atendimento no balcão",
             "passos": [
                 "Busque o cliente pelo telefone ou documento.",
@@ -210,6 +218,54 @@ def ajuda():
                 "Confira o total da OS e registre pagamentos parciais se houver.",
                 "Só finalize como Entregue quando o saldo estiver totalmente pago.",
                 "Baixe a OS depois da entrega para tirar da tela principal.",
+            ],
+        },
+        {
+            "titulo": "Estoque e compras",
+            "passos": [
+                "Cadastre peças com código, custo, preço e estoque mínimo.",
+                "Registre entradas e inventários para manter o saldo confiável.",
+                "Confira sugestões de compra e vincule peças consumidas à OS.",
+            ],
+        },
+        {
+            "titulo": "Financeiro e caixa",
+            "passos": [
+                "Registre recebimentos e despesas com categoria e vencimento.",
+                "Use cobranças para localizar valores pendentes e atrasados.",
+                "Confira o caixa e os relatórios antes de fechar o período.",
+            ],
+        },
+        {
+            "titulo": "Agenda, coleta e entrega",
+            "passos": [
+                "Agende o serviço externo e informe endereço e contato.",
+                "Organize os pontos na rota e atualize o status durante o atendimento.",
+                "Anexe o comprovante para manter o histórico da OS.",
+            ],
+        },
+        {
+            "titulo": "Equipe e acessos",
+            "passos": [
+                "Cadastre usuários e atribua somente as permissões necessárias.",
+                "Acompanhe a agenda e as comissões na área de técnicos.",
+                "Revise os registros de auditoria quando precisar entender uma alteração.",
+            ],
+        },
+        {
+            "titulo": "Relatórios e acompanhamento",
+            "passos": [
+                "Escolha o período antes de comparar valores ou volume de OS.",
+                "Use produtividade para acompanhar tempo e carga por técnico.",
+                "Exporte os dados quando precisar trabalhar fora do sistema.",
+            ],
+        },
+        {
+            "titulo": "Portal do cliente e notificações",
+            "passos": [
+                "Compartilhe o link seguro da OS para o cliente acompanhar o serviço.",
+                "Use a aprovação online para registrar a resposta ao orçamento.",
+                "Confira o histórico de notificações para identificar envios pendentes ou falhos.",
             ],
         },
     ]
@@ -788,19 +844,18 @@ def dashboard():
         .all()
     })
 
-    tm = average_attendance_time(
-        OrdemServico.query.filter(*open_order_filter).options(joinedload(OrdemServico.cliente)).all(),
-        now,
-    )
+    time_rows = db.session.query(
+        OrdemServico.status, OrdemServico.data_entrada,
+        OrdemServico.baixada_em, OrdemServico.data_prev,
+    ).filter(
+        *open_order_filter,
+        OrdemServico.status.in_(["entregue", "pronto", "cancelado"]),
+    ).all()
+    tm = average_attendance_time(time_rows, now)
     dias_medio = tm["dias_medio"]
     os_com_tempo = tm["total"]
 
-    servicos_top = most_performed_services(
-        OrdemServico.query.filter(
-            OrdemServico.deletado_em.is_(None), OrdemServico.status != "cancelado",
-            OrdemServico.data_entrada >= start, OrdemServico.data_entrada < end,
-        ).all(), limit=5,
-    )
+    servicos_top = most_used_parts_for_period(g.organization_id, start, end, limit=5)
 
     ultimas_os = (OrdemServico.query
                   .filter(OrdemServico.deletado_em.is_(None))
@@ -831,8 +886,7 @@ def dashboard():
         total_fornecedores=Fornecedor.query.filter_by(ativo=True).count(),
         total_usuarios=Usuario.query.filter_by(ativo=True).count(),
         total_pecas=_pecas_ativas_query().count(),
-        estoque_critico=_pecas_ativas_query().filter(
-            Peca.quantidade <= Peca.estoque_minimo).count(),
+        estoque_critico=estoque_critico,
         valor_estoque=float(db.session.query(
             _coalesce_sum(Peca.custo * Peca.quantidade)
         ).filter(Peca.ativo.is_(True), Peca.deletado_em.is_(None)).scalar() or 0),

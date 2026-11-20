@@ -88,6 +88,28 @@ def most_performed_services(orders: list[OrdemServico], limit: int = 5) -> list[
     return [{"nome": row.nome, "quantidade": row.qtd} for row in peca_rows]
 
 
+def most_used_parts_for_period(organization_id: int, start: datetime, end: datetime,
+                               limit: int = 5) -> list[dict]:
+    """Rank consumed parts for a tenant and half-open order-entry period."""
+    rows = db.session.query(
+        Peca.nome, func.sum(os_pecas.c.quantidade).label("qtd")
+    ).join(
+        os_pecas, os_pecas.c.peca_id == Peca.id
+    ).join(
+        OrdemServico, OrdemServico.id == os_pecas.c.os_id
+    ).filter(
+        OrdemServico.organization_id == organization_id,
+        OrdemServico.deletado_em.is_(None),
+        OrdemServico.status != "cancelado",
+        OrdemServico.data_entrada >= start,
+        OrdemServico.data_entrada < end,
+        Peca.organization_id == organization_id,
+    ).group_by(Peca.id, Peca.nome).order_by(
+        func.sum(os_pecas.c.quantidade).desc(), Peca.nome, Peca.id,
+    ).limit(limit).all()
+    return [{"nome": row.nome, "quantidade": row.qtd} for row in rows]
+
+
 def period_financial_summary(organization_id: int, start: datetime, end: datetime) -> dict:
     """Resumo financeiro filtrado por período e organização."""
     from sqlalchemy import func

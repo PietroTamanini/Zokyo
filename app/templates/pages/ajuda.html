@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Central de Ajuda{% endblock %}
 {% block content %}
-<div class="page-header">
+<div class="page-header help-page-header">
   <div>
+    <span class="help-eyebrow">GUIA DO ZOKYO</span>
     <div class="page-title">{{ 'Primeiros passos' if onboarding else 'Central de ajuda' }}</div>
-    <div class="page-sub">Use esta tela quando alguém novo precisar aprender a rotina do sistema.</div>
+    <div class="page-sub">Rotinas diretas para atender, acompanhar serviços e manter a gestão em dia.</div>
   </div>
 </div>
 
@@ -27,7 +28,7 @@
 </section>
 
 <section class="page-section">
-  <h2 class="section-title">Rotina mais usada</h2>
+  <h2 class="section-title" id="rotina-os">Atendimento e ordens de serviço</h2>
   <div class="quick-actions">
     <a class="btn btn-ghost" href="{{ url_for('pages.clientes', novo=1) }}">1. Cadastrar cliente</a>
     {% if is_admin or current_user.nivel == 'operacional' %}
@@ -43,10 +44,11 @@
 </section>
 
 <section class="page-section">
-  <h2 class="section-title">Guias rápidos</h2>
+  <h2 class="section-title">Guias por rotina</h2>
   <div class="zokyo-dashboard-grid">
     {% for roteiro in roteiros %}
-    <div class="note-block">
+    <div class="note-block help-guide-card" {% if 'Clientes e equipamentos' in roteiro.titulo %}id="clientes"{% elif 'Estoque' in roteiro.titulo %}id="estoque"{% elif 'Financeiro' in roteiro.titulo %}id="financeiro"{% elif 'Agenda' in roteiro.titulo %}id="agenda"{% elif 'Relatórios' in roteiro.titulo %}id="relatorios"{% endif %}>
+      <span class="help-guide-label">PASSO A PASSO</span>
       <strong>{{ roteiro.titulo }}</strong>
       <ol class="mt12">
         {% for passo in roteiro.passos %}
