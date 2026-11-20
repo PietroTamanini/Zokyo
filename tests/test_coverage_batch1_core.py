@@ -614,6 +614,9 @@ class Batch1CoreCoverageTests(unittest.TestCase):
             db.session.add(site)
             db.session.commit()
 
+            with self.app.test_request_context("/"):
+                self.assertIsNone(tenant_site_bundle.send_bundle_file(site, "index.html"))
+
             with self.assertRaises(tenant_site_bundle.SiteBundleError):
                 tenant_site_bundle._safe_member(".git/config")
             with self.assertRaises(tenant_site_bundle.SiteBundleError):
