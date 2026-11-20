@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Corrigida a raiz dos subdomínios de tenant sem site público: usuários anônimos são encaminhados ao login e usuários autenticados da mesma empresa chegam à dashboard. Teste com sessões independentes confirma bloqueio ao tentar abrir a raiz de outro tenant.
+- Corrigida a raiz dos subdomínios de tenant sem bundle público publicado (modo builder, upload sem versão ou site desabilitado): usuários anônimos são encaminhados ao login e usuários autenticados da mesma empresa chegam à dashboard. Teste com sessões independentes confirma bloqueio ao tentar abrir a raiz de outro tenant.
 - Reservado `zokyo`, `www` e `pietro` para impedir que subdomínios de clientes colidam com a aplicação/plataforma e sites existentes.
 - Carga MariaDB multiempresa com 5 empresas/25 usuários encontrou e corrigiu colisões de número de OS e deadlocks causados por ordem inconsistente de locks; migration `20261117_0067` aplicada localmente após dump restrito. Repetição: 1.425 requisições, 12 concorrentes, zero erros e isolamento cruzado aprovado. Suíte: 1.651 testes/10 subtestes, 100% de 19.160 linhas e 4.928 branches; sintaxe/testes JS também aprovados. [Medições e limites](docs/BENCHMARK_MULTIEMPRESA_2026_11_17.md).
 - Auditoria complementar de SQL textual: os vínculos de estoque entre OS e peças mantêm escopo explícito por empresa; cenário com associação cruzada foi recusado com 404 sem alterar saldo/vínculo. Exceções globais documentadas. Suíte integral: 1.647 testes, 10 subtestes e cobertura 100% (19.114 linhas/4.912 branches). Sem mudança de app, imagem ou schema nesta rodada. [Escopo e limites](docs/ESCOPO_TENANT_CENTRAL.md).

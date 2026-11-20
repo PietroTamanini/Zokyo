@@ -10,8 +10,8 @@
 
 ## Raiz dos subdomínios de empresas sem site publicado — 2026-11-20
 
-- Corrigido o fallback de `djtech.tamanini.dev.br/` e `respawntech.tamanini.dev.br/`: sem site público habilitado, usuários anônimos vão ao login e usuários autenticados da própria empresa chegam à dashboard. A checagem central de tenant continua impedindo abrir a raiz de outra empresa com uma sessão alheia.
-- Teste com dois tenants e sessões independentes validou redirecionamento anônimo, dashboard do tenant correspondente e bloqueio de acesso cruzado. As rotas também validam o fallback ao login; `tests/test_tenant_sites.py` e `tests/test_small_route_completion.py`: 29 testes e 3 subtestes aprovados localmente. CI e publicação ainda pendentes.
+- Corrigido o fallback de `djtech.tamanini.dev.br/` e `respawntech.tamanini.dev.br/`: quando o tenant não tem bundle ZIP publicado (modo `builder`, `upload` sem versão ou site desabilitado), usuários anônimos vão ao login e usuários autenticados da própria empresa chegam à dashboard. A checagem central de tenant continua impedindo abrir a raiz de outra empresa com uma sessão alheia.
+- Teste com dois tenants e sessões independentes validou redirecionamento anônimo, dashboard do tenant correspondente e bloqueio de acesso cruzado. `tests/test_tenant_sites.py` e `tests/test_small_route_completion.py`: 29 testes e 3 subtestes aprovados localmente; o cenário `builder` sem bundle que reproduziu os dados de produção foi acrescentado após a primeira publicação e aguarda nova CI/deploy.
 
 ## Dashboard, desempenho e ajuda contextual — 2026-11-19
 

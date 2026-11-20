@@ -34,7 +34,7 @@ def index():
             from app.routes.pages import dashboard
             return dashboard()
         return redirect(url_for("auth.login_page"))
-    if not site:
+    if not site or site.site_mode != "upload" or not site.site_bundle_version:
         user = getattr(g, "current_user", None)
         if user and user.organization_id == organization.id:
             from app.routes.pages import dashboard

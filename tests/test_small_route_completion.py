@@ -75,6 +75,22 @@ def test_public_disabled_sites_return_not_found(env, monkeypatch):
         response = public_site.index()
         assert response.status_code == 302
         assert response.location.endswith("/login")
+        monkeypatch.setattr(
+            public_site,
+            "get_public_site_by_host",
+            lambda _: (organization, SimpleNamespace(site_mode="builder", site_bundle_version=None)),
+        )
+        response = public_site.index()
+        assert response.status_code == 302
+        assert response.location.endswith("/login")
+        monkeypatch.setattr(
+            public_site,
+            "get_public_site_by_host",
+            lambda _: (organization, SimpleNamespace(site_mode="upload", site_bundle_version=None)),
+        )
+        response = public_site.index()
+        assert response.status_code == 302
+        assert response.location.endswith("/login")
         monkeypatch.setattr(public_tracking, "get_public_site_by_host", lambda _: (organization, None))
         with pytest.raises(NotFound):
             public_tracking.index()
