@@ -38,9 +38,12 @@ chmod 0644 "/home/$APP_USER/.ssh/zokyo-prod-readonly.pub"
 # Trust GitHub's SSH host key only after matching its official API fingerprint.
 expected_fingerprint="$(curl --fail --silent --show-error https://api.github.com/meta | \
   python3 -c 'import json,sys; print(json.load(sys.stdin)["ssh_key_fingerprints"]["SHA256_ED25519"])')"
-host_key="$(ssh-keyscan -T 8 -t ed25519 github.com 2>/dev/null | head -n 1)"
+host_key="$(ssh-keyscan -T 8 -t ed25519 github.com 2>/dev/null | awk '$2 == "ssh-ed25519" {print; exit}')"
 [[ -n "$host_key" ]] || { echo 'Não foi possível obter a chave SSH do GitHub.' >&2; exit 1; }
-actual_fingerprint="$(printf '%s\n' "$host_key" | ssh-keygen -lf - -E sha256 | awk '{print $2}' | sed 's/^SHA256://')"
+host_key_file="$(mktemp /tmp/zokyo-github-hostkey.XXXXXX)"
+trap 'rm -f -- "$host_key_file"' EXIT
+printf '%s\n' "$host_key" | awk '{print $2, $3}' > "$host_key_file"
+actual_fingerprint="$(ssh-keygen -lf "$host_key_file" -E sha256 | awk '{print $2}' | sed 's/^SHA256://')"
 [[ "$actual_fingerprint" == "$expected_fingerprint" ]] || {
   echo 'A chave SSH obtida não confere com a API oficial do GitHub.' >&2
   exit 1
