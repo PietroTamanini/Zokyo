@@ -1,5 +1,14 @@
 # Memória técnica do Zokyo para IAs
 
+## Repositório privado, branches e pull de produção — 2026-11-20
+
+- Repositório `PietroTamanini/Zokyo` agora é privado. Branches ativas: `develop` (padrão/desenvolvimento) e `prod` (produção). `prod` deriva do release ativo `4b94b78`; `e06252d` atualiza somente o workflow CI para os nomes novos. `main` foi removida.
+- A branch `prod` exige pull request e checks `python`, `node`, `container-security`; exige resolução de comentários, bloqueia pushes diretos, force-push e exclusão. A branch de desenvolvimento continua com CI em pushes e pull requests.
+- O antigo `deploy.yml` de Docker foi retirado de `develop`: não correspondia ao Raspberry, que executa release nativo via systemd.
+- Preparados `pull-prod.sh`, serviço/timer systemd e instalador. O script só busca `refs/heads/prod`, recusa histórico divergente, cria release imutável, salva backup cifrado antes de migrations, valida o schema e `readyz`, e restaura o symlink de código se a saúde falhar. O timer instalado começa desativado.
+- Teste local sintético: alteração em `develop` foi ignorada; uma nova revisão de `prod` foi detectada em simulação. `bash -n`, `systemd-analyze verify` e `git diff --check` passaram. O CI dos branches está executando neste momento.
+- A instalação e ativação no Pi ainda não foram feitas: o SSH via Cloudflare Access expirou durante a conexão, e o SSH direto da LAN recusou a chave disponível. Falta autenticar o acesso, instalar chave deploy somente leitura, executar o no-op no servidor e habilitar o timer. Logo, auto-deploy ainda não está ativo.
+
 ## Tour guiado e acabamento visual da dashboard — 2026-11-20
 
 - A dashboard organiza primeiro os alertas, atalhos de início e prioridades, deixando indicadores executivos depois dessas ações. O CSS do grupo Atendimento ganhou estados de foco/abertura mais claros e indicadores de expansão sem o caractere textual antigo.

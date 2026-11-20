@@ -1,0 +1,2 @@
+# Install as /etc/sudoers.d/zokyo-prod-deploy through install-prod-puller.sh.
+# The installer substitutes the absolute systemctl path and validates with visudo.
