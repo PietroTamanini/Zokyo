@@ -282,6 +282,23 @@ th {
   border-radius: 8px;
 }
 
+.filter-location {
+  display: grid;
+  grid-template-columns: auto minmax(72px, 1fr);
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 176px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.filter-location input {
+  width: 100%;
+  min-width: 0 !important;
+}
+
 table th {
   padding: 12px 16px;
   background: var(--surface2);
@@ -388,6 +405,18 @@ tbody tr:hover td {
 .admin-plan-active input { margin: 0; }
 
 @media (max-width: 600px) {
+  .filter-bar > input[type="text"],
+  .filter-bar > input[type="search"] {
+    width: 100%;
+    min-width: 100%;
+  }
+
+  .filter-bar > .filter-location {
+    width: 100%;
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+
   .admin-plan-actions { flex-direction: column; }
   .admin-plan-actions > *, .admin-plan-actions .btn { width: 100%; }
   .admin-plan-actions .btn { justify-content: center; }

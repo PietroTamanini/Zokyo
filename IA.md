@@ -8,6 +8,12 @@
 - Configurações globais exibe a opção do tour no painel “Dashboard e alertas”; a rota `platform.company_tour` abre a dashboard da assistência selecionada para revisão pelo admin global, e usuários da assistência podem rever o tour pela central de ajuda.
 - Auditoria visual Playwright local: desktop 33 aprovados e um caso mobile-only ignorado; compacto/celular/tablet/desktop largo totalizaram 132 aprovados e quatro casos de viewport ignorados. Foram percorridas 25 páginas com checagem de runtime, respostas 5xx, overflow horizontal e axe. Teste adicional validou a acessibilidade do modal do tour. Suíte completa: 1.737 testes e 13 subtestes passaram; cobertura geral 100% (19.543 instruções / 5.034 branches) e modelos/serviços 100% (5.658 / 1.474).
 
+## Filtro de estoque em telas pequenas — 2026-11-20
+
+- Busca e filtros de corredor, prateleira e posição agora ocupam toda a largura útil em celular; os três campos de localização mantêm rótulo e entrada alinhados. A versão do CSS foi atualizada para renovar o cache do navegador.
+- Revisão Playwright com o shell CSS real em 320, 390, 768 e 1366 px: sem overflow horizontal. Em 320 e 390 px, busca e filtros de localização ocupam a coluna do formulário. Captura visual em `/tmp/zokyo-stock-filter-mobile-final.png`.
+- Esta validação isolou o layout em HTML sintético porque não há credenciais E2E autenticadas configuradas nesta sessão; não foi possível abrir a rota de estoque autenticada. Nenhum teste funcional de estoque foi declarado.
+
 ## Raiz dos subdomínios de empresas sem site publicado — 2026-11-20
 
 - Corrigido o fallback de `djtech.tamanini.dev.br/` e `respawntech.tamanini.dev.br/`: quando o tenant não tem bundle ZIP publicado (modo `builder`, `upload` sem versão ou site desabilitado), usuários anônimos vão ao login e usuários autenticados da própria empresa chegam à dashboard. A checagem central de tenant continua impedindo abrir a raiz de outra empresa com uma sessão alheia.

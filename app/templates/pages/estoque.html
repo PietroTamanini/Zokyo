@@ -47,7 +47,7 @@
     {% endfor %}
   </select>
   {% for name,label in [('corredor','Corredor'),('prateleira','Prateleira'),('posicao','Posição')] %}
-  <label>{{ label }} <input type="text" name="{{ name }}" maxlength="50" value="{{ location_filters.get(name) or '' }}" class="input-search-sm"></label>
+  <label class="filter-location">{{ label }} <input type="text" name="{{ name }}" maxlength="50" value="{{ location_filters.get(name) or '' }}" class="input-search-sm"></label>
   {% endfor %}
   <label class="check-inline">
         <input type="checkbox" name="critico" value="1" class="input-check"
