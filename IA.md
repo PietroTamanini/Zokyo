@@ -14,6 +14,12 @@
 - Revisão Playwright com o shell CSS real em 320, 390, 768 e 1366 px: sem overflow horizontal. Em 320 e 390 px, busca e filtros de localização ocupam a coluna do formulário. Captura visual em `/tmp/zokyo-stock-filter-mobile-final.png`.
 - Esta validação isolou o layout em HTML sintético porque não há credenciais E2E autenticadas configuradas nesta sessão; não foi possível abrir a rota de estoque autenticada. Nenhum teste funcional de estoque foi declarado.
 
+## Formulário de OS em tablets — 2026-11-20
+
+- Entre 601 e 900 px, campos agrupados da ordem de serviço agora usam duas colunas; até 600 px permanecem empilhados para facilitar o toque, e acima de 900 px mantêm a grade original.
+- Revisão Playwright do formulário sintético com o CSS real em 390, 600, 768, 900 e 1024 px: respectivamente 1, 1, 2, 2 e 4 colunas, sem overflow horizontal. Captura em `/tmp/zokyo-os-form-tablet.png`.
+- A revisão visual autenticada da rota real continua pendente por falta de credenciais E2E nesta sessão.
+
 ## Raiz dos subdomínios de empresas sem site publicado — 2026-11-20
 
 - Corrigido o fallback de `djtech.tamanini.dev.br/` e `respawntech.tamanini.dev.br/`: quando o tenant não tem bundle ZIP publicado (modo `builder`, `upload` sem versão ou site desabilitado), usuários anônimos vão ao login e usuários autenticados da própria empresa chegam à dashboard. A checagem central de tenant continua impedindo abrir a raiz de outra empresa com uma sessão alheia.
