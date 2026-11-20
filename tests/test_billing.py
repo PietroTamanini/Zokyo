@@ -397,7 +397,8 @@ def test_resolve_tenant_por_subdominio_e_bloqueio_central():
 
     client = app.test_client()
     response = client.get("/", headers={"Host": "tenant-host.tamanini.dev.br"})
-    assert response.status_code == 404  # Sem ZIP publicado não há landing automática.
+    assert response.status_code == 302  # Sem ZIP publicado, abre o login do tenant.
+    assert response.headers["Location"].endswith("/login")
     with client.session_transaction() as session:
         session["usuario_id"] = owner_id
         session["nivel"] = "admin"

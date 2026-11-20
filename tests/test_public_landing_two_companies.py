@@ -53,7 +53,9 @@ class PublicLandingTwoCompaniesTestCase(unittest.TestCase):
         self.assertEqual(self.get('beta', '/alpha.txt').status_code, 404)
 
     def test_site_sem_bundle_nao_gera_landing_automatica(self):
-        self.assertEqual(self.get('alpha').status_code, 404)
+        root = self.get('alpha')
+        self.assertEqual(root.status_code, 302)
+        self.assertTrue(root.headers['Location'].endswith('/login'))
         self.assertEqual(self.get('alpha', '/style.css').status_code, 404)
 
     def test_html_e_assets_publicados_sao_acessiveis_sem_login(self):
