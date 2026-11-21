@@ -20,7 +20,18 @@ from flask import current_app, g, has_app_context, has_request_context
 from sqlalchemy import URL, MetaData, Table, create_engine, inspect, select, text
 
 from app.extensions import db
-from app.models import Cliente, OrdemServico, OSHistorico, Peca, Transacao, Usuario, proximo_numero_os
+from app.models import (
+    Cliente,
+    Fornecedor,
+    OrdemServico,
+    OSHistorico,
+    Peca,
+    PurchaseRequest,
+    PurchaseRequestLine,
+    Transacao,
+    Usuario,
+    proximo_numero_os,
+)
 from app.utils.blind_index import blind_index
 from app.utils.sanitizers import sanitize_cep, sanitize_phone, sanitize_text
 from app.utils.validators import validar_cnpj, validar_cpf
@@ -293,8 +304,12 @@ class ExternalFirebirdImporter:
             "clientes": ["CLIENTE"] if "CLIENTE" in tables else [],
             "clientes_auxiliares": [t for t in ("CLIENTEENDERECO", "CONTATOSCLI", "CIDADE", "UF") if t in tables],
             "produtos": [t for t in ("PRODUTO", "PRODUTOESTOQUE", "PRODUTOPRECO", "SECAO", "UNIDADE") if t in tables],
+            "fornecedores": [t for t in ("FORNECEDOR",) if t in tables],
             "ordens_servico": [t for t in ("OS_ORDEMSERVICO", "OS_STATUS", "OS_TECNICO", "OS_PRODSERV") if t in tables],
+            "laudos_historicos": [t for t in ("OS_LAUDO",) if t in tables],
             "financeiro": [t for t in ("CONTARECEBER", "CONTAPAGAR") if t in tables],
+            "vendas": [t for t in ("MOVENDA",) if t in tables],
+            "compras": [t for t in ("MOVENTRADA", "MOVENTRADAPROD") if t in tables],
             "compatibilidade": {
                 "firebird_assistencia": bool({"CLIENTE", "PRODUTO", "OS_ORDEMSERVICO"} & tables),
                 "assistencia_mysql": bool({"clientes", "produtos", "os", "lancamentos"} & tables),
@@ -370,18 +385,51 @@ class ExternalFirebirdImporter:
 
     def _produto_rows(self):
         return self._rows("""
-            SELECT p.CODPROD, p.CODIGO, p.NOMEPROD, p.UNIDADE, p.PRECUSTO, p.OBS,
+            SELECT p.CODPROD, p.CODFORN, p.CODIGO, p.NOMEPROD, p.UNIDADE, p.PRECUSTO, p.OBS, p.FLAGINATIVO,
                    s.NOMESECAO AS CATEGORIA,
-                   COALESCE(SUM(pe.ESTATU), 0) AS QUANTIDADE,
-                   MAX(pp.PRECO) AS PRECO
+                   COALESCE((SELECT SUM(pe.ESTATU) FROM PRODUTOESTOQUE pe WHERE pe.CODPROD = p.CODPROD), 0) AS QUANTIDADE,
+                   (SELECT MAX(pp.PRECO) FROM PRODUTOPRECO pp WHERE pp.CODPROD = p.CODPROD) AS PRECO
             FROM PRODUTO p
             LEFT JOIN SECAO s ON s.CODSEC = p.CODSEC
-            LEFT JOIN PRODUTOESTOQUE pe ON pe.CODPROD = p.CODPROD
-            LEFT JOIN PRODUTOPRECO pp ON pp.CODPROD = p.CODPROD
-            WHERE COALESCE(p.FLAGINATIVO, 'N') <> 'Y'
-            GROUP BY p.CODPROD, p.CODIGO, p.NOMEPROD, p.UNIDADE, p.PRECUSTO, p.OBS, s.NOMESECAO
             ORDER BY p.CODPROD
         """)
+
+    def _fornecedor_rows(self):
+        return self._rows("""
+            SELECT CODFORN, NOMEFORN, CNPJ, TELEFONE, EMAIL, CEP, ENDERECO, CIDADE
+            FROM FORNECEDOR
+            ORDER BY CODFORN
+        """)
+
+    def _map_fornecedor(self, row):
+        cnpj = _digits(row.get("CNPJ"), 14)
+        if cnpj and not validar_cnpj(cnpj):
+            cnpj = ""
+        return {
+            "source_id": str(row.get("CODFORN") or "").strip(),
+            "nome": sanitize_text(row.get("NOMEFORN"), max_length=200),
+            "cnpj": cnpj or None,
+            "telefone": sanitize_phone(row.get("TELEFONE")) or None,
+            "email": sanitize_text(row.get("EMAIL"), max_length=254) or None,
+            "cep": sanitize_cep(row.get("CEP")) or None,
+            "endereco": sanitize_text(row.get("ENDERECO"), max_length=300) or None,
+            "cidade": sanitize_text(row.get("CIDADE"), max_length=100) or None,
+        }
+
+    def _fornecedor_duplicate(self, item):
+        if item.get("cnpj"):
+            found = self._tenant_query(Fornecedor).filter_by(cnpj_bidx=blind_index(item["cnpj"], "cnpj")).first()
+            if found:
+                return found, "CNPJ já existe"
+        if item.get("nome") and item.get("telefone"):
+            found = self._tenant_query(Fornecedor).filter_by(nome=item["nome"], telefone=item["telefone"]).first()
+            if found:
+                return found, "nome + telefone já existem"
+        if item.get("nome"):
+            found = self._tenant_query(Fornecedor).filter(db.func.lower(Fornecedor.nome) == item["nome"].lower()).first()
+            if found:
+                return found, "nome já existe"
+        return None, None
 
     def _map_produto(self, row):
         custo = _import_money(row.get("PRECUSTO"))
@@ -391,12 +439,14 @@ class ExternalFirebirdImporter:
             raise ExternalImportError("Margem calculada fora do limite suportado pelo estoque.")
         return {
             "source_id": str(row.get("CODPROD") or "").strip(),
+            "source_fornecedor_id": str(row.get("CODFORN") or "").strip(),
             "codigo": sanitize_text(row.get("CODIGO"), max_length=100) or None,
             "nome": sanitize_text(row.get("NOMEPROD"), max_length=200),
             "categoria": sanitize_text(row.get("CATEGORIA"), max_length=100) or None,
             "quantidade": _import_quantity(row.get("QUANTIDADE")),
             "custo": custo,
             "margem": margem,
+            "ativo": str(row.get("FLAGINATIVO") or "N").strip().upper() != "Y",
             "ignored": {
                 "UNIDADE": row.get("UNIDADE"),
                 "OBS": bool(row.get("OBS")),
@@ -417,19 +467,50 @@ class ExternalFirebirdImporter:
         return self._rows("""
             SELECT os.CODOS, os.NUMOS, os.CODCLI, os.EQUIPAMENTO, os.IDENTIFICADOR, os.MARCAMODELO,
                    os.TIPO, os.OCORRENCIA, os.OBS, os.SOLUCAO, os.DATA, os.DATSAI,
-                   os.GARANTIA, os.CODSTATUS, os.CODTEC,
+                   os.GARANTIA, os.CODSTATUS, os.CODTEC, os.STATUS AS STATUS_CODIGO,
                    st.STATUS AS STATUS_NOME,
                    tec.TECNICO AS TECNICO_NOME,
-                   COALESCE(SUM(ps.VALORTOTAL), 0) AS VALOR
+                   COALESCE((SELECT SUM(ps.VALORTOTAL) FROM OS_PRODSERV ps WHERE ps.CODOS = os.CODOS), 0) AS VALOR
             FROM OS_ORDEMSERVICO os
             LEFT JOIN OS_STATUS st ON st.CODSTATUS = os.CODSTATUS
             LEFT JOIN OS_TECNICO tec ON tec.CODTEC = os.CODTEC
-            LEFT JOIN OS_PRODSERV ps ON ps.CODOS = os.CODOS
-            GROUP BY os.CODOS, os.NUMOS, os.CODCLI, os.EQUIPAMENTO, os.IDENTIFICADOR, os.MARCAMODELO,
-                     os.TIPO, os.OCORRENCIA, os.OBS, os.SOLUCAO, os.DATA, os.DATSAI,
-                     os.GARANTIA, os.CODSTATUS, os.CODTEC, st.STATUS, tec.TECNICO
             ORDER BY os.CODOS
         """)
+
+    def _laudo_rows(self):
+        return self._rows("""
+            SELECT l.CODOS, l.CODLAUDO, l.DATA, l.LAUDO,
+                   tec.TECNICO AS TECNICO_NOME
+            FROM OS_LAUDO l
+            LEFT JOIN OS_TECNICO tec ON tec.CODTEC = l.CODTEC
+            ORDER BY l.CODOS, l.DATA, l.CODLAUDO
+        """)
+
+    def _laudos_by_os(self):
+        grouped = {}
+        try:
+            rows = self._laudo_rows()
+        except Exception as exc:
+            raise ExternalImportError("Não foi possível ler os laudos históricos; importação interrompida.") from exc
+        for row in rows:
+            text = row.get("LAUDO")
+            if isinstance(text, bytes):
+                try:
+                    text = text.decode(self.credentials.charset or "WIN1252")
+                except (LookupError, UnicodeDecodeError) as exc:
+                    raise ExternalImportError("Um laudo histórico não pôde ser decodificado com o charset informado.") from exc
+            body = sanitize_text(text, max_length=32765)
+            if not body:
+                continue
+            date_label = _to_datetime(row.get("DATA"))
+            header = "Laudo histórico CPlus"
+            if date_label:
+                header += f" — {date_label:%d/%m/%Y %H:%M}"
+            technician = sanitize_text(row.get("TECNICO_NOME"), max_length=120)
+            if technician:
+                header += f" — Técnico: {technician}"
+            grouped.setdefault(str(row.get("CODOS") or "").strip(), []).append(f"{header}\n{body}")
+        return grouped
 
     def _os_item_rows(self):
         return self._rows("""
@@ -452,13 +533,19 @@ class ExternalFirebirdImporter:
 
     def _status_zokyo(self, status_nome):
         s = sanitize_text(status_nome, max_length=60).lower()
-        if any(k in s for k in ("entreg", "finaliz", "devolv")):
+        if "pronto" in s and "retir" in s:
+            return "pronto"
+        if any(k in s for k in ("entreg", "finaliz", "devolv", "retir")):
             return "entregue"
         if "pronto" in s:
             return "pronto"
+        if "reprov" in s or "sem conserto" in s or "descartad" in s:
+            return "cancelado"
+        if "aprovado" in s:
+            return "em_reparo"
         if "aprova" in s or "orc" in s:
             return "aguardando_aprovacao"
-        if "reparo" in s or "manut" in s:
+        if any(k in s for k in ("reparo", "manut", "montag", "peça", "peca", "coleta")):
             return "em_reparo"
         if "avalia" in s or "teste" in s or "anal" in s:
             return "em_analise"
@@ -488,6 +575,10 @@ class ExternalFirebirdImporter:
             "defeito_alegado": sanitize_text(row.get("OCORRENCIA"), max_length=5000) or None,
             "solucao": sanitize_text(row.get("SOLUCAO"), max_length=5000) or None,
             "observacoes": sanitize_text(row.get("OBS"), max_length=5000) or None,
+            "status_origem": (
+                sanitize_text(row.get("STATUS_NOME"), max_length=60)
+                or (f"código {sanitize_text(row.get('STATUS_CODIGO'), max_length=12)} sem rótulo" if row.get("STATUS_CODIGO") is not None else None)
+            ),
             "status": self._status_zokyo(row.get("STATUS_NOME")),
             "data_entrada": _to_datetime(row.get("DATA")),
             "data_saida": _to_datetime(row.get("DATSAI")),
@@ -535,22 +626,114 @@ class ExternalFirebirdImporter:
             ORDER BY CODCR
         """)
 
+    def _sale_rows(self):
+        return self._rows("""
+            SELECT m.CODMOVENDA, m.DATA, m.VALORTOTALNOTA,
+                   COALESCE((SELECT SUM(cx.VALOR) FROM CAIXA cx WHERE cx.CODMOVENDA = m.CODMOVENDA), 0) AS VALOR_RECEBIDO,
+                   fp.DESCRICAO AS FORMA_PAGAMENTO,
+                   (SELECT FIRST 1 os.CODOS FROM OS_ORDEMSERVICO os WHERE os.CODMOVENDA = m.CODMOVENDA) AS CODOS,
+                   m.FLAGCANCELADA
+            FROM MOVENDA m
+            LEFT JOIN FORMAPAG fp ON fp.CODFP = m.CODFP
+            WHERE COALESCE(m.FLAGVENDA, 'Y') = 'Y'
+            ORDER BY m.CODMOVENDA
+        """)
+
+    def _purchase_rows(self):
+        return self._rows("""
+            SELECT m.CODMOVENTR, m.CODFORN, m.DATA, m.VALORTOTALNOTA,
+                   m.OBS, m.FLAGCANCELADA
+            FROM MOVENTRADA m
+            ORDER BY m.CODMOVENTR
+        """)
+
+    def _purchase_item_rows(self):
+        return self._rows("""
+            SELECT i.CODMOVENTR, i.CODPROD, i.QUANTIDADE, i.VALORUNITARIO,
+                   i.VALORTOTAL, i.COMPLEMENTO, p.NOMEPROD
+            FROM MOVENTRADAPROD i
+            LEFT JOIN PRODUTO p ON p.CODPROD = i.CODPROD
+            ORDER BY i.CODMOVENTR, i.CODMOVEPROD
+        """)
+
+    def _purchase_items_by_id(self):
+        grouped = {}
+        try:
+            rows = self._purchase_item_rows()
+        except Exception as exc:
+            raise ExternalImportError("Não foi possível ler os itens de compras históricas; importação interrompida.") from exc
+        for row in rows:
+            grouped.setdefault(str(row.get("CODMOVENTR") or "").strip(), []).append(row)
+        return grouped
+
+    def _map_purchase(self, row):
+        source_id = str(row.get("CODMOVENTR") or "").strip()
+        try:
+            date_label = _to_datetime(row.get("DATA"))
+            total = _import_money(row.get("VALORTOTALNOTA"))
+        except ExternalImportError as exc:
+            raise ExternalImportError("Data ou valor de compra histórica inválido.") from exc
+        if total < 0:
+            raise ExternalImportError("Valor de compra histórica não pode ser negativo.")
+        if not date_label:
+            raise ExternalImportError("Compra histórica sem data de entrada.")
+        cancelled = str(row.get("FLAGCANCELADA") or "N").strip().upper() in {"Y", "S", "1", "TRUE"}
+        note = f"Importado do CPlus (entrada #{source_id})"
+        source_note = sanitize_text(row.get("OBS"), max_length=200)
+        if source_note:
+            note = f"{note}: {source_note}"[:300]
+        return {
+            "source_id": source_id,
+            "source_supplier_id": str(row.get("CODFORN") or "").strip(),
+            "data": date_label,
+            "valor": total,
+            "status": "rejected" if cancelled else "received",
+            "notes": note,
+        }
+
     def _map_financeiro(self, row, tipo: str):
         paid = str(row.get("FLAGPAGO") or "").strip().upper() == "Y"
         source_id = str(row.get("CODCP") or row.get("CODCR") or "").strip()
         descricao = sanitize_text(row.get("ORIGEM") or row.get("CREDOR") or row.get("DEVEDOR"), max_length=240)
         if not descricao:
             descricao = f"Lançamento importado #{source_id}"
+        original = _import_money(row.get("VALOR"))
+        paid_amount = _import_money(row.get("VALORPG"))
+        if 0 < paid_amount < original:
+            descricao = f"{descricao} [pago parcialmente: {paid_amount:.2f} de {original:.2f}]"
         return {
             "source_id": source_id,
             "tipo": tipo,
             "categoria": "fornecedor" if tipo == "despesa" else "servico",
             "descricao": f"{descricao} [origem externa {source_id}]",
-            "valor": _import_money(row.get("VALORPG") or row.get("VALOR")),
+            "valor": original,
             "forma_pagamento": sanitize_text(row.get("LOCAL"), max_length=50) or None,
             "status": "pago" if paid else "pendente",
             "data_vencimento": _to_datetime(row.get("DATVENC") or row.get("DATENTR")),
-            "data_pagamento": _to_datetime(row.get("DATPAG")) if paid else None,
+            "data_pagamento": _to_datetime(row.get("DATPAG")) if paid or paid_amount > 0 else None,
+        }
+
+    def _map_sale(self, row):
+        source_id = str(row.get("CODMOVENDA") or "").strip()
+        total = _import_money(row.get("VALORTOTALNOTA"))
+        received = _import_money(row.get("VALOR_RECEBIDO"))
+        cancelled = str(row.get("FLAGCANCELADA") or "N").strip().upper() in {"Y", "S", "1", "TRUE"}
+        description = f"Venda CPlus #{source_id}"
+        if 0 < received < total:
+            description += f" [recebido parcialmente: {received:.2f} de {total:.2f}]"
+        if received > total:
+            description += f" [recebido informado: {received:.2f}; total da venda: {total:.2f}]"
+        return {
+            "source_id": source_id,
+            "os_source_id": str(row.get("CODOS") or "").strip(),
+            "tipo": "receita",
+            "categoria": "servico" if row.get("CODOS") else "peca",
+            "descricao": description,
+            "valor": total,
+            "forma_pagamento": sanitize_text(row.get("FORMA_PAGAMENTO"), max_length=50) or None,
+            "status": "cancelado" if cancelled else ("pago" if received >= total else "pendente"),
+            "data_vencimento": _to_datetime(row.get("DATA")),
+            "data_pagamento": _to_datetime(row.get("DATA")) if received > 0 and not cancelled else None,
         }
 
     def _transacao_duplicate(self, item):
@@ -565,9 +748,10 @@ class ExternalFirebirdImporter:
         schema = self.inspect_schema()
         tables = set(schema["tables"])
         selected = []
-        invalid = {"clientes": [], "produtos": [], "ordens_servico": [], "financeiro": []}
-        duplicates = {"clientes": [], "produtos": [], "ordens_servico": [], "financeiro": []}
-        examples = {"clientes": [], "produtos": [], "ordens_servico": [], "financeiro": []}
+        laudos_by_os = {}
+        invalid = {"clientes": [], "fornecedores": [], "produtos": [], "ordens_servico": [], "financeiro": [], "vendas": [], "compras": []}
+        duplicates = {"clientes": [], "fornecedores": [], "produtos": [], "ordens_servico": [], "financeiro": [], "vendas": [], "compras": []}
+        examples = {"clientes": [], "fornecedores": [], "produtos": [], "ordens_servico": [], "financeiro": [], "vendas": [], "compras": []}
 
         if "CLIENTE" in tables:
             selected.append("CLIENTE")
@@ -595,8 +779,25 @@ class ExternalFirebirdImporter:
                 if len(examples["produtos"]) < 10:
                     examples["produtos"].append(item)
 
+        if "FORNECEDOR" in tables:
+            selected.append("FORNECEDOR")
+            invalid["fornecedores"] = []
+            duplicates["fornecedores"] = []
+            examples["fornecedores"] = []
+            for row in self._fornecedor_rows():
+                item = self._map_fornecedor(row)
+                if not item["nome"]:
+                    invalid["fornecedores"].append({"source_id": item["source_id"], "reason": "nome vazio"})
+                    continue
+                dup, reason = self._fornecedor_duplicate(item)
+                if dup:
+                    duplicates["fornecedores"].append({"source_id": item["source_id"], "reason": reason, "zokyo_id": dup.id})
+                if len(examples["fornecedores"]) < 10:
+                    examples["fornecedores"].append(item)
+
         if "OS_ORDEMSERVICO" in tables:
-            selected.extend([t for t in ("OS_ORDEMSERVICO", "OS_STATUS", "OS_TECNICO", "OS_PRODSERV") if t in tables])
+            selected.extend([t for t in ("OS_ORDEMSERVICO", "OS_STATUS", "OS_TECNICO", "OS_PRODSERV", "OS_LAUDO") if t in tables])
+            laudos_by_os = self._laudos_by_os() if "OS_LAUDO" in tables else {}
             cliente_by_source = {}
             cliente_name_by_source = {}
             cliente_sources = set()
@@ -610,6 +811,12 @@ class ExternalFirebirdImporter:
                     cliente_by_source[item["source_id"]] = dup
             for row in self._os_rows():
                 item = self._map_os(row, cliente_by_source)
+                historical_reports = laudos_by_os.get(item["source_id"], [])
+                if historical_reports:
+                    report_text = "\n\n".join(historical_reports)
+                    item["solucao"] = "\n\n".join(part for part in (item["solucao"], "Histórico importado (sem verificação de assinatura):\n" + report_text) if part)
+                if item.get("status_origem"):
+                    item["observacoes"] = "\n".join(part for part in (item["observacoes"], f"Status original CPlus: {item['status_origem']}") if part)
                 if item["cliente_source_id"] not in cliente_sources:
                     invalid["ordens_servico"].append({"source_id": item["source_id"], "reason": "cliente externo ausente ou sem nome"})
                 elif item.get("cliente"):
@@ -646,6 +853,37 @@ class ExternalFirebirdImporter:
                 if len(examples["financeiro"]) < 10:
                     examples["financeiro"].append(item)
 
+        if "MOVENDA" in tables:
+            selected.extend([t for t in ("MOVENDA", "CAIXA", "FORMAPAG") if t in tables])
+            for row in self._sale_rows():
+                item = self._map_sale(row)
+                if item["valor"] <= 0:
+                    invalid["vendas"].append({"source_id": item["source_id"], "reason": "valor vazio ou zerado"})
+                    continue
+                if self._transacao_duplicate(item):
+                    duplicates["vendas"].append({"source_id": item["source_id"], "reason": "venda já existe"})
+                if len(examples["vendas"]) < 10:
+                    examples["vendas"].append(item)
+
+        if "MOVENTRADA" in tables:
+            selected.extend([t for t in ("MOVENTRADA", "MOVENTRADAPROD") if t in tables])
+            purchase_items = self._purchase_items_by_id() if "MOVENTRADAPROD" in tables else {}
+            supplier_sources = {str(row.get("CODFORN") or "").strip() for row in self._fornecedor_rows()}
+            for row in self._purchase_rows():
+                item = self._map_purchase(row)
+                if item["source_supplier_id"] not in supplier_sources:
+                    invalid["compras"].append({"source_id": item["source_id"], "reason": "fornecedor externo ausente"})
+                if not purchase_items.get(item["source_id"]):
+                    invalid["compras"].append({"source_id": item["source_id"], "reason": "compra sem itens"})
+                if self._tenant_query(PurchaseRequest).filter_by(notes=item["notes"]).first():
+                    duplicates["compras"].append({"source_id": item["source_id"], "reason": "entrada de compra já existe"})
+                if len(examples["compras"]) < 10:
+                    examples["compras"].append({
+                        "source_id": item["source_id"], "supplier_source_id": item["source_supplier_id"],
+                        "data": item["data"], "valor": item["valor"], "itens": len(purchase_items.get(item["source_id"], [])),
+                        "status": item["status"],
+                    })
+
         return {
             "success": True,
             "dry_run": True,
@@ -659,6 +897,16 @@ class ExternalFirebirdImporter:
                 "financeiro": (
                     (self._scalar("SELECT COUNT(*) FROM CONTAPAGAR") if "CONTAPAGAR" in tables else 0)
                     + (self._scalar("SELECT COUNT(*) FROM CONTARECEBER") if "CONTARECEBER" in tables else 0)
+                ),
+                "vendas": self._scalar("SELECT COUNT(*) FROM MOVENDA") if "MOVENDA" in tables else 0,
+                "compras": self._scalar("SELECT COUNT(*) FROM MOVENTRADA") if "MOVENTRADA" in tables else 0,
+                "itens_compra": self._scalar("SELECT COUNT(*) FROM MOVENTRADAPROD") if "MOVENTRADAPROD" in tables else 0,
+                "fornecedores": self._scalar("SELECT COUNT(*) FROM FORNECEDOR") if "FORNECEDOR" in tables else 0,
+                "laudos_historicos": sum(len(rows) for rows in laudos_by_os.values()),
+                "laudos_vazios": max(
+                    0,
+                    (self._scalar("SELECT COUNT(*) FROM OS_LAUDO") if "OS_LAUDO" in tables else 0)
+                    - sum(len(rows) for rows in laudos_by_os.values()),
                 ),
             },
             "mapped_fields": self.mapping_report(),
@@ -683,12 +931,16 @@ class ExternalFirebirdImporter:
         self._organization_id = organization_id
         preview = self.preview()
         tables = set(preview.get("schema", {}).get("tables", {}))
-        created = {"clientes": 0, "produtos": 0, "ordens_servico": 0, "financeiro": 0, "itens_os": 0}
-        skipped = {"clientes": 0, "produtos": 0, "ordens_servico": 0, "financeiro": 0, "itens_os": 0}
+        created = {"clientes": 0, "fornecedores": 0, "produtos": 0, "ordens_servico": 0, "financeiro": 0, "vendas": 0, "compras": 0, "linhas_compra": 0, "itens_os": 0, "laudos_historicos": 0}
+        skipped = {"clientes": 0, "fornecedores": 0, "produtos": 0, "ordens_servico": 0, "financeiro": 0, "vendas": 0, "compras": 0, "linhas_compra": 0, "itens_os": 0, "laudos_historicos": 0}
         errors = []
         cliente_by_source = {}
+        fornecedor_by_source = {}
         produto_by_source = {}
+        os_by_source = {}
         items_by_os = self._items_by_os() if "OS_PRODSERV" in tables else {}
+        laudos_by_os = self._laudos_by_os() if "OS_LAUDO" in tables else {}
+        purchase_items_by_id = self._purchase_items_by_id() if "MOVENTRADAPROD" in tables else {}
 
         try:
             for row in self._cliente_rows() if "CLIENTE" in tables else []:
@@ -719,6 +971,31 @@ class ExternalFirebirdImporter:
                 cliente_by_source[item["source_id"]] = cliente
                 created["clientes"] += 1
 
+            for row in self._fornecedor_rows() if "FORNECEDOR" in tables else []:
+                item = self._map_fornecedor(row)
+                if not item["nome"]:
+                    skipped["fornecedores"] += 1
+                    continue
+                dup, _ = self._fornecedor_duplicate(item)
+                if dup:
+                    fornecedor_by_source[item["source_id"]] = dup
+                    skipped["fornecedores"] += 1
+                    continue
+                fornecedor = Fornecedor(
+                    organization_id=organization_id,
+                    nome=item["nome"],
+                    cnpj=item["cnpj"],
+                    telefone=item["telefone"],
+                    email=item["email"],
+                    cep=item["cep"],
+                    endereco=item["endereco"],
+                    cidade=item["cidade"],
+                )
+                db.session.add(fornecedor)
+                db.session.flush()
+                fornecedor_by_source[item["source_id"]] = fornecedor
+                created["fornecedores"] += 1
+
             for row in self._produto_rows() if "PRODUTO" in tables else []:
                 item = self._map_produto(row)
                 if not item["nome"]:
@@ -738,21 +1015,95 @@ class ExternalFirebirdImporter:
                     estoque_minimo=0,
                     custo=item["custo"],
                     margem=item["margem"],
+                    fornecedor_id=(fornecedor_by_source.get(item["source_fornecedor_id"]).id
+                                   if fornecedor_by_source.get(item["source_fornecedor_id"]) else None),
+                    ativo=item["ativo"],
                 )
                 db.session.add(peca)
                 db.session.flush()
                 produto_by_source[item["source_id"]] = peca
                 created["produtos"] += 1
 
+            for row in self._purchase_rows() if "MOVENTRADA" in tables else []:
+                item = self._map_purchase(row)
+                supplier = fornecedor_by_source.get(item["source_supplier_id"])
+                lines = purchase_items_by_id.get(item["source_id"], [])
+                if not supplier or not lines:
+                    skipped["compras"] += 1
+                    skipped["linhas_compra"] += len(lines)
+                    continue
+                marker = f"Importado do CPlus (entrada #{item['source_id']})"
+                existing = self._tenant_query(PurchaseRequest).filter(
+                    PurchaseRequest.notes == item["notes"]
+                ).first()
+                if existing:
+                    skipped["compras"] += 1
+                    skipped["linhas_compra"] += len(lines)
+                    continue
+                purchase = PurchaseRequest(
+                    organization_id=organization_id,
+                    supplier_id=supplier.id,
+                    requested_by_id=admin_user_id,
+                    received_by_id=admin_user_id if item["status"] == "received" else None,
+                    status=item["status"],
+                    notes=item["notes"] or marker,
+                    created_at=item["data"],
+                    received_at=item["data"] if item["status"] == "received" else None,
+                )
+                db.session.add(purchase)
+                db.session.flush()
+                grouped_lines = {}
+                for line in lines:
+                    source_product_id = str(line.get("CODPROD") or "").strip()
+                    part = produto_by_source.get(source_product_id)
+                    try:
+                        quantity = _import_quantity(line.get("QUANTIDADE"))
+                        line_total = _import_money(line.get("VALORTOTAL"))
+                        unit_cost = _import_money(line.get("VALORUNITARIO"))
+                    except ExternalImportError:
+                        raise
+                    if quantity <= 0 or line_total < 0 or unit_cost < 0:
+                        raise ExternalImportError("Item de compra histórica contém quantidade ou custo inválido.")
+                    if not part:
+                        skipped["linhas_compra"] += 1
+                        continue
+                    line_total = line_total if line.get("VALORTOTAL") not in (None, "") else unit_cost * quantity
+                    aggregate = grouped_lines.setdefault(part.id, {"part": part, "quantity": 0, "total": Decimal("0")})
+                    aggregate["quantity"] += quantity
+                    aggregate["total"] += Decimal(str(line_total))
+                for aggregate in grouped_lines.values():
+                    if aggregate["quantity"] > 2_147_483_647 or aggregate["total"] > MAX_IMPORT_MONEY:
+                        raise ExternalImportError("Total ou quantidade agregada de compra histórica fora dos limites.")
+                    average_cost = (aggregate["total"] / aggregate["quantity"]).quantize(Decimal("0.01"))
+                    db.session.add(PurchaseRequestLine(
+                        request_id=purchase.id,
+                        organization_id=organization_id,
+                        part_id=aggregate["part"].id,
+                        quantity=aggregate["quantity"],
+                        unit_cost=average_cost,
+                    ))
+                    created["linhas_compra"] += 1
+                created["compras"] += 1
+
             for row in self._os_rows() if "OS_ORDEMSERVICO" in tables else []:
                 item = self._map_os(row, cliente_by_source)
+                historical_reports = laudos_by_os.get(item["source_id"], [])
+                if historical_reports:
+                    report_text = "\n\n".join(historical_reports)
+                    item["solucao"] = "\n\n".join(part for part in (item["solucao"], "Histórico importado (sem verificação de assinatura):\n" + report_text) if part)
+                if item.get("status_origem"):
+                    item["observacoes"] = "\n".join(part for part in (item["observacoes"], f"Status original CPlus: {item['status_origem']}") if part)
                 if not item.get("cliente"):
                     skipped["ordens_servico"] += 1
+                    skipped["laudos_historicos"] += len(historical_reports)
                     continue
                 dup, reason = self._os_duplicate(item)
                 if dup:
+                    os_by_source[item["source_id"]] = dup
                     skipped["ordens_servico"] += 1
+                    skipped["laudos_historicos"] += len(historical_reports)
                     continue
+                created["laudos_historicos"] += len(historical_reports)
                 os_obj = OrdemServico(
                     organization_id=organization_id,
                     numero=item["numero"] or proximo_numero_os(organization_id),
@@ -774,6 +1125,7 @@ class ExternalFirebirdImporter:
                 )
                 db.session.add(os_obj)
                 db.session.flush()
+                os_by_source[item["source_id"]] = os_obj
                 valor_pecas = Decimal("0")
                 valor_servicos = Decimal("0")
                 for item_row in items_by_os.get(item["source_id"], []):
@@ -788,7 +1140,7 @@ class ExternalFirebirdImporter:
                             or not 0 <= unit <= MAX_IMPORT_MONEY or not 0 <= total <= MAX_IMPORT_MONEY):
                         raise ExternalImportError("Quantidade ou valor de item fora dos limites suportados.")
                     source_prod = str(item_row.get("CODPROD") or "").strip()
-                    item_type = str(item_row.get("TIPO") or "").upper()
+                    item_type = str(item_row.get("TIPO") or "").strip().upper()
                     peca = produto_by_source.get(source_prod)
                     if item_type == "P" and peca:
                         if qty != qty.to_integral_value():
@@ -820,19 +1172,50 @@ class ExternalFirebirdImporter:
                         valor_pecas += total
                         created["itens_os"] += 1
                     else:
-                        valor_servicos += total
-                        if item_row.get("NOMEPROD"):
+                        if item_type == "P":
+                            valor_pecas += total
+                            skipped["itens_os"] += 1
+                            item_desc = sanitize_text(item_row.get("NOMEPROD") or item_row.get("COMPLEMENTO"), max_length=200)
+                            source_product = sanitize_text(source_prod, max_length=40)
+                            note = f"Peça histórica sem cadastro ativo correspondente (código {source_product})"
+                            if item_desc:
+                                note += f": {item_desc}"
+                            os_obj.observacoes = "\n".join(part for part in (os_obj.observacoes, note) if part)
+                        else:
+                            valor_servicos += total
+                        if item_row.get("NOMEPROD") and item_type != "P":
                             extra = sanitize_text(item_row.get("NOMEPROD"), max_length=200)
                             os_obj.observacoes = "\n".join(part for part in [os_obj.observacoes, f"Serviço importado: {extra}"] if part)
                             created["itens_os"] += 1
                 if valor_pecas > MAX_IMPORT_MONEY or valor_servicos > MAX_IMPORT_MONEY:
                     raise ExternalImportError("Total da OS fora do limite monetário suportado.")
-                if valor_pecas:
+                if items_by_os.get(item["source_id"]):
                     os_obj.valor_pecas = valor_pecas
-                if valor_servicos:
                     os_obj.valor_servico = valor_servicos
                 db.session.add(OSHistorico(organization_id=organization_id, os_id=os_obj.id, usuario_id=admin_user_id, status_anterior=None, status_novo=os_obj.status))
                 created["ordens_servico"] += 1
+
+            for row in self._sale_rows() if "MOVENDA" in tables else []:
+                item = self._map_sale(row)
+                if item["valor"] <= 0 or self._transacao_duplicate(item):
+                    skipped["vendas"] += 1
+                    continue
+                linked_order = os_by_source.get(item["os_source_id"])
+                if linked_order and linked_order.organization_id != organization_id:
+                    raise ExternalImportError("Venda histórica vinculada a OS de outra organização.")
+                db.session.add(Transacao(
+                    organization_id=organization_id,
+                    os_id=linked_order.id if linked_order else None,
+                    tipo=item["tipo"],
+                    categoria=item["categoria"],
+                    descricao=item["descricao"],
+                    valor=item["valor"],
+                    forma_pagamento=item["forma_pagamento"],
+                    status=item["status"],
+                    data_vencimento=item["data_vencimento"],
+                    data_pagamento=item["data_pagamento"],
+                ))
+                created["vendas"] += 1
 
             for row in self._contapagar_rows() if "CONTAPAGAR" in tables else []:
                 item = self._map_financeiro(row, "despesa")
@@ -890,6 +1273,13 @@ class ExternalFirebirdImporter:
                 "PRODUTOESTOQUE.ESTATU": "Peca.quantidade",
                 "PRODUTO.PRECUSTO": "Peca.custo",
                 "PRODUTOPRECO.PRECO": "Peca.margem calculada",
+                "PRODUTO.FLAGINATIVO": "Peca.ativo",
+            },
+            "fornecedores": {
+                "FORNECEDOR.NOMEFORN": "Fornecedor.nome",
+                "FORNECEDOR.CNPJ": "Fornecedor.cnpj (somente dígitos válidos)",
+                "FORNECEDOR.TELEFONE/EMAIL/CEP/ENDERECO/CIDADE": "Fornecedor.dados de contato",
+                "PRODUTO.CODFORN": "Peca.fornecedor_id",
             },
             "ordens_servico": {
                 "OS_ORDEMSERVICO.NUMOS": "OrdemServico.numero",
@@ -900,21 +1290,35 @@ class ExternalFirebirdImporter:
                 "OS_ORDEMSERVICO.OCORRENCIA": "OrdemServico.defeito_alegado",
                 "OS_ORDEMSERVICO.SOLUCAO": "OrdemServico.solucao",
                 "OS_ORDEMSERVICO.OBS": "OrdemServico.observacoes",
-                "OS_STATUS.STATUS": "OrdemServico.status normalizado",
+                "OS_STATUS.STATUS": "OrdemServico.status normalizado; rótulo original preservado nas observações",
                 "OS_ORDEMSERVICO.DATA": "OrdemServico.data_entrada",
                 "OS_ORDEMSERVICO.DATSAI": "OrdemServico.data_saida",
-                "OS_PRODSERV.VALORTOTAL": "OrdemServico.valor_servico somado",
+                "OS_PRODSERV.VALORTOTAL": "OrdemServico.valor_pecas ou valor_servico conforme o tipo de item",
                 "OS_PRODSERV.TIPO='P'": "Peças vinculadas na OS quando o produto existir",
                 "OS_PRODSERV.TIPO!='P'": "Serviços somados em mão de obra e anotados em observações",
                 "OS_TECNICO.TECNICO": "OrdemServico.tecnico_nome",
+                "OS_LAUDO.LAUDO/DATA/CODTEC": "OrdemServico.solucao (histórico identificado como importado e sem verificação de assinatura)",
             },
             "financeiro": {
                 "CONTAPAGAR": "Transacao despesa",
                 "CONTARECEBER": "Transacao receita",
-                "VALOR/VALORPG": "Transacao.valor",
+                "CONTAPAGAR/CONTARECEBER.VALOR": "Transacao.valor original",
+                "VALORPG": "descrição e data do pagamento parcial quando inferior ao valor original",
                 "DATVENC": "Transacao.data_vencimento",
                 "DATPAG": "Transacao.data_pagamento",
                 "FLAGPAGO": "Transacao.status",
+            },
+            "vendas": {
+                "MOVENDA.VALORTOTALNOTA": "Transacao.valor da venda",
+                "CAIXA.VALOR": "Transacao recebido; compara com o total para indicar pagamento parcial",
+                "OS_ORDEMSERVICO.CODMOVENDA": "Transacao.os_id quando há vínculo com OS importada",
+                "MOVENDA.DATA": "Transacao.data_vencimento/data_pagamento",
+                "MOVENDA.FLAGCANCELADA": "Transacao.status cancelado",
+            },
+            "compras": {
+                "MOVENTRADA.CODMOVENTR/DATA/CODFORN": "Pedido de compra histórico vinculado a fornecedor e data de recebimento",
+                "MOVENTRADAPROD.CODPROD/QUANTIDADE/VALORUNITARIO/VALORTOTAL": "Linhas de compra vinculadas a peças conhecidas",
+                "estoque atual": "Não alterado; quantidade atual vem de PRODUTOESTOQUE",
             },
         }
 
@@ -922,7 +1326,9 @@ class ExternalFirebirdImporter:
         return {
             "clientes": ["CLIENTE.OBS", "CLIENTE.FOTO", "campos fiscais/comerciais sem equivalente direto"],
             "produtos": ["PRODUTO.UNIDADE", "PRODUTO.OBS", "campos fiscais sem equivalente direto"],
-            "ordens_servico": ["acessórios sem campo dedicado ficam em observações", "campos de agenda/KM/cupom/movenda"],
+            "ordens_servico": ["acessórios sem campo dedicado ficam em observações", "campos de agenda/KM/cupom", "múltiplos laudos históricos são preservados como blocos datados no campo solução"],
+            "vendas": ["movimentos de caixa sem vínculo com venda não são classificados automaticamente como receita ou despesa"],
+            "compras": ["histórico entra como pedido recebido, sem alterar o saldo atual do estoque"],
         }
 
     def manual_confirmation_report(self):
@@ -984,14 +1390,16 @@ class GenericExternalImporter(ExternalFirebirdImporter):
     }
     _PRODUCT_ALIASES = {
         "CODPROD": ("id", "codigo_id", "codprod", "product_id", "part_id"),
+        "CODFORN": ("codforn", "supplier_id", "vendor_id"),
         "CODIGO": ("codigo", "sku", "ref", "referencia", "part_number"),
-        "NOMEPROD": ("nome", "name", "produto", "product", "descricao", "description"),
+        "NOMEPROD": ("nomeprod", "nome", "name", "produto", "product", "descricao", "description"),
         "CATEGORIA": ("categoria", "category", "grupo", "section"),
         "QUANTIDADE": ("quantidade", "quantity", "estoque", "stock", "saldo"),
         "PRECUSTO": ("custo", "cost", "preco_custo", "purchase_price"),
         "PRECO": ("preco", "price", "preco_venda", "sale_price"),
         "UNIDADE": ("unidade", "unit"),
         "OBS": ("observacao", "observacoes", "obs", "notes"),
+        "FLAGINATIVO": ("flaginativo", "inactive_flag"),
     }
     _OS_ALIASES = {
         "CODOS": ("id", "codigo", "codos", "os_id", "order_id", "ticket_id"),
@@ -1003,11 +1411,11 @@ class GenericExternalImporter(ExternalFirebirdImporter):
         "OCORRENCIA": ("defeito", "problema", "ocorrencia", "issue", "complaint"),
         "SOLUCAO": ("solucao", "solution", "resolucao", "resolution"),
         "OBS": ("observacao", "observacoes", "obs", "notes"),
-        "STATUS_NOME": ("status", "situacao", "state"),
+        "STATUS_NOME": ("status_nome", "status", "situacao", "state"),
         "DATA": ("data", "data_entrada", "opened_at", "created_at", "entry_date"),
-        "DATSAI": ("data_saida", "closed_at", "finished_at", "exit_date"),
+        "DATSAI": ("datsai", "data_saida", "closed_at", "finished_at", "exit_date"),
         "GARANTIA": ("garantia", "warranty_days"),
-        "TECNICO_NOME": ("tecnico", "technician", "technician_name", "assigned_to"),
+        "TECNICO_NOME": ("tecnico_nome", "tecnico", "technician", "technician_name", "assigned_to"),
         "VALOR": ("valor", "total", "amount", "price"),
     }
     _FIN_ALIASES = {
@@ -1022,6 +1430,59 @@ class GenericExternalImporter(ExternalFirebirdImporter):
         "FLAGPAGO": ("pago", "status", "paid"),
         "LOCAL": ("forma_pagamento", "payment_method", "local"),
         "TIPO": ("tipo", "type", "kind"),
+    }
+    _OS_ITEM_ALIASES = {
+        "CODOS": ("codos", "os_id", "order_id", "service_order_id"),
+        "CODPROD": ("codprod", "product_id", "part_id"),
+        "QUANTIDADE": ("quantidade", "quantity", "qty"),
+        "TIPO": ("tipo", "type", "kind"),
+        "VALORUNITARIO": ("valorunitario", "unit_price", "price"),
+        "VALORTOTAL": ("valortotal", "total", "amount"),
+        "COMPLEMENTO": ("complemento", "description", "notes"),
+        "NOMEPROD": ("nomeprod", "product_name", "name", "produto"),
+    }
+    _SUPPLIER_ALIASES = {
+        "CODFORN": ("codforn", "id", "supplier_id", "vendor_id"),
+        "NOMEFORN": ("nomeforn", "nome", "name", "fornecedor", "supplier", "vendor"),
+        "CNPJ": ("cnpj", "documento", "tax_id"),
+        "TELEFONE": ("telefone", "phone", "celular", "fone"),
+        "EMAIL": ("email", "e_mail", "mail"),
+        "CEP": ("cep", "postal_code", "zipcode"),
+        "ENDERECO": ("endereco", "address", "logradouro", "rua"),
+        "CIDADE": ("cidade", "city"),
+    }
+    _LAUDO_ALIASES = {
+        "CODOS": ("codos", "os_id", "order_id", "service_order_id"),
+        "CODLAUDO": ("codlaudo", "id", "report_id", "document_id"),
+        "DATA": ("data", "created_at", "date"),
+        "LAUDO": ("laudo", "texto", "conteudo", "content", "report", "notes"),
+        "TECNICO_NOME": ("tecnico_nome", "tecnico", "technician", "technician_name"),
+    }
+    _SALE_ALIASES = {
+        "CODMOVENDA": ("codmovenda", "sale_id", "transaction_id", "id"),
+        "DATA": ("data", "date", "sale_date", "created_at"),
+        "VALORTOTALNOTA": ("valortotalnota", "total", "amount", "total_amount"),
+        "VALOR_RECEBIDO": ("valor_recebido", "received_amount", "paid_amount", "received"),
+        "FORMA_PAGAMENTO": ("forma_pagamento", "payment_method", "payment_type"),
+        "CODOS": ("codos", "os_source_id", "service_order_id"),
+        "FLAGCANCELADA": ("flagcancelada", "cancelled", "canceled"),
+    }
+    _PURCHASE_ALIASES = {
+        "CODMOVENTR": ("codmoventr", "purchase_id", "entry_id", "id"),
+        "CODFORN": ("codforn", "supplier_id", "vendor_id"),
+        "DATA": ("data", "date", "entry_date", "received_at"),
+        "VALORTOTALNOTA": ("valortotalnota", "total", "amount", "total_amount"),
+        "OBS": ("obs", "observacao", "notes"),
+        "FLAGCANCELADA": ("flagcancelada", "cancelled", "canceled"),
+    }
+    _PURCHASE_ITEM_ALIASES = {
+        "CODMOVENTR": ("codmoventr", "purchase_id", "entry_id"),
+        "CODPROD": ("codprod", "product_id", "part_id"),
+        "QUANTIDADE": ("quantidade", "quantity", "qty"),
+        "VALORUNITARIO": ("valorunitario", "unit_cost", "unit_price", "price"),
+        "VALORTOTAL": ("valortotal", "total", "amount"),
+        "COMPLEMENTO": ("complemento", "description", "notes"),
+        "NOMEPROD": ("nomeprod", "product_name", "name", "produto"),
     }
 
     def __init__(self, credentials: FirebirdCredentials):
@@ -1187,6 +1648,18 @@ class GenericExternalImporter(ExternalFirebirdImporter):
 
     def _table_role(self, name):
         key = self._key(name)
+        if key in {"os_prodserv", "os_items", "service_order_items", "order_items"}:
+            return "itens_os"
+        if key in {"fornecedor", "fornecedores", "supplier", "suppliers", "vendor", "vendors"}:
+            return "fornecedores"
+        if key in {"os_laudo", "laudo", "laudos", "reports", "technical_reports"}:
+            return "laudos_historicos"
+        if key in {"venda", "vendas", "sales", "sale"}:
+            return "vendas"
+        if key in {"moventradaprod", "itens_compra", "purchase_items", "purchase_lines"}:
+            return "compras_itens"
+        if key in {"moventrada", "compra", "compras", "purchases", "purchase", "entries"}:
+            return "compras"
         if key in {"cliente", "clientes", "client", "clients", "customer", "customers"} or "cliente" in key or "customer" in key:
             return "clientes"
         if key in {"produto", "produtos", "product", "products", "peca", "pecas", "parts", "inventory", "estoque"} or "produto" in key:
@@ -1212,6 +1685,7 @@ class GenericExternalImporter(ExternalFirebirdImporter):
                 alias_sets = {
                     "clientes": self._CLIENT_ALIASES,
                     "produtos": self._PRODUCT_ALIASES,
+                    "fornecedores": self._SUPPLIER_ALIASES,
                     "ordens_servico": self._OS_ALIASES,
                     "financeiro": self._FIN_ALIASES,
                 }
@@ -1246,8 +1720,31 @@ class GenericExternalImporter(ExternalFirebirdImporter):
     def _produto_rows(self):
         return self._canonical_rows("produtos", self._PRODUCT_ALIASES)
 
+    def _fornecedor_rows(self):
+        return self._canonical_rows("fornecedores", self._SUPPLIER_ALIASES)
+
+    def _laudo_rows(self):
+        return self._canonical_rows("laudos_historicos", self._LAUDO_ALIASES)
+
+    def _sale_rows(self):
+        return self._canonical_rows("vendas", self._SALE_ALIASES)
+
+    def _purchase_rows(self):
+        return self._canonical_rows("compras", self._PURCHASE_ALIASES)
+
+    def _purchase_item_rows(self):
+        return self._canonical_rows("compras_itens", self._PURCHASE_ITEM_ALIASES)
+
     def _os_rows(self):
         return self._canonical_rows("ordens_servico", self._OS_ALIASES)
+
+    def _items_by_os(self):
+        grouped = {}
+        for row in self._canonical_rows("itens_os", self._OS_ITEM_ALIASES):
+            source_id = str(row.get("CODOS") or "").strip()
+            if source_id:
+                grouped.setdefault(source_id, []).append(row)
+        return grouped
 
     @staticmethod
     def _is_expense(row):
@@ -1277,15 +1774,14 @@ class GenericExternalImporter(ExternalFirebirdImporter):
         table = re.search(r"FROM\s+([A-Z0-9_]+)", sql.upper())
         if not table:
             return 0
-        mapping = {"CLIENTE": self._cliente_rows, "PRODUTO": self._produto_rows, "OS_ORDEMSERVICO": self._os_rows,
+        mapping = {"CLIENTE": self._cliente_rows, "FORNECEDOR": self._fornecedor_rows, "PRODUTO": self._produto_rows, "OS_ORDEMSERVICO": self._os_rows,
+                   "OS_LAUDO": self._laudo_rows, "MOVENDA": self._sale_rows,
+                   "MOVENTRADA": self._purchase_rows, "MOVENTRADAPROD": self._purchase_item_rows,
                    "CONTAPAGAR": self._contapagar_rows, "CONTARECEBER": self._contareceber_rows}
         return len(mapping.get(table.group(1), lambda: [])())
 
     def _rows(self, sql, params=()):
         return []
-
-    def _items_by_os(self):
-        return {}
 
     def _connect(self):
         self._load_tables()
@@ -1304,8 +1800,9 @@ class GenericExternalImporter(ExternalFirebirdImporter):
                 "columns": [{"name": key, "type": type(value).__name__.upper(), "nullable": True} for key, value in first.items()],
                 "primary_key": [], "foreign_keys": [],
             }
-        for canonical, rows in (("CLIENTE", self._cliente_rows()), ("PRODUTO", self._produto_rows()),
-                                ("OS_ORDEMSERVICO", self._os_rows()), ("CONTAPAGAR", self._contapagar_rows()),
+        for canonical, rows in (("CLIENTE", self._cliente_rows()), ("FORNECEDOR", self._fornecedor_rows()), ("PRODUTO", self._produto_rows()),
+                                ("OS_ORDEMSERVICO", self._os_rows()), ("OS_LAUDO", self._laudo_rows()), ("MOVENDA", self._sale_rows()),
+                                ("MOVENTRADA", self._purchase_rows()), ("MOVENTRADAPROD", self._purchase_item_rows()), ("CONTAPAGAR", self._contapagar_rows()),
                                 ("CONTARECEBER", self._contareceber_rows())):
             if rows:
                 schema["tables"][canonical] = {"columns": [{"name": key, "type": "MAPPED", "nullable": True} for key in rows[0]], "primary_key": [], "foreign_keys": []}

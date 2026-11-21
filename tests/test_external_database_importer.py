@@ -347,6 +347,12 @@ def test_schema_preview_commit_e_log_banco_externo(monkeypatch, tmp_path):
         assert importer._os_duplicate({"cliente": None})[1] == "cliente ausente"
     assert importer._status_zokyo("orcamento") == "aguardando_aprovacao"
     assert importer._status_zokyo("pronto retirada") == "pronto"
+    assert importer._status_zokyo("pronto") == "pronto"
+    assert importer._status_zokyo("Aparelho Retirado") == "entregue"
+    assert importer._status_zokyo("Orçamento aprovado") == "em_reparo"
+    assert importer._status_zokyo("Orçamento reprovado") == "cancelado"
+    assert importer._status_zokyo("Ag. chegada peça") == "em_reparo"
+    assert importer._status_zokyo("TV Descartada") == "cancelado"
     assert importer._status_zokyo("teste tecnico") == "em_analise"
     assert importer._status_zokyo("aberto") == "recepcao"
     assert importer._split_marca_modelo("") == (None, None)
@@ -355,7 +361,7 @@ def test_schema_preview_commit_e_log_banco_externo(monkeypatch, tmp_path):
 
     with app.app_context():
         preview = importer.preview()
-        assert preview["counts"] == {"clientes": 3, "produtos": 3, "ordens_servico": 3, "financeiro": 0}
+        assert preview["counts"] == {"clientes": 3, "fornecedores": 0, "produtos": 3, "ordens_servico": 3, "financeiro": 0, "vendas": 0, "compras": 0, "itens_compra": 0, "laudos_historicos": 0, "laudos_vazios": 0}
         assert preview["invalid_records"]["clientes"][0]["reason"] == "nome vazio"
         assert preview["invalid_records"]["ordens_servico"][0]["source_id"] == "100"
         assert preview["probable_duplicates"]["clientes"][0]["reason"] == "CPF já existe"
@@ -367,8 +373,8 @@ def test_schema_preview_commit_e_log_banco_externo(monkeypatch, tmp_path):
         with pytest.raises(ExternalImportError, match="admin"):
             importer.commit(admin_user="Admin")
         result = importer.commit(admin_user="Admin", admin_user_id=admin_id)
-        assert result["created"] == {"clientes": 1, "produtos": 1, "ordens_servico": 1, "financeiro": 0, "itens_os": 0}
-        assert result["skipped"] == {"clientes": 2, "produtos": 2, "ordens_servico": 2, "financeiro": 0, "itens_os": 0}
+        assert result["created"] == {"clientes": 1, "fornecedores": 0, "produtos": 1, "ordens_servico": 1, "financeiro": 0, "vendas": 0, "compras": 0, "linhas_compra": 0, "itens_os": 0, "laudos_historicos": 0}
+        assert result["skipped"] == {"clientes": 2, "fornecedores": 0, "produtos": 2, "ordens_servico": 2, "financeiro": 0, "vendas": 0, "compras": 0, "linhas_compra": 0, "itens_os": 0, "laudos_historicos": 0}
         assert Cliente.query.filter_by(nome="Nova Pessoa").count() == 1
         assert Peca.query.filter_by(codigo="NOVO").count() == 1
         imported_order = OrdemServico.query.filter_by(numero_serie="SN3").one()
