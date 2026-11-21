@@ -198,6 +198,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Manter OS baixadas fora da lista operacional principal.
 - [x] Checklist, fotos, assinatura, laudo, peças, serviços e observações internas separados.
 - [x] Fluxo principal coberto por testes automatizados.
+- [x] Barra de progresso da abertura navega por cliente, equipamento, defeito e valor, com foco acessível, suporte a movimento reduzido e retorno do passo atual.
 - [x] Reservar números de OS atomicamente por empresa e sincronizar importações; migration `20261117_0067` e carga concorrente local aprovadas. [Evidências](docs/MIGRACAO_LOCAL_2026_11_17_0067.md) e [medição](docs/BENCHMARK_MULTIEMPRESA_2026_11_17.md).
 - [~] Carga técnica de 25 usuários e cinco empresas aprovada no ambiente local; ainda falta medir o fluxo com atendentes reais e infraestrutura de produção.
 - [ ] Medir com atendente real se uma OS pode ser aberta em menos de um minuto.

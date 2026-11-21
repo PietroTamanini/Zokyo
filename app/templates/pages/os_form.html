@@ -38,10 +38,10 @@
 
 <div class="os-fastbar" data-fastbar>
   <div class="fastbar-meter" aria-label="Progresso da abertura">
-    <button type="button" class="fastbar-step" data-fast-step="cliente" data-target="#os-step-cliente">Cliente</button>
-    <button type="button" class="fastbar-step" data-fast-step="equipamento" data-target="#os-step-equipamento">Equipamento</button>
-    <button type="button" class="fastbar-step" data-fast-step="defeito" data-target="#os-step-defeito">Defeito</button>
-    <button type="button" class="fastbar-step" data-fast-step="valor" data-target="#os-step-valores">Valor</button>
+    <button type="button" class="fastbar-step" data-fast-step="cliente" data-target="#os-step-cliente" aria-controls="os-step-cliente">Cliente</button>
+    <button type="button" class="fastbar-step" data-fast-step="equipamento" data-target="#os-step-equipamento" aria-controls="os-step-equipamento">Equipamento</button>
+    <button type="button" class="fastbar-step" data-fast-step="defeito" data-target="#os-step-defeito" aria-controls="os-step-defeito">Defeito</button>
+    <button type="button" class="fastbar-step" data-fast-step="valor" data-target="#os-step-valores" aria-controls="os-step-valores">Valor</button>
   </div>
   <div class="fastbar-side">
     <span class="fastbar-time" id="fastbar-time">0s</span>
@@ -369,5 +369,5 @@ const PECAS_DATA = [
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261121-1') }}"></script>
 {% endblock %}

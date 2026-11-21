@@ -189,7 +189,9 @@ function stepDone(step) {
 function updateFastbarProgress() {
   document.querySelectorAll('[data-fast-step]').forEach(button => {
     const step = button.getAttribute('data-fast-step');
-    button.classList.toggle('is-done', stepDone(step));
+    const done = stepDone(step);
+    button.classList.toggle('is-done', done);
+    button.setAttribute('aria-label', `${button.textContent.trim()}${done ? ', concluído' : ''}`);
   });
 }
 
@@ -203,8 +205,22 @@ function setCurrentFastbarStep(target) {
   ];
   const current = map.find(([, names]) => names.includes(target.name) || names.includes(target.id))?.[0];
   document.querySelectorAll('[data-fast-step]').forEach(button => {
-    button.classList.toggle('is-current', button.getAttribute('data-fast-step') === current);
+    const isCurrent = button.getAttribute('data-fast-step') === current;
+    button.classList.toggle('is-current', isCurrent);
+    if (isCurrent) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
   });
+}
+
+function navigateToFastbarStep(button) {
+  const target = button.getAttribute('data-target');
+  if (!target) return;
+  const section = document.querySelector(target);
+  if (!section) return;
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  section.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+  const firstField = section.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])');
+  firstField?.focus({ preventScroll: true });
 }
 
 if (orderForm) {
@@ -510,9 +526,5 @@ equipmentTypeSelect?.addEventListener('change', () => {
 });
 
 document.querySelectorAll('[data-fast-step]').forEach(button => {
-  button.addEventListener('click', () => {
-    const target = document.querySelector(button.getAttribute('data-target'));
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    target?.querySelector('input, select, textarea, button')?.focus({ preventScroll: true });
-  });
+  button.addEventListener('click', () => navigateToFastbarStep(button));
 });

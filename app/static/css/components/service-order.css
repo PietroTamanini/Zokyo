@@ -20,6 +20,13 @@
   box-shadow: var(--shadow-sm);
 }
 
+#os-step-cliente,
+#os-step-equipamento,
+#os-step-defeito,
+#os-step-valores {
+  scroll-margin-top: 92px;
+}
+
 .fastbar-meter {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
