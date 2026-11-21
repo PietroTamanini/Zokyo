@@ -275,6 +275,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Tema, menu, foco, modal, tabelas e ausência de overflow crítico testados.
 - [x] Contraste dos botões primário, sucesso e perigo usa tokens compartilhados e foi medido em tema claro e escuro com mínimo WCAG AA.
 - [x] Badges de status vermelho, azul, índigo e cinza usam tokens por tema e mantêm pelo menos 4,5:1 de contraste no fundo correspondente.
+- [x] Os cinco níveis do indicador de força de senha usam tokens por tema e mantêm pelo menos 4,5:1 de contraste no formulário.
 - [x] Sugestões de defeitos da OS e seu rótulo acessível revisados para acentuação correta; a revisão integral do português ainda depende de revisor humano.
 - [x] Screenshots representativos revisados manualmente.
 - [ ] Revisar português de todas as telas com revisor humano.

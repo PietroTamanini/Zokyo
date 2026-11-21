@@ -8,6 +8,7 @@ const themeCss = css('settings/theme.css');
 const buttonsCss = css('components/buttons.css');
 const cardsCss = css('components/cards.css');
 const badgesCss = css('components/badges.css');
+const formsCss = css('components/forms.css');
 
 function declarations(source, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -82,6 +83,20 @@ for (const [theme, successToken, dangerToken] of [
       const background = compositeHex(variables.get(backgroundToken), surface);
       const ratio = contrast(foreground, background);
       assert.ok(ratio >= 4.5, `${selector} contrast ${ratio.toFixed(2)}:1`);
+    }
+  });
+
+  test(`${theme} theme keeps all password strength labels at WCAG AA contrast`, () => {
+    const variables = declarations(themeCss, `[data-theme="${theme}"]`);
+    const surface = colorFrom(variables.get('--surface'), variables);
+
+    for (let strength = 1; strength <= 5; strength += 1) {
+      const token = `--password-strength-${strength}`;
+      const rule = declarations(formsCss, `.strength-${strength}`);
+      assert.equal(rule.get('color'), `var(${token})`);
+      const foreground = colorFrom(variables.get(token), variables);
+      const ratio = contrast(foreground, surface);
+      assert.ok(ratio >= 4.5, `strength ${strength} contrast ${ratio.toFixed(2)}:1`);
     }
   });
 }

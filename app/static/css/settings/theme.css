@@ -35,6 +35,11 @@
   --text-on-danger: #0b0d10;
   --red-text: #f87171;
   --red-g: rgba(239,68,68,0.12);
+  --password-strength-1: #f87171;
+  --password-strength-2: #fb923c;
+  --password-strength-3: #facc15;
+  --password-strength-4: #2dd4bf;
+  --password-strength-5: #2dd4bf;
   --amber: #f59e0b;
   --amber-g: rgba(245,158,11,0.12);
   --text: #f3f5f7;
@@ -78,6 +83,11 @@
   --text-on-danger: #ffffff;
   --red-text: #b91c1c;
   --red-g: rgba(220,38,38,0.1);
+  --password-strength-1: #b91c1c;
+  --password-strength-2: #c2410c;
+  --password-strength-3: #a16207;
+  --password-strength-4: #166534;
+  --password-strength-5: #166534;
   --amber: #92400e;
   --amber-g: rgba(217,119,6,0.1);
   --text: #171a1f;

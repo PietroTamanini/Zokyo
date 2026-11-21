@@ -46,8 +46,11 @@ input.input-error, select.input-error, textarea.input-error {
 .password-policy[data-strength="1"], .password-policy[data-strength="2"] { border-color:color-mix(in srgb, var(--red) 45%, var(--border)); }
 .password-policy[data-strength="1"] [data-password-score], .password-policy[data-strength="2"] [data-password-score] { color:var(--red); }
 @media (max-width:520px) { .password-policy-list { grid-template-columns:1fr; } }
-.strength-1 { color:#ef4444; } .strength-2 { color:#f97316; } .strength-3 { color:#ca8a04; }
-.strength-4 { color:#22c55e; } .strength-5 { color:#16a34a; }
+.strength-1 { color:var(--password-strength-1); }
+.strength-2 { color:var(--password-strength-2); }
+.strength-3 { color:var(--password-strength-3); }
+.strength-4 { color:var(--password-strength-4); }
+.strength-5 { color:var(--password-strength-5); }
 .field-autofilled { background:var(--green-g) !important; transition:background .4s; }
 
 .option-list {

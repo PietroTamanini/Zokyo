@@ -849,6 +849,11 @@ O detector visual usado na revisão não encontrou erro funcional; os avisos res
 
 - Cores de texto e fundo dos badges vermelho, azul-claro, índigo e cinza foram movidas para tokens do tema. Removidas exceções de cor embutidas no CSS dos componentes.
 - Teste Node verifica tokenização e contraste WCAG AA (mínimo 4,5:1) nos temas claro e escuro, compondo fundos translúcidos sobre a superfície real do tema.
+
+## Contraste do indicador de força de senha — 2026-11-21
+
+- Os cinco níveis do indicador deixaram as cores literais e agora usam tokens por tema. No claro, as cores antigas chegavam a cerca de 2,3:1 em texto normal; os novos tokens ficam entre 4,92:1 e 7,13:1. No escuro, ficam entre 6,38:1 e 11,52:1.
+- Testes Node conferem cada nível em ambos os temas contra a superfície do formulário. A checagem de sintaxe JavaScript também passou; revisão em navegador continua pendente por falta de ambiente E2E local.
 - Validei no Pi os entrypoints completos com dados sintéticos: `backup_secure.py` usou um `mysqldump` falso, publicou dump cifrado e `restore_database.py --verify-only` verificou metadata, hash e decifragem; `secure_storage.py create` publicou um tar cifrado de um arquivo sintético e `restore --verify-only` confirmou seu manifesto. Os dois conjuntos temporários foram removidos. Não houve conexão ao MariaDB de produção, inclusão de uploads reais ou gravação de backup real.
 - Preparei `/home/tamanini/backups/zokyo` como diretório privado `root:root`, modo `0700`. Ele está no mesmo host; permanece sem agendamento, retenção e cópia externa.
 - Testei também como usuário `tamanini` (mesma identidade do Gunicorn): leitura de `/etc/zokyo-secrets/backup.key` falhou como esperado. A checagem de prontidão continua capaz de verificar dono/permissões sem ler a chave. O diretório `instance` de produção tinha 1 arquivo regular, 0 symlinks e ocupava 44 KiB; não fiz cópia desses dados. O procedimento nativo agora orienta arquivar toda a pasta `instance`, cobrindo `reports` e futuros `uploads`, em vez de presumir que só existe `instance/uploads`.
