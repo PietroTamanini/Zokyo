@@ -102,7 +102,7 @@ def test_unsupported_or_empty_source(tmp_path, kind):
         importer(path, "zip" if kind == "empty" else kind)._load_tables()
 
 
-@pytest.mark.parametrize("name,role", [("clientes", "clientes"), ("customers", "clientes"), ("produtos", "produtos"), ("parts", "produtos"), ("service_orders", "ordens_servico"), ("tickets", "ordens_servico"), ("OS_PRODSERV", "itens_os"), ("OS_LAUDO", "laudos_historicos"), ("vendas", "vendas"), ("compras", "compras"), ("itens_compra", "compras_itens"), ("financeiro", "financeiro"), ("payments", "financeiro"), ("other", None)])
+@pytest.mark.parametrize("name,role", [("clientes", "clientes"), ("customers", "clientes"), ("produtos", "produtos"), ("parts", "produtos"), ("service_orders", "ordens_servico"), ("tickets", "ordens_servico"), ("OS_PRODSERV", "itens_os"), ("OS_LAUDO", "laudos_historicos"), ("supplier", "fornecedores"), ("vendas", "vendas"), ("compras", "compras"), ("itens_compra", "compras_itens"), ("financeiro", "financeiro"), ("payments", "financeiro"), ("other", None)])
 def test_table_role_aliases(name, role):
     assert importer("")._table_role(name) == role
 
@@ -180,7 +180,8 @@ def test_zip_source_reads_historical_order_items(tmp_path):
         bundle.writestr(
             "OS_PRODSERV.csv",
             "CODOS,CODPROD,QUANTIDADE,TIPO,VALORUNITARIO,VALORTOTAL,COMPLEMENTO,NOMEPROD\n"
-            "42,7,2,P,10.25,20.50,,Display\n",
+            "42,7,2,P,10.25,20.50,,Display\n"
+            ",7,1,P,2,2,,No source OS\n",
         )
     reader = importer(archive, "zip")
     assert reader._items_by_os() == {

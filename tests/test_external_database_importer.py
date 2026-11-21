@@ -347,6 +347,7 @@ def test_schema_preview_commit_e_log_banco_externo(monkeypatch, tmp_path):
         assert importer._os_duplicate({"cliente": None})[1] == "cliente ausente"
     assert importer._status_zokyo("orcamento") == "aguardando_aprovacao"
     assert importer._status_zokyo("pronto retirada") == "pronto"
+    assert importer._status_zokyo("pronto") == "pronto"
     assert importer._status_zokyo("Aparelho Retirado") == "entregue"
     assert importer._status_zokyo("Orçamento aprovado") == "em_reparo"
     assert importer._status_zokyo("Orçamento reprovado") == "cancelado"

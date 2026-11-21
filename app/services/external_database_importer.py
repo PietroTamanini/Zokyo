@@ -717,8 +717,6 @@ class ExternalFirebirdImporter:
         source_id = str(row.get("CODMOVENDA") or "").strip()
         total = _import_money(row.get("VALORTOTALNOTA"))
         received = _import_money(row.get("VALOR_RECEBIDO"))
-        if total <= 0:
-            raise ExternalImportError("Venda histórica com valor vazio ou zerado.")
         cancelled = str(row.get("FLAGCANCELADA") or "N").strip().upper() in {"Y", "S", "1", "TRUE"}
         description = f"Venda CPlus #{source_id}"
         if 0 < received < total:
