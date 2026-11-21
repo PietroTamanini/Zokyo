@@ -5,15 +5,15 @@
   cursor: pointer; transition: all 0.15s; white-space: nowrap;
   text-decoration: none !important;
 }
-.btn-primary { background: #1d4ed8; color: #fff; box-shadow: 0 2px 8px rgba(29,78,216,.3); }
-.btn-primary:hover { background: #1e40af; transform: translateY(-1px); box-shadow: 0 4px 14px rgba(29,78,216,.3); }
+.btn-primary { background: var(--blue-dk); color: var(--text-on-primary); box-shadow: 0 2px 8px var(--blue-ring); }
+.btn-primary:hover { background: var(--blue-hover); transform: translateY(-1px); box-shadow: 0 4px 14px var(--blue-ring); }
 .btn-outline { background: transparent; color: var(--blue-text); border: 1.5px solid var(--blue); }
 .btn-outline:hover { background: var(--blue-glow); }
 .btn-ghost { background: transparent; color: var(--text-2); border: 1px solid var(--border2); }
 .btn-ghost:hover { border-color: var(--text-2); color: var(--text); background: var(--surface2); }
-.btn-success { background: var(--green); color: #fff; }
+.btn-success { background: var(--green); color: var(--text-on-success); }
 .btn-success:hover { filter: brightness(1.1); }
-.btn-danger { background: var(--red); color: #fff; }
+.btn-danger { background: var(--red); color: var(--text-on-danger); }
 .btn-danger:hover { filter: brightness(1.1); }
 .btn-sm { padding: 6px 13px; font-size: 12px; border-radius: 6px; }
 .btn-xs { padding: 3px 9px; font-size: 11px; border-radius: 5px; }

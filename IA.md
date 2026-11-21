@@ -833,6 +833,12 @@ O detector visual usado na revisão não encontrou erro funcional; os avisos res
 
 - O CI de `1c6925d` passou nos testes, cobertura, migrações, Node e segurança da imagem; o job Python falhou somente porque `detect-secrets-hook` atualizou a linha de uma ocorrência histórica já marcada como falso positivo neste arquivo.
 - O baseline mudou apenas a linha dessa ocorrência (`820` para `826`) e `generated_at`; a varredura integral repetida com detect-secrets 1.5.0 passou. Nenhum segredo novo foi encontrado.
+
+## Contraste dos botões por tema — 2026-11-21
+
+- Cores de botões primários, de sucesso e perigo e do cabeçalho azul agora usam tokens compartilhados do tema.
+- Texto branco sobre sucesso/perigo em tema escuro tinha contraste de 1,86:1 e 3,76:1. Os tokens passaram a usar texto escuro no tema escuro; razões medidas: 10,45:1 (verde), 5,17:1 (vermelho), 7,13:1 (verde claro) e 4,83:1 (vermelho claro).
+- Testes Node confirmam o uso dos tokens e o mínimo 4,5:1 nos dois temas; checagem de sintaxe JavaScript passou. Auditoria visual em navegador continua indisponível neste checkout.
 - Validei no Pi os entrypoints completos com dados sintéticos: `backup_secure.py` usou um `mysqldump` falso, publicou dump cifrado e `restore_database.py --verify-only` verificou metadata, hash e decifragem; `secure_storage.py create` publicou um tar cifrado de um arquivo sintético e `restore --verify-only` confirmou seu manifesto. Os dois conjuntos temporários foram removidos. Não houve conexão ao MariaDB de produção, inclusão de uploads reais ou gravação de backup real.
 - Preparei `/home/tamanini/backups/zokyo` como diretório privado `root:root`, modo `0700`. Ele está no mesmo host; permanece sem agendamento, retenção e cópia externa.
 - Testei também como usuário `tamanini` (mesma identidade do Gunicorn): leitura de `/etc/zokyo-secrets/backup.key` falhou como esperado. A checagem de prontidão continua capaz de verificar dono/permissões sem ler a chave. O diretório `instance` de produção tinha 1 arquivo regular, 0 symlinks e ocupava 44 KiB; não fiz cópia desses dados. O procedimento nativo agora orienta arquivar toda a pasta `instance`, cobrindo `reports` e futuros `uploads`, em vez de presumir que só existe `instance/uploads`.

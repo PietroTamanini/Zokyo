@@ -22,14 +22,14 @@
   border-color: rgba(239,68,68,0.4);
 }
 
-.card-header-gradient { background: #1d4ed8; }
+.card-header-gradient { background: var(--blue-dk); }
 
 .card-header-soft-green {
   background: var(--green-g);
 }
 
 .card-header-gradient .card-title {
-  color: #fff;
+  color: var(--text-on-primary);
 }
 
 .card-header-soft-green .card-title {
