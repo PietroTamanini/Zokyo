@@ -102,7 +102,7 @@ def test_unsupported_or_empty_source(tmp_path, kind):
         importer(path, "zip" if kind == "empty" else kind)._load_tables()
 
 
-@pytest.mark.parametrize("name,role", [("clientes", "clientes"), ("customers", "clientes"), ("produtos", "produtos"), ("parts", "produtos"), ("service_orders", "ordens_servico"), ("tickets", "ordens_servico"), ("financeiro", "financeiro"), ("payments", "financeiro"), ("other", None)])
+@pytest.mark.parametrize("name,role", [("clientes", "clientes"), ("customers", "clientes"), ("produtos", "produtos"), ("parts", "produtos"), ("service_orders", "ordens_servico"), ("tickets", "ordens_servico"), ("OS_PRODSERV", "itens_os"), ("OS_LAUDO", "laudos_historicos"), ("vendas", "vendas"), ("compras", "compras"), ("itens_compra", "compras_itens"), ("financeiro", "financeiro"), ("payments", "financeiro"), ("other", None)])
 def test_table_role_aliases(name, role):
     assert importer("")._table_role(name) == role
 
@@ -172,3 +172,67 @@ def test_empty_unknown_table_does_not_invent_entity(tmp_path):
     assert schema["tables"]["exportacao"]["columns"] == []
     assert all(not schema["detected_entities"][key] for key in
                ("clientes", "produtos", "ordens_servico", "financeiro"))
+
+
+def test_zip_source_reads_historical_order_items(tmp_path):
+    archive = tmp_path / "cplus-normalizado.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(
+            "OS_PRODSERV.csv",
+            "CODOS,CODPROD,QUANTIDADE,TIPO,VALORUNITARIO,VALORTOTAL,COMPLEMENTO,NOMEPROD\n"
+            "42,7,2,P,10.25,20.50,,Display\n",
+        )
+    reader = importer(archive, "zip")
+    assert reader._items_by_os() == {
+        "42": [{
+            "CODOS": "42", "CODPROD": "7", "QUANTIDADE": "2", "TIPO": "P",
+            "VALORUNITARIO": "10.25", "VALORTOTAL": "20.50", "COMPLEMENTO": None,
+            "NOMEPROD": "Display",
+        }]
+    }
+
+
+def test_zip_source_preserves_legacy_report_text_and_metadata(tmp_path):
+    archive = tmp_path / "cplus-laudos.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(
+            "OS_LAUDO.csv",
+            "CODOS,CODLAUDO,DATA,LAUDO,TECNICO_NOME\n"
+            '42,5,"2026-01-02T10:30:00","Diagnóstico preservado",Ana\n',
+        )
+    reader = importer(archive, "zip")
+    assert reader._laudos_by_os() == {
+        "42": ["Laudo histórico CPlus — 02/01/2026 10:30 — Técnico: Ana\nDiagnóstico preservado"]
+    }
+
+
+def test_zip_source_reads_sales_and_receipts(tmp_path):
+    archive = tmp_path / "cplus-vendas.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(
+            "vendas.csv",
+            "CODMOVENDA,DATA,VALORTOTALNOTA,VALOR_RECEBIDO,FORMA_PAGAMENTO,CODOS,FLAGCANCELADA\n"
+            "200,2026-01-04,55.00,55.00,Dinheiro,42,N\n",
+        )
+    reader = importer(archive, "zip")
+    assert reader._sale_rows() == [{
+        "CODMOVENDA": "200", "DATA": "2026-01-04", "VALORTOTALNOTA": "55.00",
+        "VALOR_RECEBIDO": "55.00", "FORMA_PAGAMENTO": "Dinheiro", "CODOS": "42",
+        "FLAGCANCELADA": "N",
+    }]
+
+
+def test_zip_source_reads_historical_purchase_lines(tmp_path):
+    archive = tmp_path / "cplus-compras.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("compras.csv", "CODMOVENTR,CODFORN,DATA,VALORTOTALNOTA,OBS,FLAGCANCELADA\n15,9,2026-01-04,20.50,,N\n")
+        bundle.writestr("itens_compra.csv", "CODMOVENTR,CODPROD,QUANTIDADE,VALORUNITARIO,VALORTOTAL\n15,2,2,10.25,20.50\n")
+    reader = importer(archive, "zip")
+    assert reader._purchase_rows() == [{
+        "CODMOVENTR": "15", "CODFORN": "9", "DATA": "2026-01-04", "VALORTOTALNOTA": "20.50",
+        "OBS": None, "FLAGCANCELADA": "N",
+    }]
+    assert reader._purchase_items_by_id() == {"15": [{
+        "CODMOVENTR": "15", "CODPROD": "2", "QUANTIDADE": "2", "VALORUNITARIO": "10.25",
+        "VALORTOTAL": "20.50", "COMPLEMENTO": None, "NOMEPROD": None,
+    }]}
