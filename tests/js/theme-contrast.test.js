@@ -7,6 +7,7 @@ const css = file => readFileSync(resolve(__dirname, `../../app/static/css/${file
 const themeCss = css('settings/theme.css');
 const buttonsCss = css('components/buttons.css');
 const cardsCss = css('components/cards.css');
+const badgesCss = css('components/badges.css');
 
 function declarations(source, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -20,6 +21,17 @@ function colorFrom(value, variables) {
   const color = reference ? variables.get(reference[1]) : value;
   assert.match(color || '', /^#[\da-f]{6}$/i, `Expected a six digit color, got ${color}`);
   return color;
+}
+
+function compositeHex(color, surface) {
+  if (color.startsWith('#')) return color;
+  const values = color.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/);
+  assert.ok(values, `Unsupported background color: ${color}`);
+  const alpha = Number(values[4]);
+  const channels = values.slice(1, 4).map(Number);
+  const base = surface.slice(1).match(/../g).map(value => parseInt(value, 16));
+  const blended = channels.map((channel, index) => Math.round(channel * alpha + base[index] * (1 - alpha)));
+  return `#${blended.map(value => value.toString(16).padStart(2, '0')).join('')}`;
 }
 
 function luminance(hex) {
@@ -50,6 +62,27 @@ for (const [theme, successToken, dangerToken] of [
     const dangerRatio = contrast(colorFrom(variables.get(dangerToken), variables), colorFrom(variables.get('--red'), variables));
     assert.ok(successRatio >= 4.5, `success contrast ${successRatio.toFixed(2)}:1`);
     assert.ok(dangerRatio >= 4.5, `danger contrast ${dangerRatio.toFixed(2)}:1`);
+  });
+
+  test(`${theme} theme keeps semantic status badges readable and tokenized`, () => {
+    const variables = declarations(themeCss, `[data-theme="${theme}"]`);
+    const badges = [
+      ['.b-red', '--red-text', '--red-g'],
+      ['.b-sky', '--sky-text', '--sky-g'],
+      ['.b-indigo', '--indigo-text', '--indigo-g'],
+      ['.b-gray', '--gray-badge-text', '--gray-badge-bg'],
+    ];
+    const surface = variables.get('--surface');
+
+    for (const [selector, foregroundToken, backgroundToken] of badges) {
+      const rule = declarations(badgesCss, selector);
+      assert.equal(rule.get('color'), `var(${foregroundToken})`);
+      assert.equal(rule.get('background'), `var(${backgroundToken})`);
+      const foreground = colorFrom(variables.get(foregroundToken), variables);
+      const background = compositeHex(variables.get(backgroundToken), surface);
+      const ratio = contrast(foreground, background);
+      assert.ok(ratio >= 4.5, `${selector} contrast ${ratio.toFixed(2)}:1`);
+    }
   });
 }
 

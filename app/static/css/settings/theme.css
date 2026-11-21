@@ -21,7 +21,13 @@
   --blue-glow: rgba(59,130,246,0.14);
   --blue-ring: rgba(59,130,246,0.3);
   --sky: #0ea5e9;
+  --sky-g: rgba(14,165,233,0.12);
+  --sky-text: #38bdf8;
   --indigo: #6366f1;
+  --indigo-g: rgba(99,102,241,0.12);
+  --indigo-text: #a5b4fc;
+  --gray-badge-bg: rgba(148,163,184,0.18);
+  --gray-badge-text: #cbd5e1;
   --green: #2dd4bf;
   --text-on-success: #0b0d10;
   --green-g: rgba(45,212,191,0.12);
@@ -58,7 +64,13 @@
   --blue-glow: rgba(37,99,235,0.08);
   --blue-ring: rgba(37,99,235,0.25);
   --sky: #0369a1;
+  --sky-g: rgba(14,165,233,0.12);
+  --sky-text: #0369a1;
   --indigo: #4f46e5;
+  --indigo-g: rgba(99,102,241,0.12);
+  --indigo-text: #3730a3;
+  --gray-badge-bg: #e2e8f0;
+  --gray-badge-text: #334155;
   --green: #166534;
   --text-on-success: #ffffff;
   --green-g: rgba(22,163,74,0.1);
