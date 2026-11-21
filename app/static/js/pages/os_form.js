@@ -21,15 +21,15 @@ let openingStartedAt = null;
 let fastbarInterval = null;
 
 const DEFECT_SUGGESTIONS = {
-  Notebook: ['Nao liga', 'Tela quebrada', 'Nao carrega', 'Lento', 'Esquenta muito', 'Teclado falhando'],
-  Smartphone: ['Tela quebrada', 'Nao carrega', 'Sem imagem', 'Bateria descarrega rapido', 'Molhou', 'Sem audio'],
-  Desktop: ['Nao liga', 'Reinicia sozinho', 'Sem video', 'Lento', 'Faz barulho', 'Travando'],
-  Tablet: ['Tela quebrada', 'Nao carrega', 'Nao liga', 'Touch falhando', 'Bateria ruim'],
-  TV: ['Sem imagem', 'Sem som', 'Nao liga', 'Imagem piscando', 'Controle nao funciona'],
+  Notebook: ['Não liga', 'Tela quebrada', 'Não carrega', 'Lento', 'Esquenta muito', 'Teclado falhando'],
+  Smartphone: ['Tela quebrada', 'Não carrega', 'Sem imagem', 'Bateria descarrega rápido', 'Molhou', 'Sem áudio'],
+  Desktop: ['Não liga', 'Reinicia sozinho', 'Sem vídeo', 'Lento', 'Faz barulho', 'Travando'],
+  Tablet: ['Tela quebrada', 'Não carrega', 'Não liga', 'Toque não responde', 'Bateria ruim'],
+  TV: ['Sem imagem', 'Sem som', 'Não liga', 'Imagem piscando', 'Controle não funciona'],
   Monitor: ['Sem imagem', 'Tela piscando', 'Manchas na tela', 'Fonte com falha', 'Cabo/conector danificado'],
-  Impressora: ['Nao imprime', 'Atolando papel', 'Falha na conexao', 'Impressao manchada', 'Nao puxa papel'],
-  Videogame: ['Nao liga', 'Sem imagem', 'Superaquecendo', 'Controle nao conecta', 'Leitor falhando'],
-  Outros: ['Nao liga', 'Nao funciona corretamente', 'Falha intermitente', 'Barulho anormal', 'Conector danificado']
+  Impressora: ['Não imprime', 'Atola papel', 'Falha na conexão', 'Impressão manchada', 'Não puxa papel'],
+  Videogame: ['Não liga', 'Sem imagem', 'Superaquece', 'Controle não conecta', 'Leitor falhando'],
+  Outros: ['Não liga', 'Não funciona corretamente', 'Falha intermitente', 'Barulho anormal', 'Conector danificado']
 };
 
 function _soDigitos(v) { return (v || '').replace(/\D/g, ''); }

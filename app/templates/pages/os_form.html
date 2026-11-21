@@ -129,7 +129,7 @@
           <div class="form-group form-group-compact">
             <label class="label-amber">1. Defeito informado pelo cliente <span class="req">*</span></label>
             <textarea name="defeito_alegado" rows="4" required placeholder="Escreva exatamente o que o cliente contou." class="{{ 'input-error' if fe.get('defeito_alegado') }}">{{ fd.get('defeito_alegado', os.defeito_alegado if os else '') }}</textarea>
-            <div id="defect-suggestions" class="defect-suggestions" aria-label="Sugestoes rapidas de defeito"></div>
+            <div id="defect-suggestions" class="defect-suggestions" aria-label="Sugestões rápidas de defeito"></div>
           </div>
           <div class="form-group form-group-compact">
             <label class="label-sky">2. Defeito encontrado</label>
@@ -369,5 +369,5 @@ const PECAS_DATA = [
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261121-1') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261121-2') }}"></script>
 {% endblock %}

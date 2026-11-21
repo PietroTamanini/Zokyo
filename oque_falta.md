@@ -274,6 +274,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Auditoria automatizada em viewports compact, mobile, tablet, desktop e wide.
 - [x] Tema, menu, foco, modal, tabelas e ausência de overflow crítico testados.
 - [x] Contraste dos botões primário, sucesso e perigo usa tokens compartilhados e foi medido em tema claro e escuro com mínimo WCAG AA.
+- [x] Sugestões de defeitos da OS e seu rótulo acessível revisados para acentuação correta; a revisão integral do português ainda depende de revisor humano.
 - [x] Screenshots representativos revisados manualmente.
 - [ ] Revisar português de todas as telas com revisor humano.
 - [ ] Homologar dark mode página por página em aparelhos reais.

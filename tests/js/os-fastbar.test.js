@@ -5,6 +5,7 @@ const { resolve } = require('node:path');
 const vm = require('node:vm');
 
 const source = readFileSync(resolve(__dirname, '../../app/static/js/pages/os_form.js'), 'utf8');
+const template = readFileSync(resolve(__dirname, '../../app/templates/pages/os_form.html'), 'utf8');
 const start = source.indexOf('function navigateToFastbarStep(');
 const end = source.indexOf('\n}\n', start) + 2;
 assert.ok(start >= 0 && end > start, 'fastbar navigation function must exist');
@@ -49,4 +50,13 @@ test('fastbar ignora botão sem seção de destino', () => {
   const calls = navigate({ target: null });
   assert.equal(calls.queries, 0);
   assert.equal(calls.focused, 0);
+});
+
+test('sugestões de defeito usam ortografia portuguesa e rótulo acessível acentuado', () => {
+  const suggestions = source.match(/const DEFECT_SUGGESTIONS = \{([\s\S]*?)\n\};/)?.[1];
+  assert.ok(suggestions, 'defect suggestions must exist');
+  assert.doesNotMatch(suggestions, /\bNao\b|\brapido\b|\baudio\b|\bvideo\b|\bconexao\b|\bImpressao\b|\bTouch\b/);
+  assert.match(suggestions, /'Não liga'/);
+  assert.match(suggestions, /'Bateria descarrega rápido'/);
+  assert.match(template, /aria-label="Sugestões rápidas de defeito"/);
 });
