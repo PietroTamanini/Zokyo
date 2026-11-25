@@ -35,8 +35,6 @@ def retry_mysql_deadlock(max_attempts: int = 3):
                         raise
                     db.session.rollback()
                     time.sleep(0.01 * (attempt + 1))
-            raise RuntimeError("unreachable")
-
         return wrapped
 
     return decorate
