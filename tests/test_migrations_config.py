@@ -19,6 +19,10 @@ def valid_encryption_salt():
     return base64.b64encode(b"0" * 32).decode("ascii")
 
 
+def valid_blind_index_key():
+    return base64.urlsafe_b64encode(b"1" * 32).decode("ascii")
+
+
 def test_flask_migrate_registrado():
     app = create_app("development")
     assert "migrate" in app.extensions
@@ -28,6 +32,7 @@ def test_producao_desabilita_create_all(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "prod-secret-key-with-32-plus-chars")
     monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://user:pass@localhost/zokyo")
     monkeypatch.setenv("ENCRYPTION_SALT", valid_encryption_salt())
+    monkeypatch.setenv("BLIND_INDEX_KEY", valid_blind_index_key())
     app = create_app("production")
     assert app.config["DISABLE_CREATE_ALL"] is True
 
@@ -37,6 +42,7 @@ def test_producao_nao_libera_origens_locais_do_portal_por_padrao(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "prod-secret-key-with-32-plus-chars")
     monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://user:pass@localhost/zokyo")
     monkeypatch.setenv("ENCRYPTION_SALT", valid_encryption_salt())
+    monkeypatch.setenv("BLIND_INDEX_KEY", valid_blind_index_key())
     app = create_app("production")
     origins = app.config["DJTECH_SITE_ORIGINS"]
     assert "localhost" not in origins
@@ -78,6 +84,15 @@ def test_config_cobre_fallback_dev_mysql_e_erros_de_producao(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-secret-key-with-32-plus-chars")
     monkeypatch.setenv("ENCRYPTION_SALT", valid_encryption_salt())
     monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://user:pass@localhost/app")
+    monkeypatch.delenv("BLIND_INDEX_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="BLIND_INDEX_KEY"):
+        reloaded.ProductionConfig.init_app(None)
+
+    monkeypatch.setenv("BLIND_INDEX_KEY", "curta")
+    with pytest.raises(RuntimeError, match="BLIND_INDEX_KEY"):
+        reloaded.ProductionConfig.init_app(None)
+
+    monkeypatch.setenv("BLIND_INDEX_KEY", base64.urlsafe_b64encode(b"i" * 32).decode("ascii"))
     reloaded.ProductionConfig.init_app(None)
     importlib.reload(config_module)
 

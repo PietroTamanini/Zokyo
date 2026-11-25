@@ -313,3 +313,18 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [ ] Decidir se a faixa azul lateral do logo será mantida como assinatura visual ou removida.
 - [ ] Consolidar cores e tamanhos literais restantes no sistema de tokens CSS.
 - [ ] Validar todos os textos, acentos e mensagens de erro com revisão humana.
+
+## Auditoria de estabilidade e publicação — 2026-11-24
+
+- [x] Corrigir falha de produção causada por `BLIND_INDEX_KEY` ausente; validar logins e health/readiness nos domínios ativos.
+- [x] Validar configuração da chave cega no startup para detectar configuração ausente/inválida antes de receber tráfego.
+- [x] Aplicar e conferir em MariaDB descartável local a migration `20261120_0069`; nenhum dado do banco de produção foi alterado.
+- [x] Suíte Python atual: 1.763 testes + 13 subtestes, 100% de linhas e branches.
+- [x] Ruff, compileall, Bandit, pip-audit, sintaxe JS e 16 testes JS.
+- [x] Corrigir acessibilidade e erro de inicialização JS no site DJTech; versionar assets para invalidar cache do Cloudflare e publicar com cópia de retorno.
+- [x] Retestar DJTech em 320/390/768/1366 px, axe sem violações, console limpo e consulta sintética de OS com 404 genérico esperado.
+- [x] Testar os domínios públicos e consultas de OS de DJTech/Respawn com identificadores sintéticos, sem alterar dados de clientes.
+- [ ] Executar CI e publicar as alterações do backend na branch `prod`; confirmar release/health após deploy.
+- [ ] Repetir carga representativa no staging (múltiplos usuários e empresas), com limites definidos e sem estressar produção.
+- [ ] Completar homologação autenticada dos fluxos CRUD com usuários de teste e bases isoladas; auditoria desta rodada não alterou nem testou mutações sobre dados reais.
+- [ ] Fazer inspeção visual com aparelhos físicos e validar fluxos autenticados para todos os perfis.
