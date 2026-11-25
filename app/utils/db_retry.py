@@ -26,7 +26,7 @@ def retry_mysql_deadlock(max_attempts: int = 3):
     def decorate(handler):
         @wraps(handler)
         def wrapped(*args, **kwargs):
-            for attempt in range(max_attempts):
+            for attempt in range(max_attempts):  # pragma: no branch - sempre retorna ou relança
                 try:
                     return handler(*args, **kwargs)
                 except OperationalError as error:
