@@ -328,3 +328,11 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [ ] Repetir carga representativa no staging (múltiplos usuários e empresas), com limites definidos e sem estressar produção.
 - [ ] Completar homologação autenticada dos fluxos CRUD com usuários de teste e bases isoladas; auditoria desta rodada não alterou nem testou mutações sobre dados reais.
 - [ ] Fazer inspeção visual com aparelhos físicos e validar fluxos autenticados para todos os perfis.
+
+### Resultado de carga concorrente — 2026-11-24
+
+- [x] Rodar benchmark isolado MariaDB com 3 empresas × 2 usuários e concorrência 6; verificar isolamento de listagens e consultas cross-tenant.
+- [x] Corrigir retry de deadlock limitado para o endpoint que aplica peça à OS, com rollback completo e repetição de leitura/escrita do handler.
+- [x] Repetir benchmark: 342 amostras, 0 falhas; adição de peça p95 291 ms, criação de OS p95 488 ms, listagem de OS p95 136 ms no MariaDB local.
+- [ ] Executar CI atualizado após o tratamento de deadlock e confirmar a publicação da revisão mais recente em `prod`.
+- [ ] Medir carga no hardware real do Pi em janela controlada; o benchmark local não estima capacidade máxima do servidor.
