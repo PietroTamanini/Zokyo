@@ -336,3 +336,4 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Repetir benchmark: 342 amostras, 0 falhas; adição de peça p95 291 ms, criação de OS p95 488 ms, listagem de OS p95 136 ms no MariaDB local.
 - [ ] Executar CI atualizado após o tratamento de deadlock e confirmar a publicação da revisão mais recente em `prod`.
 - [ ] Medir carga no hardware real do Pi em janela controlada; o benchmark local não estima capacidade máxima do servidor.
+- [x] Remover execução Python duplicada no CI; a execução única mantém suíte completa e limite de 100% de cobertura.
