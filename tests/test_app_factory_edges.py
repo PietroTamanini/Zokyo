@@ -349,6 +349,8 @@ def test_run_with_context_registra_sucesso_e_falha(monkeypatch):
 
 
 def test_banco_da_aplicacao_exige_mysql_ou_mariadb(monkeypatch):
+    import base64
+
     assert validate_database_backend("mysql+pymysql://user:pass@localhost/app") == "mysql"  # pragma: allowlist secret
     assert validate_database_backend("mariadb+pymysql://user:pass@localhost/app") == "mariadb"
     assert validate_database_backend("sqlite:///:memory:", allow_test_sqlite=True) == "sqlite"
@@ -367,6 +369,7 @@ def test_banco_da_aplicacao_exige_mysql_ou_mariadb(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "strong-test-production-secret-0123456789abcdef")
     monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
     monkeypatch.setenv("ENCRYPTION_SALT", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
+    monkeypatch.setenv("BLIND_INDEX_KEY", base64.urlsafe_b64encode(b"1" * 32).decode("ascii"))
     with pytest.raises(RuntimeError, match="MySQL ou MariaDB"):
         create_app("production")
 
@@ -378,6 +381,7 @@ def test_production_config_accepts_app_or_validation_only(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "valid-production-key-for-config-test-123456")
     monkeypatch.setenv("DATABASE_URL", "mysql+pymysql://user:pass@localhost/app")
     monkeypatch.setenv("ENCRYPTION_SALT", base64.b64encode(b"0" * 32).decode("ascii"))
+    monkeypatch.setenv("BLIND_INDEX_KEY", base64.urlsafe_b64encode(b"1" * 32).decode("ascii"))
     app = SimpleNamespace(config={})
 
     ProductionConfig.init_app(app)
