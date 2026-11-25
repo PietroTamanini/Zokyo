@@ -324,7 +324,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Corrigir acessibilidade e erro de inicialização JS no site DJTech; versionar assets para invalidar cache do Cloudflare e publicar com cópia de retorno.
 - [x] Retestar DJTech em 320/390/768/1366 px, axe sem violações, console limpo e consulta sintética de OS com 404 genérico esperado.
 - [x] Testar os domínios públicos e consultas de OS de DJTech/Respawn com identificadores sintéticos, sem alterar dados de clientes.
-- [ ] Executar CI e publicar as alterações do backend na branch `prod`; confirmar release/health após deploy.
+- [x] CI final verde (Python/cobertura 100%, Node, segurança de container, migração e carga MariaDB); PR #16 mesclado em `prod`; release `fbd092d3ac2f09c7bdd6f4270db644db72a787ad` ativa, health/readiness/logins 200.
 - [ ] Repetir carga representativa no staging (múltiplos usuários e empresas), com limites definidos e sem estressar produção.
 - [ ] Completar homologação autenticada dos fluxos CRUD com usuários de teste e bases isoladas; auditoria desta rodada não alterou nem testou mutações sobre dados reais.
 - [ ] Fazer inspeção visual com aparelhos físicos e validar fluxos autenticados para todos os perfis.
@@ -334,6 +334,14 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Rodar benchmark isolado MariaDB com 3 empresas × 2 usuários e concorrência 6; verificar isolamento de listagens e consultas cross-tenant.
 - [x] Corrigir retry de deadlock limitado para o endpoint que aplica peça à OS, com rollback completo e repetição de leitura/escrita do handler.
 - [x] Repetir benchmark: 342 amostras, 0 falhas; adição de peça p95 291 ms, criação de OS p95 488 ms, listagem de OS p95 136 ms no MariaDB local.
-- [ ] Executar CI atualizado após o tratamento de deadlock e confirmar a publicação da revisão mais recente em `prod`.
+- [x] CI atualizado passou após tratar cobertura e atualizar referências existentes do secret baseline; deploy automático da branch `prod` confirmado no release `fbd092d3ac2f09c7bdd6f4270db644db72a787ad`.
 - [ ] Medir carga no hardware real do Pi em janela controlada; o benchmark local não estima capacidade máxima do servidor.
 - [x] Remover execução Python duplicada no CI; a execução única mantém suíte completa e limite de 100% de cobertura.
+
+
+### Inventário extra no Raspberry Pi — requer decisão antes de remover
+
+- [ ] Revisar com o proprietário se deve sair o site **Nani Empório** (`nani.tamanini.dev.br`): vhost Nginx ativo, proxy para `127.0.0.1:8070`, serviço `nani-emporio.service` ativo com usuário/diretório/estado próprios (`/opt/nani-emporio`, `/var/lib/nani-emporio`); domínio respondeu 200. A configuração de banco não foi inspecionada, então dependências de dados ainda precisam ser confirmadas antes de qualquer remoção.
+- [ ] Revisar com o proprietário se deve sair o site estático **Pietro** (`pietro.tamanini.dev.br`): vhost Nginx ativo, raiz `/var/www/pietro.tamanini.dev.br`, 388 KB, respondeu 200.
+- [ ] Revisar o unit `nani.service` (Nani ERP): disabled/failed após encerramento com status 143 em 2026-11-25 às 19:47 -03; configura `/opt/nani/nani.jar` na porta 8069 e usa `/var/lib/nani`. Nenhum processo escuta a porta 8069. Mantido intacto; estado dos dados de `/var/lib/nani` não foi inspecionado por falta de permissão.
+- Não removi vhosts, serviços, bancos ou diretórios extras: foi solicitado apresentar os itens e obter autorização antes de exclusão; também não está confirmado se algum conteúdo deve ser mantido.
