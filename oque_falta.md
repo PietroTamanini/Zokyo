@@ -339,9 +339,8 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Remover execução Python duplicada no CI; a execução única mantém suíte completa e limite de 100% de cobertura.
 
 
-### Inventário extra no Raspberry Pi — requer decisão antes de remover
+### Inventário extra no Raspberry Pi — decisão e estado
 
-- [ ] Revisar com o proprietário se deve sair o site **Nani Empório** (`nani.tamanini.dev.br`): vhost Nginx ativo, proxy para `127.0.0.1:8070`, serviço `nani-emporio.service` ativo com usuário/diretório/estado próprios (`/opt/nani-emporio`, `/var/lib/nani-emporio`); domínio respondeu 200. A configuração identifica SQLite em `/var/lib/nani-emporio/db.sqlite3`, separado do MariaDB do Zokyo; não abri registros nem removi a base.
-- [ ] Revisar com o proprietário se deve sair o site estático **Pietro** (`pietro.tamanini.dev.br`): vhost Nginx ativo, raiz `/var/www/pietro.tamanini.dev.br`, 388 KB, respondeu 200.
-- [ ] Revisar o unit `nani.service` (Nani ERP): disabled/failed após encerramento com status 143 em 2026-11-25 às 19:47 -03; configura `/opt/nani/nani.jar` na porta 8069 e usa `/var/lib/nani`. Nenhum processo escuta a porta 8069. Mantido intacto; `/var/lib/nani` contém apenas `conta.properties` (119 bytes, modo 0600); o conteúdo não foi lido.
-- Não removi vhosts, serviços, bancos ou diretórios extras: foi solicitado apresentar os itens e obter autorização antes de exclusão; também não está confirmado se algum conteúdo deve ser mantido.
+- [x] Preservar **Nani Empório** (`nani.tamanini.dev.br`), conforme decisão do proprietário. O site permanece no vhost Nginx, proxy `127.0.0.1:8070`, serviço `nani-emporio.service` e banco SQLite próprios (`/var/lib/nani-emporio/db.sqlite3`). Após retirar o ERP, serviço ativo, banco presente (172.032 bytes, proprietário `nani:nani`, modo `0600`) e domínio HTTP 200; nenhum registro foi lido ou alterado.
+- [ ] Revisar com o proprietário se deve sair o site estático **Pietro** (`pietro.tamanini.dev.br`): vhost Nginx ativo, raiz `/var/www/pietro.tamanini.dev.br`, 388 KB, respondeu 200. Nenhum arquivo foi removido.
+- [x] Retirar o **Nani ERP** (`nani.service`) conforme autorização do proprietário. Unidade systemd desativada e removida do caminho ativo; `/opt/nani`, `/var/lib/nani` e a unidade foram movidos, sem inspeção do conteúdo privado, para o backup reversível `/home/tamanini/backups/nani-erp-retired-20261126T001000Z` (modo `0700`). A porta 8069 não tinha listener antes da operação. Verificação posterior: ERP inativo, Nani Empório e Zokyo ativos, zero unidades failed; os domínios Nani, Zokyo, DJTech e Respawn responderam HTTP 200. Não houve remoção permanente nem alteração do banco do Empório.
