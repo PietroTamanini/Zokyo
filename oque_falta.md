@@ -366,4 +366,4 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 
 - [x] Remover referências às actions que geravam aviso de runtime Node 20: checkout atualizado para v5, setup-node para v6, runtime Node da validação para 24 em CI e release.
 - [x] Validar sintaxe dos workflows e scripts JavaScript localmente: YAML dos três workflows válido, 19 arquivos sem erros, 13 testes de formulário e três de estoque aprovados.
-- [ ] Aguardar CI para validar runners e confirmar que não há avisos de Node 20. O `npm` não está instalado nesta estação; testes foram executados com Node diretamente.
+- [x] CI do PR #23 passou nos jobs Python, Node e segurança de container; checkout v5 e setup-node v6 executaram com sucesso sem os avisos de runtime Node 20. O `npm` não está instalado nesta estação, então os scripts do package foram executados diretamente com Node.
