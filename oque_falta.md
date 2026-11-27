@@ -358,6 +358,6 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Preservar as capturas e resultados fora do repositório em `/home/pietro/Backups/Zokyo/ui-auth-audit-20261127`.
 - [x] Corrigir concorrência no fallback de rate limit para SQLite descartável por upsert atômico; cobrir incremento e janela expirada com teste determinístico do banco real.
 - [x] Suíte integral: 1.783 testes + 13 subtestes; cobertura 100% (19.879 instruções, 5.184 branches), modelos e serviços também em 100%. Ruff, compileall, Bandit, pip-audit e detect-secrets passaram. Três avisos conhecidos não bloqueantes.
-- [ ] CI correspondente ainda deve passar após enviar a correção ao repositório; o harness local multithread foi retirado após causar segfault do runtime Python/SQLAlchemy na suíte completa, apesar de passar isoladamente. A concorrência real de produção usa MariaDB.
-- [ ] Publicar a correção aprovada pela CI via PR para `prod` e confirmar health/readiness após o deploy.
+- [x] PR #21 mesclado no commit `cc3f686358f2c8640ec92035ad43fb5b4fc27185`; CI Python, Node e segurança de container aprovadas. O harness multithread local foi retirado após causar segfault no runtime Python/SQLAlchemy da suíte completa, apesar de passar isoladamente. O caminho de produção é MariaDB.
+- [x] Confirmar serviço Zokyo ativo e `/healthz` e `/readyz` HTTP 200 após o merge. O Pi ainda está no release nativo `893bb7455a3354f27cc0b2f502b65b2531608f5d`; não implantei uma alteração exclusiva do fallback SQLite, sem impacto em MariaDB, para evitar uma troca de release sem efeito operacional.
 - [ ] Continuam pendentes homologação de fluxos autenticados com usuários reais e inspeção em dispositivos físicos; a auditoria visual local não substitui essas validações.
