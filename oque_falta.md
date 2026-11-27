@@ -352,3 +352,12 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Testes focados: 23 aprovados. Suíte Python integral: 1.780 testes, 13 subtestes aprovados; cobertura 100% (5.934 instruções e 1.604 branches), incluindo modelos/serviços; Ruff, compileall, Bandit HIGH, pip-audit e secret scan passaram. JavaScript: sintaxe em 19 arquivos, 13 validadores e três casos de localização aprovados.
 - [x] Playwright público na produção: 20/20 casos aprovados em cinco viewports; login, recuperação de senha e convite inválido sem overflow, erro de runtime ou violação Axe séria/crítica. Login foi revisado manualmente em 390×844 e 1366×900.
 - [~] A CI correspondente ainda precisa passar após publicar o patch; telas autenticadas seguem sem auditoria real nesta rodada por falta de credenciais E2E, e continuam pendentes testes com usuários/aparelhos físicos.
+# Auditoria autenticada e concorrência SQLite — 2026-11-27
+
+- [x] Auditar 25 páginas autenticadas do Zokyo em cinco viewports com dados sintéticos isolados: Playwright 165 aprovados, 5 skips condicionais de viewport e nenhuma falha. Sem overflow horizontal, erros de runtime/HTTP 5xx ou violações Axe sérias/críticas; interações de navegação, tour, tema, drawer, modal e permissão exercitadas.
+- [x] Preservar as capturas e resultados fora do repositório em `/home/pietro/Backups/Zokyo/ui-auth-audit-20261127`.
+- [x] Corrigir concorrência no fallback de rate limit para SQLite descartável por upsert atômico; cobrir incremento e janela expirada com teste determinístico do banco real.
+- [x] Suíte integral: 1.783 testes + 13 subtestes; cobertura 100% (19.879 instruções, 5.184 branches), modelos e serviços também em 100%. Ruff, compileall, Bandit, pip-audit e detect-secrets passaram. Três avisos conhecidos não bloqueantes.
+- [ ] CI correspondente ainda deve passar após enviar a correção ao repositório; o harness local multithread foi retirado após causar segfault do runtime Python/SQLAlchemy na suíte completa, apesar de passar isoladamente. A concorrência real de produção usa MariaDB.
+- [ ] Publicar a correção aprovada pela CI via PR para `prod` e confirmar health/readiness após o deploy.
+- [ ] Continuam pendentes homologação de fluxos autenticados com usuários reais e inspeção em dispositivos físicos; a auditoria visual local não substitui essas validações.

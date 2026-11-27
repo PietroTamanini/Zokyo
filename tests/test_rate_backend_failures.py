@@ -37,15 +37,16 @@ def test_redis_limit_and_ttl(context, monkeypatch, hits, ttl, expected):
 @pytest.mark.parametrize("error", [redis.ConnectionError("offline"), OSError("offline")])
 def test_redis_failure_falls_back_to_database(context, monkeypatch, error):
     monkeypatch.setattr(redis.Redis, "from_url", Mock(side_effect=error))
-    monkeypatch.setattr(limiter, "_dialect_name", lambda: "sqlite")
+    monkeypatch.setattr(limiter, "_dialect_name", lambda: "mysql")
     session = Mock()
     query = Mock()
-    query.filter_by.return_value.first.return_value = None
+    query.filter_by.return_value.one.return_value = SimpleNamespace(hits=1)
     monkeypatch.setattr(limiter, "db", SimpleNamespace(session=session))
     monkeypatch.setattr(limiter, "ApiRateLimit", Mock(query=query))
     assert limiter.hit_rate_limit("192.0.2.1", "endpoint", 2, 60) == 0
-    session.add.assert_called_once()
+    session.execute.assert_called_once()
     session.commit.assert_called_once()
+    session.expire_all.assert_called_once()
 
 
 @pytest.mark.parametrize("code,retries", [(1020, 2), (1205, 2), (1213, 2), (9999, 1), (1020, 8)])
