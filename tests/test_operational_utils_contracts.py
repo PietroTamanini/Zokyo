@@ -332,7 +332,10 @@ def test_hit_rate_limit_mysql_usa_upsert_atomico(monkeypatch, request):
 
     record = types.SimpleNamespace(hits=2, janela_inicio=datetime.now(timezone.utc))
     query = types.SimpleNamespace(
-        filter_by=lambda **_kwargs: types.SimpleNamespace(one=lambda: record)
+        filter_by=lambda **_kwargs: types.SimpleNamespace(
+            one=lambda: record,
+            first=lambda: record,
+        )
     )
     executed = []
     commits = []
@@ -349,6 +352,73 @@ def test_hit_rate_limit_mysql_usa_upsert_atomico(monkeypatch, request):
     assert "ON DUPLICATE KEY UPDATE" in str(executed[0][0])
     assert executed[0][1]["ip"].startswith("ar:")
     assert len(commits) == 2
+
+
+def test_hit_rate_limit_sqlite_usa_upsert_atomico_e_reinicia_janela(monkeypatch):
+    from config import config as config_map
+
+    monkeypatch.setattr(config_map["development"], "SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
+    app = create_app("development")
+    app.config.update(TESTING=True, REDIS_URL="")
+    now = datetime(2026, 11, 27, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(rate_limit, "_now", lambda: now)
+    with app.app_context():
+        db.drop_all()
+        db.create_all()
+        assert rate_limit.hit_rate_limit("10.0.0.3", "global", 2, 60) == 0
+        assert rate_limit.hit_rate_limit("10.0.0.3", "global", 2, 60) == 0
+        assert rate_limit.hit_rate_limit("10.0.0.3", "global", 2, 60) > 0
+        record = ApiRateLimit.query.one()
+        assert record.hits == 3
+
+        now += timedelta(seconds=61)
+        assert rate_limit.hit_rate_limit("10.0.0.3", "global", 2, 60) == 0
+        record = ApiRateLimit.query.one()
+        assert record.hits == 1
+
+
+def test_hit_rate_limit_backend_generico(monkeypatch):
+    from config import config as config_map
+
+    monkeypatch.setattr(config_map["development"], "SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
+    app = create_app("development")
+    app.config.update(TESTING=True, REDIS_URL="")
+    monkeypatch.setattr(rate_limit, "_dialect_name", lambda: "postgresql")
+    now = datetime(2026, 11, 27, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(rate_limit, "_now", lambda: now)
+    with app.app_context():
+        db.drop_all()
+        db.create_all()
+        assert rate_limit.hit_rate_limit("10.0.0.5", "generic", 2, 60) == 0
+        assert rate_limit.hit_rate_limit("10.0.0.5", "generic", 2, 60) == 0
+        assert rate_limit.hit_rate_limit("10.0.0.5", "generic", 2, 60) > 0
+        now += timedelta(seconds=61)
+        assert rate_limit.hit_rate_limit("10.0.0.5", "generic", 2, 60) == 0
+        assert ApiRateLimit.query.one().hits == 1
+
+
+def test_hit_rate_limit_aceita_datetime_com_timezone(monkeypatch):
+    app, _user_id = _make_rate_limit_app()
+    aware_now = datetime(2026, 11, 27, 12, tzinfo=timezone.utc)
+    record = types.SimpleNamespace(
+        hits=3,
+        janela_inicio=aware_now - timedelta(seconds=2),
+    )
+    query = types.SimpleNamespace(
+        filter_by=lambda **_kwargs: types.SimpleNamespace(
+            one=lambda: record,
+            first=lambda: record,
+        )
+    )
+    monkeypatch.setattr(rate_limit, "_now", lambda: aware_now)
+    with app.app_context():
+        monkeypatch.setattr(ApiRateLimit, "query", query)
+        monkeypatch.setattr(rate_limit.db.session, "execute", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(rate_limit.db.session, "commit", lambda: None)
+        monkeypatch.setattr(rate_limit.db.session, "expire_all", lambda: None)
+        for dialect in ("sqlite", "postgresql"):
+            monkeypatch.setattr(rate_limit, "_dialect_name", lambda: dialect)
+            assert rate_limit.hit_rate_limit("10.0.0.6", "aware", 2, 60) == 58
 
 
 def test_operational_metrics_network_e_coleta(monkeypatch, tmp_path):

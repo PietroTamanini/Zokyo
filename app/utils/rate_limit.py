@@ -20,7 +20,8 @@ from hashlib import sha256
 from time import sleep
 
 from flask import abort, current_app, jsonify, request
-from sqlalchemy import text
+from sqlalchemy import case, text
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError
 
 from app.extensions import db
@@ -258,6 +259,34 @@ def hit_rate_limit(ip: str, endpoint: str, max_hits: int, window_seconds: int) -
                 # limitada preserva a requisicao sem esconder outros erros.
                 sleep(0.002 * (attempt + 1))
                 attempt += 1
+        db.session.expire_all()
+        rec = ApiRateLimit.query.filter_by(ip=ip, endpoint=endpoint).one()
+        if rec.hits <= max_hits:
+            return 0
+        ji = rec.janela_inicio
+        if ji.tzinfo is None:
+            ji = ji.replace(tzinfo=timezone.utc)
+        return max(1, int((ji + window - now).total_seconds()))
+
+    if _dialect_name() == "sqlite":
+        # SQLite is restricted to disposable tests, but those tests may still
+        # issue parallel requests. Keep its fallback atomic like MariaDB so a
+        # concurrent first hit cannot violate uq_ip_endpoint.
+        expired = ApiRateLimit.janela_inicio < now - window
+        statement = sqlite_insert(ApiRateLimit).values(
+            ip=ip,
+            endpoint=endpoint,
+            hits=1,
+            janela_inicio=now,
+        ).on_conflict_do_update(
+            index_elements=[ApiRateLimit.ip, ApiRateLimit.endpoint],
+            set_={
+                "hits": case((expired, 1), else_=ApiRateLimit.hits + 1),
+                "janela_inicio": case((expired, now), else_=ApiRateLimit.janela_inicio),
+            },
+        )
+        db.session.execute(statement)
+        db.session.commit()
         db.session.expire_all()
         rec = ApiRateLimit.query.filter_by(ip=ip, endpoint=endpoint).one()
         if rec.hits <= max_hits:
