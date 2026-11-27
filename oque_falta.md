@@ -147,7 +147,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] PWA responsivo com auditoria visual em múltiplos viewports.
 - [x] Templates de laudo por equipamento/serviço, seleção automática e fotos obrigatórias por perfil. [Regras e evidências](docs/MODELOS_LAUDO.md); homologação dos textos e impressão continua pendente.
 - [ ] Assistente de texto para orçamento/laudo com revisão humana.
-- [~] Busca operacional local reconhece frases simples de status de OS e a busca textual respeita permissões; falta ampliar filtros por clientes/peças/financeiro sem inferências imprecisas.
+- [x] Busca operacional local reconhece frases explícitas de status de OS, estoque no mínimo/baixo e contas a receber/pagar vencidas; consultas não reconhecidas continuam busca textual e resultados respeitam permissões por módulo.
 - [ ] NFS-e/NF-e ou integração fiscal definida.
 
 ### E. SaaS comercial
@@ -344,3 +344,11 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Preservar **Nani Empório** (`nani.tamanini.dev.br`), conforme decisão do proprietário. O site permanece no vhost Nginx, proxy `127.0.0.1:8070`, serviço `nani-emporio.service` e banco SQLite próprios (`/var/lib/nani-emporio/db.sqlite3`). Após retirar o ERP, serviço ativo, banco presente (172.032 bytes, proprietário `nani:nani`, modo `0600`) e domínio HTTP 200; nenhum registro foi lido ou alterado.
 - [ ] Revisar com o proprietário se deve sair o site estático **Pietro** (`pietro.tamanini.dev.br`): vhost Nginx ativo, raiz `/var/www/pietro.tamanini.dev.br`, 388 KB, respondeu 200. Nenhum arquivo foi removido.
 - [x] Retirar o **Nani ERP** (`nani.service`) conforme autorização do proprietário. Unidade systemd desativada e removida do caminho ativo; `/opt/nani`, `/var/lib/nani` e a unidade foram movidos, sem inspeção do conteúdo privado, para o backup reversível `/home/tamanini/backups/nani-erp-retired-20261126T001000Z` (modo `0700`). A porta 8069 não tinha listener antes da operação. Verificação posterior: ERP inativo, Nani Empório e Zokyo ativos, zero unidades failed; os domínios Nani, Zokyo, DJTech e Respawn responderam HTTP 200. Não houve remoção permanente nem alteração do banco do Empório.
+
+### Busca operacional e validação local — 2026-11-27
+
+- [x] Expandir a busca por frases conservadoras para peças com quantidade no mínimo ou abaixo, contas a receber vencidas e contas a pagar vencidas. A consulta só lista peças ativas no estoque; no financeiro só lista transações pendentes com vencimento anterior ao momento da busca. O texto da consulta precisa corresponder a uma frase explicitamente reconhecida; casos ambíguos continuam como busca textual.
+- [x] Os atalhos de busca mantêm controle de permissão (`estoque.view`/`financeiro.view`), limites de 50 resultados e links diretos para os registros/módulos.
+- [x] Testes focados: 23 aprovados. Suíte Python integral: 1.780 testes, 13 subtestes aprovados; cobertura 100% (5.934 instruções e 1.604 branches), incluindo modelos/serviços; Ruff, compileall, Bandit HIGH, pip-audit e secret scan passaram. JavaScript: sintaxe em 19 arquivos, 13 validadores e três casos de localização aprovados.
+- [x] Playwright público na produção: 20/20 casos aprovados em cinco viewports; login, recuperação de senha e convite inválido sem overflow, erro de runtime ou violação Axe séria/crítica. Login foi revisado manualmente em 390×844 e 1366×900.
+- [~] A CI correspondente ainda precisa passar após publicar o patch; telas autenticadas seguem sem auditoria real nesta rodada por falta de credenciais E2E, e continuam pendentes testes com usuários/aparelhos físicos.
