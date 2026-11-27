@@ -361,3 +361,9 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] PR #21 mesclado no commit `cc3f686358f2c8640ec92035ad43fb5b4fc27185`; CI Python, Node e segurança de container aprovadas. O harness multithread local foi retirado após causar segfault no runtime Python/SQLAlchemy da suíte completa, apesar de passar isoladamente. O caminho de produção é MariaDB.
 - [x] Confirmar serviço Zokyo ativo e `/healthz` e `/readyz` HTTP 200 após o merge. O Pi ainda está no release nativo `893bb7455a3354f27cc0b2f502b65b2531608f5d`; não implantei uma alteração exclusiva do fallback SQLite, sem impacto em MariaDB, para evitar uma troca de release sem efeito operacional.
 - [ ] Continuam pendentes homologação de fluxos autenticados com usuários reais e inspeção em dispositivos físicos; a auditoria visual local não substitui essas validações.
+
+### Atualização das GitHub Actions — 2026-11-27
+
+- [x] Remover referências às actions que geravam aviso de runtime Node 20: checkout atualizado para v5, setup-node para v6, runtime Node da validação para 24 em CI e release.
+- [x] Validar sintaxe dos workflows e scripts JavaScript localmente: YAML dos três workflows válido, 19 arquivos sem erros, 13 testes de formulário e três de estoque aprovados.
+- [ ] Aguardar CI para validar runners e confirmar que não há avisos de Node 20. O `npm` não está instalado nesta estação; testes foram executados com Node diretamente.
