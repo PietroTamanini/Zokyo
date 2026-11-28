@@ -46,3 +46,5 @@ A origem tem 13 linhas de venda (`MOVENDAPROD`), 13 movimentos de caixa (`CAIXA`
 ## Segurança e limites
 
 Este relatório contém apenas contagens e identificadores estruturais. O arquivo CPlus, CSVs de clientes, credenciais e backups de banco não devem ser adicionados ao GitHub, mesmo com o repositório privado. O arquivo fonte e cópias devem permanecer em armazenamento privado, com acesso restrito. Nenhum dado pessoal de cliente foi incluído neste documento.
+
+A cópia `CPlus.FDB` também foi transferida para o armazenamento privado persistente do Raspberry (`instance/legacy-imports/djtech/CPlus.FDB`), com permissão `600`; o SHA-256 foi conferido contra a cópia local. O ZIP normalizado de staging segue temporariamente em `/tmp` no Pi, igualmente com permissão `600`. Ele contém dados de clientes, não está no repositório nem no diretório de storage persistente e ainda precisa ser removido quando a sessão permitir.
