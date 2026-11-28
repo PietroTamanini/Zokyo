@@ -526,12 +526,12 @@ textarea:focus {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #2563eb, #1d4ed8);
-  box-shadow: 0 10px 22px rgba(37,99,235,.24);
+  background: linear-gradient(180deg, var(--blue), var(--blue-dk));
+  box-shadow: 0 10px 22px var(--blue-shadow);
 }
 
 .btn-primary:hover {
-  background: linear-gradient(180deg, #1d4ed8, #1e40af);
+  background: linear-gradient(180deg, var(--blue-dk), var(--blue-deep));
 }
 
 .btn-danger {
@@ -709,8 +709,8 @@ td {
 }
 
 .card-header.card-header-gradient {
-  background: linear-gradient(180deg, #2563eb, #1d4ed8);
-  border-bottom-color: #1e40af;
+  background: linear-gradient(180deg, var(--blue), var(--blue-dk));
+  border-bottom-color: var(--blue-deep);
 }
 
 .card-header.card-header-gradient .card-title,

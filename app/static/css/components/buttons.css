@@ -5,8 +5,8 @@
   cursor: pointer; transition: all 0.15s; white-space: nowrap;
   text-decoration: none !important;
 }
-.btn-primary { background: #1d4ed8; color: #fff; box-shadow: 0 2px 8px rgba(29,78,216,.3); }
-.btn-primary:hover { background: #1e40af; transform: translateY(-1px); box-shadow: 0 4px 14px rgba(29,78,216,.3); }
+.btn-primary { background: var(--blue-dk); color: #fff; box-shadow: 0 2px 8px var(--blue-shadow-strong); }
+.btn-primary:hover { background: var(--blue-deep); transform: translateY(-1px); box-shadow: 0 4px 14px var(--blue-shadow-strong); }
 .btn-outline { background: transparent; color: var(--blue-text); border: 1.5px solid var(--blue); }
 .btn-outline:hover { background: var(--blue-glow); }
 .btn-ghost { background: transparent; color: var(--text-2); border: 1px solid var(--border2); }

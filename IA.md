@@ -882,3 +882,9 @@ O detector visual usado na revisão não encontrou erro funcional; os avisos res
 - Atualizei `actions/checkout` de v4 para v5 e `actions/setup-node` de v4 para v6 em CI, release e deploy. Checkout v5 e setup-node v6 executam em Node 24; fixei também o runtime de validação JavaScript em Node 24.
 - Checks locais: YAML válido nos três workflows; 19 arquivos JavaScript sem erros de sintaxe, cobertura dos validadores aprovada, 13 casos de formulário e três casos de localização de estoque aprovados. O wrapper `npm` não está instalado nesta estação; os scripts declarados no package foram executados diretamente com Node.
 - PR #23 passou em Python, Node e segurança de container; os passos `actions/checkout@v5` e `actions/setup-node@v6` terminaram com sucesso. A CI não mostrou os avisos anteriores de runtime Node 20. Referências oficiais: [checkout v5](https://github.com/actions/checkout/releases/tag/v5.0.0) e [setup-node v6](https://github.com/actions/setup-node/releases/tag/v6.0.0).
+
+## Tokens visuais para componentes azuis — 2026-11-27
+
+- `theme.css` agora define tons semânticos para azul principal/hover e sombras em dark/light. Botões primários e cabeçalhos azuis de cartão usam esses tokens em `zokyo.css`, `zokyo-extensions.css`, `components/buttons.css` e `components/cards.css`.
+- Chromium headless validou o CSS calculado nos dois temas: os gradientes continuam `#2563eb → #1d4ed8`, hover/borda `#1e40af` e as sombras preservam os valores anteriores. O teste também confirmou que os tokens estão definidos nos dois temas. Nenhuma regra visual de páginas públicas, status ou impressão foi alterada.
+- `git diff --check` passou. A consolidação geral continua parcial: cores semânticas específicas precisam ser revisadas por componente para não alterar contraste ou impressão.
