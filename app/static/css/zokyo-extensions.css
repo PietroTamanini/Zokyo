@@ -90,7 +90,9 @@
   color: var(--text); border: 1px solid var(--border); border-radius: 18px;
   background: var(--surface); box-shadow: 0 28px 90px rgba(15,23,42,.28);
 }
-.zokyo-tour::backdrop { background: rgba(15,23,42,.48); backdrop-filter: blur(3px); }
+.zokyo-tour::backdrop { background: transparent; }
+.tour-spotlight { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+.tour-spotlight-panel { position: fixed; display: block; background: rgba(15,23,42,.58); pointer-events: auto; }
 .zokyo-tour form { padding: 26px; }
 .tour-topline { display: flex; align-items: center; justify-content: space-between; color: var(--blue); font-size: 10px; font-weight: 850; letter-spacing: .12em; }
 .tour-close { width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text-2); font-size: 22px; cursor: pointer; }
@@ -115,7 +117,7 @@
 .tour-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .tour-actions #tour-back { margin-right: auto; }
 .tour-actions [hidden], .tour-link[hidden] { display: none; }
-.tour-highlight { position: relative; z-index: 2; outline: 3px solid var(--blue) !important; outline-offset: 3px; border-radius: 12px; scroll-margin: 18px; }
+.tour-highlight { outline: 3px solid var(--blue) !important; outline-offset: 3px; border-radius: 12px; scroll-margin: 18px; }
 .tour-settings-card { margin-top: 16px; }
 .tour-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .tour-settings-actions > span { flex: 1 1 180px; color: var(--text-3); font-size: 12px; }

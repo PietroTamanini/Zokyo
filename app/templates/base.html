@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/icons/zokyo-icon-192.png') }}">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/zokyo-favicon.svg') }}">
   <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/zokyo.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/zokyo.css', v='20261128-1') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/unslop.css', v='20261105-1') }}">
   <style nonce="{{ csp_nonce }}">[data-theme="dark"],[data-theme="light"]{--blue:{{ PRIMARY_COLOR }};--indigo:{{ ACCENT_COLOR }};}</style>
   {% block extra_css %}{% endblock %}

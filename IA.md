@@ -888,3 +888,9 @@ O detector visual usado na revisão não encontrou erro funcional; os avisos res
 - `theme.css` agora define tons semânticos para azul principal/hover e sombras em dark/light. Botões primários e cabeçalhos azuis de cartão usam esses tokens em `zokyo.css`, `zokyo-extensions.css`, `components/buttons.css` e `components/cards.css`.
 - Chromium headless validou o CSS calculado nos dois temas: os gradientes continuam `#2563eb → #1d4ed8`, hover/borda `#1e40af` e as sombras preservam os valores anteriores. O teste também confirmou que os tokens estão definidos nos dois temas. Nenhuma regra visual de páginas públicas, status ou impressão foi alterada.
 - `git diff --check` passou. A consolidação geral continua parcial: cores semânticas específicas precisam ser revisadas por componente para não alterar contraste ou impressão.
+
+## Tour guiado da dashboard — 2026-11-28
+
+- O diálogo modal escurecia toda a página por cima da seção destacada, escondendo o foco de cada etapa. Substituí o backdrop uniforme por quatro painéis de sombra que deixam visível a área ativa e acompanham rolagem/redimensionamento; o elemento real mantém seu posicionamento CSS. A barra de progresso agora calcula a fração pelo número de etapas realmente disponíveis, inclusive para perfis com módulos ocultos.
+- No mobile e com a barra lateral recolhida no desktop, as etapas de navegação destacam o botão de menu, que é o controle visível nesses estados. O estilo dinâmico do recorte usa o nonce CSP da página e a URL do JS foi versionada para invalidar cache.
+- Chromium headless com CSP ativa: spotlight, contorno e backdrop corretos em 320×568, 390×844, 1366×768 e desktop com sidebar recolhida; sem erros de console. `node --check` dos arquivos JS e `git diff --check` passaram. O teste E2E autenticado está atualizado, mas não foi executado localmente porque não há servidor ou credenciais E2E configuradas; aguarda a CI do PR.

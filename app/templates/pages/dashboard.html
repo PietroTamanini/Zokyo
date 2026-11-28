@@ -402,7 +402,7 @@
 </div>
 </div>
 
-<dialog class="zokyo-tour" id="zokyo-product-tour" aria-labelledby="tour-title" data-start="{{ '1' if start_product_tour else '0' }}" data-help-url="{{ url_for('platform.company_settings', organization_id=g.organization_id) if can_manage_platform and current_user and not current_user.organization_id else url_for('pages.ajuda') }}">
+<dialog class="zokyo-tour" id="zokyo-product-tour" aria-labelledby="tour-title" data-start="{{ '1' if start_product_tour else '0' }}" data-help-url="{{ url_for('platform.company_settings', organization_id=g.organization_id) if can_manage_platform and current_user and not current_user.organization_id else url_for('pages.ajuda') }}" data-style-nonce="{{ csp_nonce }}">
   <form method="post" action="{{ url_for('platform.tour_preference' if can_manage_platform and current_user and not current_user.organization_id else 'pages.salvar_preferencia_tour') }}" id="tour-preference-form">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="return_to" value="{{ 'platform_tour' if can_manage_platform and current_user and not current_user.organization_id else 'dashboard' }}">
@@ -420,5 +420,5 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/dashboard-tour.js', v='20261120-1') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/dashboard-tour.js', v='20261128-1') }}"></script>
 {% endblock %}
