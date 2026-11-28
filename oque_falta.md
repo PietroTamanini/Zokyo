@@ -88,7 +88,7 @@ O release ativo e o estado da migration estão publicados e verificados. Os iten
 - **Assistência piloto:** atendente, técnico, proprietário e clientes para validar OS ponta a ponta, tempo de balcão, financeiro/caixa, inventário, busca em base real, PDFs em impressora, rotas móveis e usabilidade.
 - **Segurança física e recuperação:** janela com recuperação física para o reboot/kernel; acesso ao roteador para revisar encaminhamento; backup externo e simulado de desastre completo.
 - **Decisões do proprietário e revisão especializada:** domínio final, política de backup, operação manual ou WhatsApp oficial, licença, preço/impostos/moeda, SLA/suporte, controlador LGPD, termos, retenção e validade jurídica da assinatura.
-- **Implementação local restante:** lembretes recorrentes com cadência/cancelamento, assistente para orçamento/laudo, busca natural além dos estados de OS e consolidação de tokens CSS. O assistente exige escolher e operar um modelo local; lembretes precisam de regras de negócio antes de ativar envios.
+- **Implementação local restante:** lembretes recorrentes com cadência/cancelamento, assistente para orçamento/laudo, busca natural além dos estados de OS e consolidar os tokens CSS restantes. Os tons principais de azul já foram tokenizados para tema dark/light; o restante requer revisão componente a componente. O assistente exige escolher e operar um modelo local; lembretes precisam de regras de negócio antes de ativar envios.
 - **Material comercial:** ainda requer demonstração validada e decisões sobre concorrentes, contrato, licença, preço e suporte; não publiquei alegações competitivas sem pesquisa e validação.
 - **Revisão humana de acabamento:** revisão integral de português, telas autenticadas/dark mode em aparelhos reais, hierarquia dos formulários e leitura de tabelas com diferentes usuários.
 
@@ -311,7 +311,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Comparar o schema MySQL local com `20261102_0038`; `flask db check` não detecta novas operações.
 - [ ] Fazer revisão visual humana em celular Android/iOS, dark mode, tabelas extensas e impressão de PDF.
 - [ ] Decidir se a faixa azul lateral do logo será mantida como assinatura visual ou removida.
-- [ ] Consolidar cores e tamanhos literais restantes no sistema de tokens CSS.
+- [~] Consolidar cores e tamanhos literais restantes no sistema de tokens CSS. Nesta rodada, gradientes e sombras azuis de botões/cartões passaram a usar tokens dark/light; ainda há cores deliberadas para status, impressão e páginas públicas que precisam de revisão por componente.
 - [ ] Validar todos os textos, acentos e mensagens de erro com revisão humana.
 
 ## Auditoria de estabilidade e publicação — 2026-11-24

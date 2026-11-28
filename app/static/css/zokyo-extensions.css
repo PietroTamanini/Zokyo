@@ -575,7 +575,7 @@
 }
 
 .card-header-gradient {
-  background: linear-gradient(180deg, #2563eb, #1d4ed8);
+  background: linear-gradient(180deg, var(--blue), var(--blue-dk));
   color: #fff;
 }
 
@@ -598,7 +598,7 @@
 }
 
 .submit-wide {
-  box-shadow: 0 16px 30px rgba(37,99,235,.24);
+  box-shadow: 0 16px 30px var(--blue-shadow);
 }
 
 .defect-grid textarea {
