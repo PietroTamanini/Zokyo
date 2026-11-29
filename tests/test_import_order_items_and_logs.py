@@ -303,6 +303,7 @@ def test_cplus_preview_lists_invalid_sales_and_purchases_without_hiding_valid_ro
     sales = [
         {"CODMOVENDA": "1", "VALORTOTALNOTA": 0},
         {"CODMOVENDA": "2", "VALORTOTALNOTA": 50},
+        {"CODMOVENDA": "bad-value", "VALORTOTALNOTA": "invalid"},
     ]
     purchases = [
         {"CODMOVENTR": "3", "CODFORN": "9", "VALORTOTALNOTA": 50},
@@ -323,7 +324,7 @@ def test_cplus_preview_lists_invalid_sales_and_purchases_without_hiding_valid_ro
     with app.app_context():
         importer._organization_id = 1
         preview = importer.preview()
-        assert [item["source_id"] for item in preview["invalid_records"]["vendas"]] == ["1"]
+        assert [item["source_id"] for item in preview["invalid_records"]["vendas"]] == ["1", "bad-value"]
         invalid_purchases = preview["invalid_records"]["compras"]
         assert [item["source_id"] for item in invalid_purchases] == ["3", "5", "5"]
         assert {item["reason"] for item in invalid_purchases if item["source_id"] == "5"} == {
