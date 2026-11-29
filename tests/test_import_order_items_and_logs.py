@@ -381,18 +381,18 @@ def test_sale_payments_import_as_revenue_and_link_to_source_order(setup, monkeyp
         "FLAGCANCELADA": "N",
     }]
     monkeypatch.setattr(instance, "_sale_rows", lambda: sales_source)
-    sales_source.append(dict(sales_source[0]))
+    sales_source.extend([dict(sales_source[0]), {"CODMOVENDA": "201", "VALORTOTALNOTA": 0}])
     with app.app_context():
         result = instance.commit(admin_user="Admin", admin_user_id=user_id)
         sale = Transacao.query.filter(Transacao.descricao.like("Venda CPlus%")).one()
         order = OrdemServico.query.one()
         assert result["created"]["vendas"] == 1
-        assert result["skipped"]["vendas"] == 1
+        assert result["skipped"]["vendas"] == 2
         assert sale.os_id == order.id
         assert sale.tipo == "receita" and sale.categoria == "servico" and sale.status == "pago"
         assert float(sale.valor) == 55
 
-        sales_source.pop()
+        del sales_source[1:]
         sales_source[0]["VALOR_RECEBIDO"] = "50.00"
         sales_source.append(dict(sales_source[0], CODMOVENDA="2000"))
         repeated = instance.commit(admin_user="Admin", admin_user_id=user_id)

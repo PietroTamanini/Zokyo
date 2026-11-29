@@ -890,6 +890,9 @@ class ExternalFirebirdImporter:
                 except ExternalImportError as exc:
                     invalid["vendas"].append({"source_id": str(row.get("CODMOVENDA") or "").strip(), "reason": str(exc)})
                     continue
+                if item["valor"] <= 0:
+                    invalid["vendas"].append({"source_id": item["source_id"], "reason": "valor vazio ou zerado"})
+                    continue
                 if self._sale_duplicate(item):
                     duplicates["vendas"].append({"source_id": item["source_id"], "reason": "venda já existe"})
                 if len(examples["vendas"]) < 10:
@@ -1227,7 +1230,7 @@ class ExternalFirebirdImporter:
 
             for row in self._sale_rows() if "MOVENDA" in tables else []:
                 item = self._map_sale(row)
-                if self._sale_duplicate(item):
+                if item["valor"] <= 0 or self._sale_duplicate(item):
                     skipped["vendas"] += 1
                     continue
                 linked_order = os_by_source.get(item["os_source_id"])
