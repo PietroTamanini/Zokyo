@@ -978,17 +978,93 @@ def test_pesquisa_global_encontra_fluxos_principais(tmp_path):
         assert esperado in html
 
 
+def test_pesquisa_por_modulo_restringe_resultados_e_preserva_permissoes(tmp_path):
+    app, client, _ = _make_pages_client(tmp_path)
+
+    def search(term):
+        return client.get(f"/pesquisar?termo={quote_plus(term)}").get_data(as_text=True)
+
+    clients = search("Cliente: Paginas")
+    assert "Cliente Paginas" in clients and "Peca Paginas" not in clients and "OS0001" not in clients
+    parts = search("Peça: Paginas")
+    assert "Peca Paginas" in parts and "Cliente Paginas" not in parts
+    assert "value=\"Peça: Paginas\"" in parts
+    assert "Peca Paginas" in search("peca: Paginas")
+    assert "receita / pendente" in search("financeiro: Entrada")
+    assert "Cliente Paginas" not in search("cliente: ")
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.nivel = "consulta"
+        db.session.commit()
+    assert "receita / pendente" not in search("financeiro: Entrada")
+
+
+def test_pesquisa_clientes_por_cidade_sem_confundir_com_nome(tmp_path):
+    app, client, _ = _make_pages_client(tmp_path)
+    with app.app_context():
+        db.session.add(Cliente(organization_id=1, nome="Loja Joinville", cidade="Curitiba"))
+        db.session.commit()
+
+    response = client.get("/pesquisar", query_string={"q": "Clientes na cidade de joinville"})
+    assert response.status_code == 200
+    results = response.get_data(as_text=True)
+    assert "Cliente Paginas" in results and "Loja Joinville" not in results and "OS0001" not in results
+
+
+def test_pesquisa_reconhece_estoque_baixo_e_contas_a_receber_vencidas(tmp_path):
+    app, client, _ = _make_pages_client(tmp_path)
+    with app.app_context():
+        part = Peca.query.filter_by(codigo="PAG-1").one()
+        part.quantidade = part.estoque_minimo
+        db.session.add(Transacao(
+            organization_id=1, descricao="Receita vencida", tipo="receita", status="pendente",
+            valor=50, data_vencimento=datetime.now() - timedelta(days=1),
+        ))
+        db.session.commit()
+
+    stock = client.get("/pesquisar", query_string={"q": "Peças com estoque baixo"}).get_data(as_text=True)
+    assert "Peca Paginas" in stock and "Cliente Paginas" not in stock
+    overdue = client.get("/pesquisar", query_string={"q": "contas a receber vencidas"}).get_data(as_text=True)
+    assert "Receita vencida" in overdue and "Entrada" not in overdue
+
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.nivel = "consulta"
+        db.session.commit()
+    denied = client.get("/pesquisar", query_string={"q": "contas a receber vencidas"}).get_data(as_text=True)
+    assert "Receita vencida" not in denied
+
+
+def test_pesquisa_por_numero_aceita_os_legada_e_termos_fora_do_intervalo(tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, ordem_id)
+        order.numero = None
+        db.session.commit()
+
+    legacy = client.get(f"/pesquisar?termo={ordem_id:04d}")
+    assert legacy.status_code == 200
+    assert f"OS{ordem_id:04d}" in legacy.get_data(as_text=True)
+
+    for term in ("999999999999999999999", "%C2%B2"):
+        response = client.get(f"/pesquisar?termo={term}")
+        assert response.status_code == 200
+        assert f"OS{ordem_id:04d}" not in response.get_data(as_text=True)
+
+
 def test_pesquisa_por_frase_reconhece_intencoes_de_os_e_filtra_por_permissao(tmp_path):
     app, client, ordem_id = _make_pages_client(tmp_path)
     with app.app_context():
         order = db.session.get(OrdemServico, ordem_id)
+        order.numero = 2731
         order.status = "em_reparo"
         order.data_prev = datetime.now() - timedelta(days=1)
         db.session.commit()
 
     overdue = client.get("/pesquisar?termo=Mostre+as+OS+atrasadas").get_data(as_text=True)
     repair = client.get("/pesquisar?termo=OS+em+reparo").get_data(as_text=True)
-    assert "OS0001" in overdue and "OS0001" in repair
+    numeric = client.get("/pesquisar?termo=2731").get_data(as_text=True)
+    assert "OS2731" in overdue and "OS2731" in repair and "OS2731" in numeric
     assert "Filtro reconhecido: OS atrasadas" in overdue
 
     with app.app_context():
@@ -1003,7 +1079,7 @@ def test_pesquisa_por_frase_reconhece_intencoes_de_os_e_filtra_por_permissao(tmp
         user.permissoes_negadas = ["os.view"]
         db.session.commit()
     hidden_orders = client.get("/pesquisar?termo=OS+em+reparo").get_data(as_text=True)
-    assert "OS0001" not in hidden_orders
+    assert "OS2731" not in hidden_orders
 
     with app.app_context():
         user = Usuario.query.filter_by(email="admin.pages@example.com").one()

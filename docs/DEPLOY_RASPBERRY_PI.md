@@ -2,7 +2,9 @@
 
 ## Host e endereços
 
-O deploy do Pi `192.168.100.9` usa o MariaDB e Nginx já existentes e o Cloudflare Tunnel ativo. O hostname de entrada do produto é `zokyo.tamanini.dev.br`; empresas usam subdomínios de um nível, como `empresa.tamanini.dev.br`. O código mantém `TENANT_BASE_DOMAIN=tamanini.dev.br`, e reserva `zokyo`, `www` e `pietro` para os sites da plataforma já existentes.
+Em 29/11/2026, o perfil Ethernet do NetworkManager foi configurado com IPv4 manual. `192.168.100.250/24` é o único IPv4 da interface `eth0`, com gateway e DNS em `192.168.100.1`. O SSH pela LAN foi validado no `.250` e o readiness público respondeu HTTP 200. A faixa dinâmica do roteador ainda precisa ser confirmada para excluir ou reservar o `.250` e evitar conflitos futuros.
+
+O deploy do Pi `192.168.100.250` usa o MariaDB e Nginx já existentes e o Cloudflare Tunnel ativo. O hostname de entrada do produto é `zokyo.tamanini.dev.br`; empresas usam subdomínios de um nível, como `empresa.tamanini.dev.br`. O código mantém `TENANT_BASE_DOMAIN=tamanini.dev.br`, e reserva `zokyo`, `www` e `pietro` para os sites da plataforma já existentes.
 
 O Cloudflare Tunnel encaminha ambos os hosts ao Nginx local. O TLS público termina no Cloudflare; o Nginx só aceita conexões locais e encaminha para Gunicorn em `127.0.0.1:8000`. DNS exige um CNAME do host `zokyo` e um wildcard `*.tamanini.dev.br` para o tunnel.
 

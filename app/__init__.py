@@ -818,15 +818,22 @@ def create_app(config_name="default"):
     @app.cli.command("audit-verify")
     @click.option("--anchor-dir", type=click.Path(path_type=Path), default=None,
                   help="Também compara a cadeia com a última âncora local.")
-    def audit_verify_command(anchor_dir):
+    @click.option("--publish-anchor", is_flag=True, help="Grava uma nova âncora após verificar a cadeia.")
+    def audit_verify_command(anchor_dir, publish_anchor):
         """Verifica a cadeia de integridade dos eventos de auditoria."""
         import json
 
         from app.services.audit_integrity import assert_event_chain, verify_event_chain
+        from scripts.audit_anchor import publish_anchor as write_anchor
+
+        if publish_anchor and anchor_dir is None:
+            raise click.UsageError("--publish-anchor exige --anchor-dir.")
 
         try:
             result = assert_event_chain(anchor_dir=anchor_dir) if anchor_dir else verify_event_chain()
-        except (RuntimeError, ValueError) as exc:
+            if publish_anchor:
+                write_anchor(anchor_dir, result)
+        except (OSError, RuntimeError, ValueError) as exc:
             raise click.ClickException(str(exc)) from exc
         print(json.dumps(result, ensure_ascii=False))
         if result["errors"] or result["legacy"]:

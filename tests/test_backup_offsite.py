@@ -25,8 +25,10 @@ def test_comando_rclone_nao_usa_shell_e_filtra_criptografados(tmp_path, monkeypa
     monkeypatch.setattr("scripts.backup_offsite.shutil.which", lambda _: "/usr/bin/rclone")
     command = build_rclone_command("rclone", tmp_path, "s3:zokyo/producao")
     assert command[:2] == ["/usr/bin/rclone", "copy"]
-    assert "*.enc" in command
-    assert "*.audit-anchor.json" in command
+    assert command[4:12] == [
+        "--filter", "+ *.enc", "--filter", "+ *.enc.json",
+        "--filter", "+ *.audit-anchor.json", "--filter", "- *",
+    ]
     assert "--immutable" in command
     with pytest.raises(ValueError):
         build_rclone_command("rclone", tmp_path, "s3:destino\nmalicioso")
@@ -49,4 +51,4 @@ def test_copia_externa_exige_ancora_quando_configurada(tmp_path, monkeypatch):
         "head_hash": "a" * 64, "last_event_id": 1,
     })
     assert backup_offsite.main() == 0
-    assert "*.audit-anchor.json" in calls[0]
+    assert "+ *.audit-anchor.json" in calls[0]
