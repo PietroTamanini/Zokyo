@@ -87,7 +87,7 @@ from app.services.financial_analytics import (
     period_financial_summary,
 )
 from app.services.inventory import record_movement
-from app.services.natural_search import search_intent
+from app.services.natural_search import customer_city, search_intent, search_module
 from app.services.order_assignment import assign_open_orders, auto_assign_open_orders
 from app.services.purchase_requests import (
     create_purchase_request,
@@ -960,11 +960,14 @@ def zokyo_verificar_login():
 @login_required
 def zokyo_pesquisar():
     termo = request.args.get("termo") or request.args.get("q") or ""
-    q = sanitize_text(termo, max_length=120).strip()
-    digitos = "".join(ch for ch in q if ch.isdigit())
+    search = sanitize_text(termo, max_length=120).strip()
+    scope, q = search_module(search)
+    city = customer_city(q) if scope is None else None
+    scope = "clientes.view" if city else scope
+    digitos = "".join(ch for ch in q if ch.isdecimal())
     rows = []
     usuario = db.session.get(Usuario, session.get("usuario_id"))
-    intent = search_intent(q) if q else None
+    intent = search_intent(q) if q and scope is None else None
 
     def allowed(permission):
         return has_permission(usuario, permission)
@@ -986,7 +989,7 @@ def zokyo_pesquisar():
             ordens = query.order_by(OrdemServico.data_prev.asc(), OrdemServico.data_entrada.desc()).limit(50).all()
             rows.extend({
                 "tipo": "OS",
-                "codigo": f"OS{item.id:04d}",
+                "codigo": f"OS{item.codigo_os}",
                 "nome": item.cliente.nome if item.cliente else "-",
                 "detalhe": " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part) or "-",
                 "acao": "Abrir",
@@ -1023,21 +1026,24 @@ def zokyo_pesquisar():
             } for item in vencidas)
         elif not intent:
             def add_results(permission, query_factory, serializer):
-                if allowed(permission):
+                if (scope is None or scope == permission) and allowed(permission):
                     rows.extend(serializer(item) for item in query_factory())
 
             cliente_filters = [_ilike(Cliente.nome, q), _ilike(Cliente.telefone, q), _ilike(Cliente.email, q)]
             if digitos:
                 cliente_filters.extend([Cliente.cpf.ilike(f"%{digitos}%"), Cliente.cnpj.ilike(f"%{digitos}%"), Cliente.telefone.ilike(f"%{digitos}%")])
-            add_results("clientes.view", lambda: Cliente.query.filter(db.or_(*cliente_filters)).order_by(Cliente.nome).limit(10).all(), lambda item: {
+            client_filter = Cliente.cidade.ilike(_escape_like(city), escape="\\") if city else db.or_(*cliente_filters)
+            add_results("clientes.view", lambda: Cliente.query.filter(client_filter).order_by(Cliente.nome).limit(10).all(), lambda item: {
                 "tipo": "Cliente", "codigo": f"C{item.id:04d}", "nome": item.nome,
                 "detalhe": item.documento or item.telefone or item.email or "-", "acao": "Abrir",
                 "acao_url": url_for("pages.clientes", q=item.nome),
             })
 
-            add_results("estoque.view", lambda: _pecas_ativas_query().filter(db.or_(
+            part_filter = db.or_(
                 _ilike(Peca.nome, q), _ilike(Peca.codigo, q), _ilike(Peca.categoria, q), _ilike(Peca.localizacao, q),
-            )).order_by(Peca.nome).limit(10).all(), lambda item: {
+            )
+            add_results("estoque.view", lambda: _pecas_ativas_query().filter(part_filter)
+                        .order_by(Peca.nome).limit(10).all(), lambda item: {
                 "tipo": "Produto", "codigo": item.codigo or f"P{item.id:04d}", "nome": item.nome,
                 "detalhe": item.categoria or item.localizacao or "-", "acao": "Abrir",
                 "acao_url": url_for("pages.estoque", q=item.nome),
@@ -1050,11 +1056,20 @@ def zokyo_pesquisar():
                 _ilike(OrdemServico.solucao, q), _ilike(OrdemServico.observacoes, q),
             ]
             if digitos:
-                os_filters.extend([OrdemServico.numero == int(digitos), Cliente.cpf.ilike(f"%{digitos}%"), Cliente.cnpj.ilike(f"%{digitos}%"), Cliente.telefone.ilike(f"%{digitos}%")])
+                numero = int(digitos)
+                if 0 < numero <= 2_147_483_647:
+                    os_filters.append(db.or_(
+                        OrdemServico.numero == numero,
+                        db.and_(
+                            OrdemServico.numero.is_(None) | (OrdemServico.numero == 0),
+                            OrdemServico.id == numero,
+                        ),
+                    ))
+                os_filters.extend([Cliente.cpf.ilike(f"%{digitos}%"), Cliente.cnpj.ilike(f"%{digitos}%"), Cliente.telefone.ilike(f"%{digitos}%")])
             add_results("os.view", lambda: OrdemServico.query.join(Cliente).filter(
                 OrdemServico.deletado_em.is_(None), db.or_(*os_filters),
             ).order_by(OrdemServico.data_entrada.desc()).limit(10).all(), lambda item: {
-                "tipo": "OS", "codigo": f"OS{item.id:04d}", "nome": item.cliente.nome if item.cliente else "-",
+                "tipo": "OS", "codigo": f"OS{item.codigo_os}", "nome": item.cliente.nome if item.cliente else "-",
                 "detalhe": " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part) or "-",
                 "acao": "Abrir", "acao_url": url_for("pages.os_detalhe", id=item.id),
             })
@@ -1092,10 +1107,12 @@ def zokyo_pesquisar():
                 "acao_url": url_for("laudos.detalhe", id=item.id),
             })
 
-            add_results("financeiro.view", lambda: Transacao.query.filter(db.or_(
+            finance_filter = db.or_(
                 _ilike(Transacao.descricao, q), _ilike(Transacao.categoria, q),
                 _ilike(Transacao.forma_pagamento, q), _ilike(Transacao.conciliacao_ref, q),
-            )).order_by(Transacao.criado_em.desc()).limit(8).all(), lambda item: {
+            )
+            add_results("financeiro.view", lambda: Transacao.query.filter(finance_filter)
+                        .order_by(Transacao.criado_em.desc()).limit(8).all(), lambda item: {
                 "tipo": "Financeiro", "codigo": f"L{item.id:04d}", "nome": item.descricao,
                 "detalhe": f"{item.tipo} / {item.status}", "acao": "Abrir",
                 "acao_url": url_for("pages.financeiro", q=item.descricao),
@@ -1108,7 +1125,7 @@ def zokyo_pesquisar():
         breadcrumb="Pesquisa",
         subtitle=(f"Filtro reconhecido: {intent['label']}." if intent else "Busque por texto ou tente: OS atrasadas, estoque crítico, contas a receber vencidas ou contas a pagar vencidas."),
         empty="Informe um termo para pesquisar." if not q else "Nenhum resultado encontrado.",
-        search=q,
+        search=search,
         search_name="termo",
         search_placeholder="Buscar cliente, OS, serial, peça, serviço, laudo ou lançamento",
         add_label=None,

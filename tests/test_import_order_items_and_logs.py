@@ -2,6 +2,7 @@
 import json
 import stat
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -64,6 +65,10 @@ def reader(monkeypatch):
 def test_items_and_finances_commit_once_with_cent_precision(setup, monkeypatch):
     app, user_id, _ = setup
     instance = reader(monkeypatch)
+    payable = {"CODCP": 1, "VALOR": "12.34", "DATVENC": datetime(2026, 1, 1)}
+    receivable = {"CODCR": 1, "VALOR": "20.10", "VALORPG": "5.00", "DATVENC": datetime(2026, 1, 2)}
+    monkeypatch.setattr(instance, "_contapagar_rows", lambda: [payable])
+    monkeypatch.setattr(instance, "_contareceber_rows", lambda: [receivable])
     with app.app_context():
         result = instance.commit(admin_user="Admin", admin_user_id=user_id)
         assert result["created"] == dict(clientes=1, fornecedores=0, produtos=1, ordens_servico=1, financeiro=2, vendas=0, compras=0, linhas_compra=0, itens_os=2, laudos_historicos=0)
@@ -76,9 +81,44 @@ def test_items_and_finances_commit_once_with_cent_precision(setup, monkeypatch):
         assert float(association.valor_unitario) == 10.05
         assert OSHistorico.query.one().organization_id == 1
         assert Transacao.query.count() == 2
-        assert instance.commit(admin_user="Admin", admin_user_id=user_id)["created"]["ordens_servico"] == 0
+        payable["ORIGEM"] = "Descrição corrigida"
+        receivable["VALORPG"] = "10.00"
+        repeated = instance.commit(admin_user="Admin", admin_user_id=user_id)
+        assert repeated["created"]["ordens_servico"] == 0
+        assert repeated["created"]["financeiro"] == 0 and repeated["skipped"]["financeiro"] == 2
         assert Cliente.query.count() == Peca.query.count() == OrdemServico.query.count() == 1
         assert Transacao.query.count() == 2
+        assert "pago parcialmente: 5.00" in Transacao.query.filter_by(tipo="receita").one().descricao
+
+
+def test_generic_finance_still_compares_content_when_exports_reuse_ids(setup):
+    app, user_id, _ = setup
+    importer = GenericExternalImporter(FirebirdCredentials("generic.csv", source_type="csv"))
+    importer._organization_id = 1
+    first = importer._map_financeiro({"CODCR": 1, "VALOR": 12, "ORIGEM": "Primeira receita"}, "receita")
+    other = importer._map_financeiro({"CODCR": 1, "VALOR": 20, "ORIGEM": "Outra receita"}, "receita")
+    sale = importer._map_sale({"CODMOVENDA": 1, "VALORTOTALNOTA": 12})
+    other_sale = importer._map_sale({"CODMOVENDA": 1, "VALORTOTALNOTA": 20})
+    purchase = importer._map_purchase({"CODMOVENTR": 1, "DATA": "2026-05-01", "OBS": "Primeira compra"})
+    other_purchase = importer._map_purchase({"CODMOVENTR": 1, "DATA": "2026-05-01", "OBS": "Outra compra"})
+    with app.app_context():
+        supplier = Fornecedor(organization_id=1, nome="Fornecedor existente")
+        db.session.add(supplier)
+        db.session.flush()
+        db.session.add_all([
+            Transacao(organization_id=1, **{k: v for k, v in first.items() if k != "source_id"}),
+            Transacao(organization_id=1, tipo="receita", descricao=sale["descricao"], valor=12),
+            PurchaseRequest(organization_id=1, supplier_id=supplier.id, requested_by_id=user_id,
+                            notes=purchase["notes"]),
+        ])
+        db.session.commit()
+        assert importer._transacao_duplicate(first) is not None
+        assert importer._transacao_duplicate(other) is None
+        assert importer._sale_duplicate(sale) is not None
+        assert importer._sale_duplicate(other_sale) is None
+        assert importer._purchase_duplicate(purchase) is not None
+        assert importer._purchase_duplicate(other_purchase) is None
+        assert importer._fornecedor_duplicate({}) == (None, None)
 
 
 def test_part_only_order_preserves_amount_without_counting_it_as_labor(setup, monkeypatch):
@@ -102,42 +142,130 @@ def test_part_only_order_preserves_amount_without_counting_it_as_labor(setup, mo
         assert db.session.execute(db.select(os_pecas)).one().quantidade == 2
 
 
+def test_missing_cplus_parts_preserve_history_without_stock_links(setup, monkeypatch):
+    app, user_id, _ = setup
+    importer = reader(monkeypatch)
+    monkeypatch.setattr(importer, "_items_by_os", lambda: {"10": [
+        {"CODPROD": "missing-1", "TIPO": "P", "QUANTIDADE": 2, "VALORUNITARIO": "12.50",
+         "COMPLEMENTO": "Peça antiga"},
+        {"CODPROD": "missing-2", "TIPO": "P", "QUANTIDADE": 1, "VALORUNITARIO": "5.50"},
+        {"TIPO": "S", "QUANTIDADE": 1, "VALORUNITARIO": "4.25"},
+    ]})
+    with app.app_context():
+        result = importer.commit(admin_user="Admin", admin_user_id=user_id)
+        order = OrdemServico.query.one()
+        assert float(order.valor_pecas) == 30.50
+        assert float(order.valor_servico) == 4.25
+        assert "(código missing-1): Peça antiga" in order.observacoes
+        assert "(código missing-2)" in order.observacoes
+        assert result["skipped"]["itens_os"] == 2
+        assert db.session.execute(db.select(os_pecas)).first() is None
+        assert Peca.query.one().quantidade == 10
+
+
+def test_cplus_order_rejects_total_above_storage_limit(setup, monkeypatch):
+    app, user_id, _ = setup
+    importer = reader(monkeypatch)
+    line = {"TIPO": "S", "QUANTIDADE": 1, "VALORUNITARIO": "50000000.00"}
+    monkeypatch.setattr(importer, "_items_by_os", lambda: {"10": [line, line]})
+    with app.app_context():
+        with pytest.raises(ExternalImportError, match="Total da OS fora do limite"):
+            importer.commit(admin_user_id=user_id)
+        assert OrdemServico.query.count() == Peca.query.count() == Cliente.query.count() == 0
+
+
 def test_historical_reports_and_original_status_are_preserved_on_order(setup, monkeypatch):
     app, user_id, _ = setup
     instance = reader(monkeypatch)
     tables = ["CLIENTE", "PRODUTO", "OS_ORDEMSERVICO", "OS_PRODSERV", "OS_LAUDO"]
-    monkeypatch.setattr(instance, "preview", lambda: dict(
-        schema={"tables": dict.fromkeys(tables, {})}, selected_tables=tables, counts={}
-    ))
-    monkeypatch.setattr(instance, "_os_rows", lambda: [{
-        "CODOS": "10", "NUMOS": 10, "CODCLI": "1", "DATA": datetime(2026, 1, 1),
-        "STATUS_NOME": "Orçamento aprovado", "SOLUCAO": "Reparo concluído",
-    }])
+    monkeypatch.delattr(instance, "preview")
+    monkeypatch.setattr(instance, "inspect_schema", lambda: {"tables": dict.fromkeys(tables, {})})
+    monkeypatch.setattr(instance, "test_connection", lambda: {"success": True})
+    monkeypatch.setattr(instance, "_scalar", lambda sql: 3 if "OS_LAUDO" in sql else 1)
+    monkeypatch.setattr(instance, "_os_rows", lambda: [
+        {"CODOS": "10", "NUMOS": 10, "CODCLI": "1", "DATA": datetime(2026, 1, 1),
+         "STATUS_NOME": "Orçamento aprovado", "SOLUCAO": "Reparo concluído"},
+        {"CODOS": "11", "NUMOS": 11, "CODCLI": "missing", "STATUS_CODIGO": "99"},
+    ])
     monkeypatch.setattr(instance, "_items_by_os", lambda: {})
-    monkeypatch.setattr(instance, "_laudos_by_os", lambda: {
-        "10": ["Laudo histórico CPlus — 02/01/2026\nDiagnóstico preservado"]
-    })
+    reports = [
+        {"CODOS": "10", "LAUDO": "Diagnóstico preservado".encode("cp1252"),
+         "DATA": datetime(2026, 1, 2, 14, 30), "TECNICO_NOME": "Técnico de origem"},
+        {"CODOS": "10", "LAUDO": "  "},
+        {"CODOS": "10", "LAUDO": "Complemento do diagnóstico"},
+    ]
+    def source_rows(sql):
+        assert "FROM OS_LAUDO l" in sql
+        return reports
+
+    monkeypatch.setattr(instance, "_rows", source_rows)
     with app.app_context():
+        instance._organization_id = 1
+        preview = instance.preview()
+        assert preview["counts"]["laudos_historicos"] == 2
+        assert preview["counts"]["laudos_vazios"] == 1
+        assert [row["source_id"] for row in preview["invalid_records"]["ordens_servico"]] == ["11"]
+        first, missing = preview["examples"]["ordens_servico"]
+        assert first["cliente_previsto"] == "Imported client"
+        assert "Diagnóstico preservado" in first["solucao"]
+        assert "Orçamento aprovado" in first["observacoes"]
+        assert "código 99 sem rótulo" in missing["observacoes"]
+        assert OrdemServico.query.count() == 0
+
         instance.commit(admin_user="Admin", admin_user_id=user_id)
         order = OrdemServico.query.one()
         assert order.status == "em_reparo"
         assert "Reparo concluído" in order.solucao
         assert "sem verificação de assinatura" in order.solucao
         assert "Diagnóstico preservado" in order.solucao
+        assert "02/01/2026 14:30" in order.solucao
+        assert "Técnico de origem" in order.solucao
+        assert "Complemento do diagnóstico" in order.solucao
+        assert order.solucao.count("Laudo histórico CPlus") == 2
         assert "Status original CPlus: Orçamento aprovado" in order.observacoes
+        repeated = instance.preview()
+        assert [row["zokyo_id"] for row in repeated["probable_duplicates"]["ordens_servico"]] == [order.id]
+
+
+@pytest.mark.parametrize("charset", ["unknown-encoding", "UTF8"])
+def test_cplus_reports_reject_undecodable_input(monkeypatch, charset):
+    importer = ExternalFirebirdImporter(FirebirdCredentials("synthetic.fdb", charset=charset))
+    monkeypatch.setattr(importer, "_laudo_rows", lambda: [{"CODOS": "1", "LAUDO": b"\xff"}])
+
+    with pytest.raises(ExternalImportError, match="decodificado"):
+        importer._laudos_by_os()
+
+
+def test_cplus_reports_wrap_source_read_failure(monkeypatch):
+    importer = ExternalFirebirdImporter(FirebirdCredentials("synthetic.fdb"))
+    def fail():
+        raise RuntimeError("source unavailable")
+
+    monkeypatch.setattr(importer, "_laudo_rows", fail)
+    with pytest.raises(ExternalImportError, match="ler os laudos"):
+        importer._laudos_by_os()
 
 
 def test_suppliers_are_imported_before_parts_and_linked_by_source_id(setup, monkeypatch):
     app, user_id, _ = setup
-    instance = reader(monkeypatch)
+    instance = ExternalFirebirdImporter(FirebirdCredentials("synthetic.fdb"))
     tables = ["FORNECEDOR", "PRODUTO"]
-    monkeypatch.setattr(instance, "preview", lambda: dict(
-        schema={"tables": dict.fromkeys(tables, {})}, selected_tables=tables, counts={}
-    ))
-    monkeypatch.setattr(instance, "_cliente_rows", lambda: [])
-    monkeypatch.setattr(instance, "_fornecedor_rows", lambda: [{
-        "CODFORN": "9", "NOMEFORN": "Supplier", "TELEFONE": "47999990000",
-    }])
+    monkeypatch.setattr(instance, "inspect_schema", lambda: {"tables": dict.fromkeys(tables, {})})
+    monkeypatch.setattr(instance, "test_connection", lambda: {"success": True})
+    supplier_rows = [
+        {"CODFORN": "1", "NOMEFORN": "Supplier", "TELEFONE": "47999990000", "CNPJ": "04252011000110"},
+        {"CODFORN": "9", "NOMEFORN": "Nome da origem", "CNPJ": "04252011000110"},
+        {"CODFORN": "10", "NOMEFORN": "Supplier", "TELEFONE": "47999990000", "CNPJ": "00000000000000"},
+        {"CODFORN": "11", "NOMEFORN": "SUPPLIER"},
+        {"CODFORN": "12", "NOMEFORN": ""},
+    ]
+
+    def source_rows(sql):
+        assert "FROM FORNECEDOR" in sql
+        return supplier_rows
+
+    monkeypatch.setattr(instance, "_rows", source_rows)
+    monkeypatch.setattr(instance, "_scalar", lambda sql: len(supplier_rows) if "FORNECEDOR" in sql else 1)
     monkeypatch.setattr(instance, "_produto_rows", lambda: [{
         "CODPROD": "2", "CODFORN": "9", "NOMEPROD": "Imported part", "CODIGO": "ITEM-2",
         "QUANTIDADE": 10, "PRECUSTO": 3, "PRECO": 6,
@@ -147,7 +275,97 @@ def test_suppliers_are_imported_before_parts_and_linked_by_source_id(setup, monk
         supplier = Fornecedor.query.one()
         part = Peca.query.one()
         assert result["created"]["fornecedores"] == 1
+        assert result["skipped"]["fornecedores"] == 4
         assert part.fornecedor_id == supplier.id
+
+        supplier_rows.extend(
+            {"CODFORN": str(number), "NOMEFORN": f"Outro fornecedor {number}"}
+            for number in range(100, 111)
+        )
+        preview = instance.preview()
+        assert [item["source_id"] for item in preview["invalid_records"]["fornecedores"]] == ["12"]
+        duplicates = {item["source_id"]: item for item in preview["probable_duplicates"]["fornecedores"]}
+        assert set(duplicates) == {"1", "9", "10", "11"}
+        assert all(item["zokyo_id"] == supplier.id for item in duplicates.values())
+        assert len(preview["examples"]["fornecedores"]) == 10
+        assert "CNPJ" in duplicates["9"]["reason"] and "telefone" in duplicates["10"]["reason"]
+        assert next(item for item in preview["examples"]["fornecedores"] if item["source_id"] == "10")["cnpj"] is None
+
+
+def test_cplus_preview_lists_invalid_sales_and_purchases_without_hiding_valid_rows(setup, monkeypatch):
+    app, user_id, _ = setup
+    importer = ExternalFirebirdImporter(FirebirdCredentials("synthetic.fdb"))
+    tables = ["MOVENDA", "MOVENTRADA", "MOVENTRADAPROD"]
+    monkeypatch.setattr(importer, "inspect_schema", lambda: {"tables": dict.fromkeys(tables, {})})
+    monkeypatch.setattr(importer, "test_connection", lambda: {"success": True})
+    monkeypatch.setattr(importer, "_scalar", lambda _sql: 2)
+    monkeypatch.setattr(importer, "_fornecedor_rows", lambda: [{"CODFORN": "9"}])
+    sales = [
+        {"CODMOVENDA": "1", "VALORTOTALNOTA": 0},
+        {"CODMOVENDA": "2", "VALORTOTALNOTA": 50},
+    ]
+    purchases = [
+        {"CODMOVENTR": "3", "CODFORN": "9", "VALORTOTALNOTA": 50},
+        {"CODMOVENTR": "4", "CODFORN": "9", "VALORTOTALNOTA": 50, "DATA": "2026-05-01"},
+        {"CODMOVENTR": "5", "CODFORN": "unknown", "VALORTOTALNOTA": 50, "DATA": "2026-05-01"},
+    ]
+
+    def source_rows(sql):
+        if "FROM MOVENDA m" in sql:
+            return sales
+        if "FROM MOVENTRADA m" in sql:
+            return purchases
+        assert "FROM MOVENTRADAPROD i" in sql
+        return [{"CODMOVENTR": "4"}]
+
+    monkeypatch.setattr(importer, "_rows", source_rows)
+
+    with app.app_context():
+        importer._organization_id = 1
+        preview = importer.preview()
+        assert [item["source_id"] for item in preview["invalid_records"]["vendas"]] == ["1"]
+        invalid_purchases = preview["invalid_records"]["compras"]
+        assert [item["source_id"] for item in invalid_purchases] == ["3", "5", "5"]
+        assert {item["reason"] for item in invalid_purchases if item["source_id"] == "5"} == {
+            "fornecedor externo ausente", "compra sem itens",
+        }
+        assert [item["source_id"] for item in preview["examples"]["vendas"]] == ["2"]
+        assert [item["source_id"] for item in preview["examples"]["compras"]] == ["4", "5"]
+        with pytest.raises(ExternalImportError, match="sem data"):
+            importer.commit(admin_user_id=user_id)
+        assert Transacao.query.count() == PurchaseRequest.query.count() == 0
+
+        supplier = Fornecedor(organization_id=1, nome="Fornecedor existente")
+        db.session.add(supplier)
+        db.session.flush()
+        db.session.add_all([
+            Transacao(organization_id=1, descricao="Venda CPlus #2", tipo="receita", status="pago", valor=50),
+            PurchaseRequest(organization_id=1, supplier_id=supplier.id, requested_by_id=user_id,
+                            notes="Importado do CPlus (entrada #4): observação antiga"),
+        ])
+        db.session.commit()
+        sales.extend({"CODMOVENDA": str(number), "VALORTOTALNOTA": 50} for number in range(100, 111))
+        purchases.extend(
+            {"CODMOVENTR": str(number), "CODFORN": "9", "VALORTOTALNOTA": 50, "DATA": "2026-05-01"}
+            for number in range(100, 111)
+        )
+        preview = importer.preview()
+        assert [item["source_id"] for item in preview["probable_duplicates"]["vendas"]] == ["2"]
+        assert [item["source_id"] for item in preview["probable_duplicates"]["compras"]] == ["4"]
+        assert len(preview["examples"]["vendas"]) == len(preview["examples"]["compras"]) == 10
+
+
+def test_cplus_sale_refuses_order_from_another_organization(setup, monkeypatch):
+    app, user_id, _ = setup
+    importer = reader(monkeypatch)
+    tables = ["CLIENTE", "OS_ORDEMSERVICO", "MOVENDA"]
+    monkeypatch.setattr(importer, "preview", lambda: {"schema": {"tables": dict.fromkeys(tables, {})}})
+    monkeypatch.setattr(importer, "_os_duplicate", lambda _item: (SimpleNamespace(organization_id=2), "mock lookup"))
+    monkeypatch.setattr(importer, "_sale_rows", lambda: [{"CODMOVENDA": "2", "CODOS": "10", "VALORTOTALNOTA": 50}])
+    with app.app_context():
+        with pytest.raises(ExternalImportError, match="OS de outra organização"):
+            importer.commit(admin_user_id=user_id)
+        assert Transacao.query.count() == Cliente.query.count() == 0
 
 
 def test_sale_payments_import_as_revenue_and_link_to_source_order(setup, monkeypatch):
@@ -157,15 +375,13 @@ def test_sale_payments_import_as_revenue_and_link_to_source_order(setup, monkeyp
     monkeypatch.setattr(instance, "preview", lambda: dict(
         schema={"tables": dict.fromkeys(tables, {})}, selected_tables=tables, counts={}
     ))
-    monkeypatch.setattr(instance, "_sale_rows", lambda: [{
+    sales_source = [{
         "CODMOVENDA": "200", "CODOS": "10", "DATA": datetime(2026, 1, 4),
         "VALORTOTALNOTA": "55.00", "VALOR_RECEBIDO": "55.00", "FORMA_PAGAMENTO": "Dinheiro",
         "FLAGCANCELADA": "N",
-    }, {
-        "CODMOVENDA": "200", "CODOS": "10", "DATA": datetime(2026, 1, 4),
-        "VALORTOTALNOTA": "55.00", "VALOR_RECEBIDO": "55.00", "FORMA_PAGAMENTO": "Dinheiro",
-        "FLAGCANCELADA": "N",
-    }])
+    }]
+    monkeypatch.setattr(instance, "_sale_rows", lambda: sales_source)
+    sales_source.append(dict(sales_source[0]))
     with app.app_context():
         result = instance.commit(admin_user="Admin", admin_user_id=user_id)
         sale = Transacao.query.filter(Transacao.descricao.like("Venda CPlus%")).one()
@@ -176,8 +392,66 @@ def test_sale_payments_import_as_revenue_and_link_to_source_order(setup, monkeyp
         assert sale.tipo == "receita" and sale.categoria == "servico" and sale.status == "pago"
         assert float(sale.valor) == 55
 
+        sales_source.pop()
+        sales_source[0]["VALOR_RECEBIDO"] = "50.00"
+        sales_source.append(dict(sales_source[0], CODMOVENDA="2000"))
+        repeated = instance.commit(admin_user="Admin", admin_user_id=user_id)
+        assert repeated["skipped"]["vendas"] == repeated["created"]["vendas"] == 1
+        assert Transacao.query.filter(Transacao.descricao.like("Venda CPlus%")).count() == 2
+        assert sale.descricao == "Venda CPlus #200" and sale.status == "pago"
 
-def test_received_purchase_history_does_not_change_current_stock(setup, monkeypatch):
+
+@pytest.mark.parametrize(("received", "cancelled", "status", "description", "has_payment"), [
+    (0, "N", "pendente", "Venda CPlus #42", False),
+    (25, "N", "pendente", "[recebido parcialmente: 25.00 de 50.00]", True),
+    (65, "N", "pago", "[recebido informado: 65.00; total da venda: 50.00]", True),
+    (50, "S", "cancelado", "Venda CPlus #42", False),
+])
+def test_cplus_sale_preserves_original_total_and_payment_state(received, cancelled, status, description, has_payment):
+    importer = ExternalFirebirdImporter(FirebirdCredentials("synthetic.fdb"))
+    sale = importer._map_sale({
+        "CODMOVENDA": "42", "DATA": "2026-05-01", "VALORTOTALNOTA": 50,
+        "VALOR_RECEBIDO": received, "FLAGCANCELADA": cancelled,
+    })
+
+    assert sale["status"] == status
+    assert sale["valor"] == 50
+    assert description in sale["descricao"]
+    assert (sale["data_pagamento"] is not None) is has_payment
+
+
+@pytest.mark.parametrize(("date", "amount", "error"), [
+    ("data-invalida", 50, "Data ou valor"),
+    ("2026-05-01", "valor-invalido", "Data ou valor"),
+    ("2026-05-01", -1, "negativo"),
+    (None, 50, "sem data"),
+])
+def test_cplus_purchase_rejects_invalid_historical_data(date, amount, error):
+    importer = ExternalFirebirdImporter(FirebirdCredentials("synthetic.fdb"))
+    with pytest.raises(ExternalImportError, match=error):
+        importer._map_purchase({"CODMOVENTR": "42", "DATA": date, "VALORTOTALNOTA": amount})
+
+
+def test_cplus_purchase_keeps_cancelled_status_and_source_note():
+    importer = ExternalFirebirdImporter(FirebirdCredentials("synthetic.fdb"))
+    purchase = importer._map_purchase({
+        "CODMOVENTR": "42", "CODFORN": "7", "DATA": "2026-05-01",
+        "VALORTOTALNOTA": 50, "FLAGCANCELADA": "S", "OBS": "Cancelada na origem",
+    })
+
+    assert purchase["status"] == "rejected"
+    assert purchase["valor"] == 50
+    assert purchase["source_supplier_id"] == "7"
+    assert purchase["notes"].endswith(": Cancelada na origem")
+
+
+@pytest.mark.parametrize(("quantity", "error"), [
+    ("2", None),
+    ("0", "quantidade ou custo"),
+    ("1.5", "Quantidade de origem"),
+    (str(2**31 - 1), "quantidade agregada"),
+])
+def test_purchase_history_is_atomic_and_does_not_apply_stock_movements(setup, monkeypatch, quantity, error):
     app, user_id, _ = setup
     instance = reader(monkeypatch)
     tables = ["FORNECEDOR", "PRODUTO", "MOVENTRADA", "MOVENTRADAPROD"]
@@ -190,28 +464,43 @@ def test_received_purchase_history_does_not_change_current_stock(setup, monkeypa
         "CODPROD": "2", "CODFORN": "9", "NOMEPROD": "Imported part", "CODIGO": "ITEM-2",
         "QUANTIDADE": 10, "PRECUSTO": 3, "PRECO": 6,
     }])
-    monkeypatch.setattr(instance, "_purchase_rows", lambda: [{
+    purchase_source = {
         "CODMOVENTR": "15", "CODFORN": "9", "DATA": datetime(2026, 1, 4),
-        "VALORTOTALNOTA": "20.50", "FLAGCANCELADA": "N",
-    }])
-    monkeypatch.setattr(instance, "_purchase_item_rows", lambda: [{
-        "CODMOVENTR": "15", "CODPROD": "2", "QUANTIDADE": "2", "VALORUNITARIO": "10.25",
-        "VALORTOTAL": "20.50",
-    }, {
-        "CODMOVENTR": "15", "CODPROD": "2", "QUANTIDADE": "1", "VALORUNITARIO": "3.00",
-    }])
+        "VALORTOTALNOTA": "28.50", "FLAGCANCELADA": "N", "OBS": "Observação original",
+    }
+    purchase_without_supplier = dict(purchase_source, CODMOVENTR="16", CODFORN="unmapped")
+    monkeypatch.setattr(instance, "_purchase_rows", lambda: [purchase_source, purchase_without_supplier])
+    monkeypatch.setattr(instance, "_purchase_item_rows", lambda: [
+        {"CODMOVENTR": "15", "CODPROD": "2", "QUANTIDADE": quantity,
+         "VALORUNITARIO": "10.25", "VALORTOTAL": "20.50"},
+        {"CODMOVENTR": "15", "CODPROD": "2", "QUANTIDADE": "1", "VALORUNITARIO": "8.00"},
+        {"CODMOVENTR": "15", "CODPROD": "unmapped", "QUANTIDADE": "1", "VALORUNITARIO": "8.00"},
+        {"CODMOVENTR": "16", "CODPROD": "2", "QUANTIDADE": "1", "VALORUNITARIO": "8.00"},
+    ])
     with app.app_context():
+        if error:
+            with pytest.raises(ExternalImportError, match=error):
+                instance.commit(admin_user="Admin", admin_user_id=user_id)
+            assert PurchaseRequest.query.count() == PurchaseRequestLine.query.count() == 0
+            assert Fornecedor.query.count() == Peca.query.count() == 0
+            return
+
         result = instance.commit(admin_user="Admin", admin_user_id=user_id)
         request = PurchaseRequest.query.one()
         line = PurchaseRequestLine.query.one()
         assert result["created"]["compras"] == 1
         assert result["created"]["linhas_compra"] == 1
+        assert result["skipped"]["compras"] == 1
+        assert result["skipped"]["linhas_compra"] == 2
         assert request.status == "received" and request.received_at == datetime(2026, 1, 4)
-        assert line.quantity == 3 and float(line.unit_cost) == 7.83
-        assert Peca.query.one().quantidade == 10
+        assert line.quantity == 3 and float(line.unit_cost) == 9.50
+        purchase_source["OBS"] = "Observação corrigida na origem"
         repeated = instance.commit(admin_user="Admin", admin_user_id=user_id)
-        assert repeated["created"]["compras"] == 0
-        assert repeated["skipped"]["compras"] == 1
+        assert repeated["skipped"]["compras"] == 2
+        assert repeated["skipped"]["linhas_compra"] == 4
+        assert PurchaseRequest.query.count() == PurchaseRequestLine.query.count() == 1
+        assert request.notes.endswith(": Observação original")
+        assert Peca.query.one().quantidade == 10
 
 
 def test_preview_reports_supplier_sales_and_purchase_quality(setup, monkeypatch):
@@ -257,7 +546,9 @@ def test_preview_reports_supplier_sales_and_purchase_quality(setup, monkeypatch)
         ))
         db.session.commit()
         preview = importer.preview()
-        assert preview["invalid_records"]["vendas"] == [{"source_id": "1", "reason": "valor vazio ou zerado"}]
+        invalid_sales = preview["invalid_records"]["vendas"]
+        assert [item["source_id"] for item in invalid_sales] == ["1"]
+        assert "zerado" in invalid_sales[0]["reason"]
         assert preview["probable_duplicates"]["vendas"] == [{"source_id": "2", "reason": "venda já existe"}]
         assert preview["invalid_records"]["compras"] == [
             {"source_id": "1", "reason": "fornecedor externo ausente"},
@@ -424,13 +715,17 @@ def test_logs_do_not_overwrite_and_have_private_permissions(setup, monkeypatch, 
     assert {json.loads(path.read_text())["created"]["clientes"] for path in files} == {1, 2}
 
 
-def test_item_read_failure_cannot_be_silently_treated_as_no_items(monkeypatch):
+@pytest.mark.parametrize(("reader_name", "group_name"), [
+    ("_os_item_rows", "_items_by_os"),
+    ("_purchase_item_rows", "_purchase_items_by_id"),
+])
+def test_item_read_failure_cannot_be_silently_treated_as_no_items(monkeypatch, reader_name, group_name):
     instance = ExternalFirebirdImporter(FirebirdCredentials("synthetic.fdb"))
     def fail():
         raise OSError("source unavailable")
-    monkeypatch.setattr(instance, "_os_item_rows", fail)
+    monkeypatch.setattr(instance, reader_name, fail)
     with pytest.raises(ExternalImportError, match="itens"):
-        instance._items_by_os()
+        getattr(instance, group_name)()
 
 
 @pytest.mark.parametrize("flag,expected", [(" Y ", "pago"), (" N ", "pendente")])

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- A importação de compras CPlus usa o identificador de origem para detectar duplicatas mesmo quando a observação histórica muda.
+- A importação de vendas CPlus reconhece vendas já importadas pelo identificador de origem, mesmo quando o valor recebido muda.
+- Contas CPlus a pagar e a receber usam o tipo e o identificador de origem para evitar duplicação em reimportações.
+- A prévia CPlus lista compras e vendas inválidas sem interromper a análise dos demais registros.
+- O importador decodifica laudos binários usando a codificação Windows-1252 quando a origem Firebird informa `WIN1252`.
+
+- A busca global aceita os prefixos `cliente:`, `peça:` e `financeiro:` para restringir os resultados ao módulo permitido.
+- A busca global reconhece `peças com estoque baixo` e `contas a receber vencidas` e aplica os filtros operacionais correspondentes.
+- A consulta `clientes na cidade de ...` filtra pelo campo de cidade no cadastro de clientes.
+
+- A busca global exibe o número de OS da empresa nos resultados por texto e por frase e encontra OS legadas pelo código exibido.
+
+- A checagem de prontidão aceita fallback manual de WhatsApp quando `WHATSAPP_ALLOW_MANUAL_ONLY=true` e não há credenciais Meta parciais.
+- Sem uma configuração Meta válida, o worker gera o link manual mesmo quando há um mapeamento antigo de templates inválido.
+
+- `audit-verify --anchor-dir DIRETÓRIO --publish-anchor` grava a âncora após validar a cadeia de auditoria, sem alterar o banco e sem exigir o scheduler.
+- O alerta de backup sinaliza falha quando o SMTP recusa parte dos destinatários, sem registrar seus endereços na mensagem de erro.
+- A cópia externa usa filtros ordenados no rclone para selecionar arquivos cifrados, metadados e âncoras de auditoria.
+- Validação local do backend em Docker com Python 3.13: 1.754 testes e 13 subtestes aprovados; três avisos.
+- Validação posterior em Docker com Python 3.11: 1.774 testes e 13 subtestes aprovados; cobertura global de 99,61%. O importador de bancos externos concentrou as lacunas restantes.
+- Validação após fechar as lacunas do importador em Python 3.11: 1.782 testes, 13 subtestes e 100% de cobertura de linhas e ramificações, no projeto e no recorte de modelos e serviços.
+- Ensaio local de Gunicorn com MariaDB 11 descartável: 200 requisições por endpoint, 20 concorrentes, zero erros e p95 de 150,8 ms em `/healthz` e 43,8 ms em `/readyz`.
+
 - Corrigida a raiz dos subdomínios de tenant sem bundle público publicado (modo builder, upload sem versão ou site desabilitado): usuários anônimos são encaminhados ao login e usuários autenticados da mesma empresa chegam à dashboard. Teste com sessões independentes confirma bloqueio ao tentar abrir a raiz de outro tenant.
 - Reservado `zokyo`, `www` e `pietro` para impedir que subdomínios de clientes colidam com a aplicação/plataforma e sites existentes.
 - Carga MariaDB multiempresa com 5 empresas/25 usuários encontrou e corrigiu colisões de número de OS e deadlocks causados por ordem inconsistente de locks; migration `20261117_0067` aplicada localmente após dump restrito. Repetição: 1.425 requisições, 12 concorrentes, zero erros e isolamento cruzado aprovado. Suíte: 1.651 testes/10 subtestes, 100% de 19.160 linhas e 4.928 branches; sintaxe/testes JS também aprovados. [Medições e limites](docs/BENCHMARK_MULTIEMPRESA_2026_11_17.md).
