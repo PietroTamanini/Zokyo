@@ -150,7 +150,8 @@ def check_production_readiness(
         _get(env, "WHATSAPP_CLOUD_PHONE_NUMBER_ID"),
         _get(env, "WHATSAPP_CLOUD_API_VERSION"),
     )
-    if any(meta_values) and not all(meta_values):
+    manual_only = _is_truthy(_get(env, "WHATSAPP_ALLOW_MANUAL_ONLY")) and not any(meta_values[:2])
+    if any(meta_values) and not all(meta_values) and not manual_only:
         add("error", "WHATSAPP_CLOUD", "Preencha token, phone number id e versao da Meta Cloud API juntos.")
     if all(meta_values):
         if not meta_values[1].isdigit() or not re.fullmatch(r"v\d+\.\d+", meta_values[2]):
@@ -168,7 +169,7 @@ def check_production_readiness(
             valid = False
         if not valid:
             integration("WHATSAPP_TEMPLATES", "Mapeie os templates Meta aprovados em WHATSAPP_CLOUD_TEMPLATES e execute whatsapp-check.")
-    if not any(meta_values):
+    if not any(meta_values) and not manual_only:
         integration("WHATSAPP", "WhatsApp automatico nao configurado; o sistema ficara no fallback manual.")
 
     if _get(env, "ASAAS_API_KEY") and len(_get(env, "ASAAS_WEBHOOK_TOKEN")) < 32:

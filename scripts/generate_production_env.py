@@ -54,6 +54,7 @@ def generate_lines(public_base_url: str, database_url: str, redis_url: str) -> l
         "ALERT_EMAIL=",
         "ALERT_WEBHOOK_URL=",
         "ALERT_WEBHOOK_ALLOWED_HOSTS=",
+        "WHATSAPP_ALLOW_MANUAL_ONLY=false",
         "WHATSAPP_CLOUD_API_TOKEN=",
         "WHATSAPP_CLOUD_PHONE_NUMBER_ID=",
         "WHATSAPP_CLOUD_API_VERSION=",

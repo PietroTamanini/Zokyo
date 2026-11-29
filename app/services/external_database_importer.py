@@ -495,8 +495,11 @@ class ExternalFirebirdImporter:
         for row in rows:
             text = row.get("LAUDO")
             if isinstance(text, bytes):
+                charset = (self.credentials.charset or "WIN1252").strip()
+                if charset.upper() == "WIN1252":
+                    charset = "cp1252"
                 try:
-                    text = text.decode(self.credentials.charset or "WIN1252")
+                    text = text.decode(charset)
                 except (LookupError, UnicodeDecodeError) as exc:
                     raise ExternalImportError("Um laudo histórico não pôde ser decodificado com o charset informado.") from exc
             body = sanitize_text(text, max_length=32765)
@@ -678,7 +681,8 @@ class ExternalFirebirdImporter:
         if not date_label:
             raise ExternalImportError("Compra histórica sem data de entrada.")
         cancelled = str(row.get("FLAGCANCELADA") or "N").strip().upper() in {"Y", "S", "1", "TRUE"}
-        note = f"Importado do CPlus (entrada #{source_id})"
+        marker = f"Importado do CPlus (entrada #{source_id})"
+        note = marker
         source_note = sanitize_text(row.get("OBS"), max_length=200)
         if source_note:
             note = f"{note}: {source_note}"[:300]
@@ -688,8 +692,19 @@ class ExternalFirebirdImporter:
             "data": date_label,
             "valor": total,
             "status": "rejected" if cancelled else "received",
+            "marker": marker,
             "notes": note,
         }
+
+    def _purchase_duplicate(self, item):
+        query = self._tenant_query(PurchaseRequest)
+        if self.credentials.source_type != "firebird":
+            return query.filter_by(notes=item["notes"]).first()
+        marker = item["marker"]
+        return query.filter(db.or_(
+            PurchaseRequest.notes == marker,
+            PurchaseRequest.notes.startswith(f"{marker}: ", autoescape=True),
+        )).first()
 
     def _map_financeiro(self, row, tipo: str):
         paid = str(row.get("FLAGPAGO") or "").strip().upper() == "Y"
@@ -718,7 +733,8 @@ class ExternalFirebirdImporter:
         total = _import_money(row.get("VALORTOTALNOTA"))
         received = _import_money(row.get("VALOR_RECEBIDO"))
         cancelled = str(row.get("FLAGCANCELADA") or "N").strip().upper() in {"Y", "S", "1", "TRUE"}
-        description = f"Venda CPlus #{source_id}"
+        marker = f"Venda CPlus #{source_id}"
+        description = marker
         if 0 < received < total:
             description += f" [recebido parcialmente: {received:.2f} de {total:.2f}]"
         if received > total:
@@ -726,6 +742,7 @@ class ExternalFirebirdImporter:
         return {
             "source_id": source_id,
             "os_source_id": str(row.get("CODOS") or "").strip(),
+            "marker": marker,
             "tipo": "receita",
             "categoria": "servico" if row.get("CODOS") else "peca",
             "descricao": description,
@@ -737,12 +754,24 @@ class ExternalFirebirdImporter:
         }
 
     def _transacao_duplicate(self, item):
-        return self._tenant_query(Transacao).filter_by(
-            tipo=item["tipo"],
+        query = self._tenant_query(Transacao).filter_by(tipo=item["tipo"])
+        if self.credentials.source_type == "firebird" and item["source_id"]:
+            marker = f" [origem externa {item['source_id']}]"
+            return query.filter(Transacao.descricao.endswith(marker, autoescape=True)).first()
+        return query.filter_by(
             descricao=item["descricao"],
             valor=Decimal(str(item["valor"])),
             data_vencimento=item["data_vencimento"],
         ).first()
+
+    def _sale_duplicate(self, item):
+        if self.credentials.source_type != "firebird" or not item["source_id"]:
+            return self._transacao_duplicate(item)
+        marker = item["marker"]
+        return self._tenant_query(Transacao).filter_by(tipo="receita").filter(db.or_(
+            Transacao.descricao == marker,
+            Transacao.descricao.startswith(f"{marker} [", autoescape=True),
+        )).first()
 
     def preview(self) -> dict[str, Any]:
         schema = self.inspect_schema()
@@ -856,26 +885,34 @@ class ExternalFirebirdImporter:
         if "MOVENDA" in tables:
             selected.extend([t for t in ("MOVENDA", "CAIXA", "FORMAPAG") if t in tables])
             for row in self._sale_rows():
-                item = self._map_sale(row)
+                try:
+                    item = self._map_sale(row)
+                except ExternalImportError as exc:
+                    invalid["vendas"].append({"source_id": str(row.get("CODMOVENDA") or "").strip(), "reason": str(exc)})
+                    continue
                 if item["valor"] <= 0:
                     invalid["vendas"].append({"source_id": item["source_id"], "reason": "valor vazio ou zerado"})
                     continue
-                if self._transacao_duplicate(item):
+                if self._sale_duplicate(item):
                     duplicates["vendas"].append({"source_id": item["source_id"], "reason": "venda já existe"})
                 if len(examples["vendas"]) < 10:
-                    examples["vendas"].append(item)
+                    examples["vendas"].append({key: value for key, value in item.items() if key != "marker"})
 
         if "MOVENTRADA" in tables:
             selected.extend([t for t in ("MOVENTRADA", "MOVENTRADAPROD") if t in tables])
             purchase_items = self._purchase_items_by_id() if "MOVENTRADAPROD" in tables else {}
             supplier_sources = {str(row.get("CODFORN") or "").strip() for row in self._fornecedor_rows()}
             for row in self._purchase_rows():
-                item = self._map_purchase(row)
+                try:
+                    item = self._map_purchase(row)
+                except ExternalImportError as exc:
+                    invalid["compras"].append({"source_id": str(row.get("CODMOVENTR") or "").strip(), "reason": str(exc)})
+                    continue
                 if item["source_supplier_id"] not in supplier_sources:
                     invalid["compras"].append({"source_id": item["source_id"], "reason": "fornecedor externo ausente"})
                 if not purchase_items.get(item["source_id"]):
                     invalid["compras"].append({"source_id": item["source_id"], "reason": "compra sem itens"})
-                if self._tenant_query(PurchaseRequest).filter_by(notes=item["notes"]).first():
+                if self._purchase_duplicate(item):
                     duplicates["compras"].append({"source_id": item["source_id"], "reason": "entrada de compra já existe"})
                 if len(examples["compras"]) < 10:
                     examples["compras"].append({
@@ -1032,11 +1069,7 @@ class ExternalFirebirdImporter:
                     skipped["compras"] += 1
                     skipped["linhas_compra"] += len(lines)
                     continue
-                marker = f"Importado do CPlus (entrada #{item['source_id']})"
-                existing = self._tenant_query(PurchaseRequest).filter(
-                    PurchaseRequest.notes == item["notes"]
-                ).first()
-                if existing:
+                if self._purchase_duplicate(item):
                     skipped["compras"] += 1
                     skipped["linhas_compra"] += len(lines)
                     continue
@@ -1046,7 +1079,7 @@ class ExternalFirebirdImporter:
                     requested_by_id=admin_user_id,
                     received_by_id=admin_user_id if item["status"] == "received" else None,
                     status=item["status"],
-                    notes=item["notes"] or marker,
+                    notes=item["notes"],
                     created_at=item["data"],
                     received_at=item["data"] if item["status"] == "received" else None,
                 )
@@ -1197,7 +1230,7 @@ class ExternalFirebirdImporter:
 
             for row in self._sale_rows() if "MOVENDA" in tables else []:
                 item = self._map_sale(row)
-                if item["valor"] <= 0 or self._transacao_duplicate(item):
+                if item["valor"] <= 0 or self._sale_duplicate(item):
                     skipped["vendas"] += 1
                     continue
                 linked_order = os_by_source.get(item["os_source_id"])

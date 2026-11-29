@@ -108,6 +108,19 @@ def test_simulacao_exige_envio_manual_sem_repetir(monkeypatch):
         assert notifications.process_notification(item.id).attempts == 1
 
 
+def test_whatsapp_manual_preserva_link_quando_template_meta_invalido(monkeypatch):
+    app = _app()
+    monkeypatch.delenv("WHATSAPP_CLOUD_API_TOKEN", raising=False)
+    monkeypatch.setenv("WHATSAPP_CLOUD_TEMPLATES", "invalid-json")
+    with app.app_context():
+        item, _ = notifications.enqueue_whatsapp(1, "47999999999", "Oi", "test", "manual-invalid-template")
+
+        result = notifications.process_notification(item.id)
+
+        assert result.status == "manual_required"
+        assert result.payload["last_result"]["link"] == "https://wa.me/5547999999999?text=Oi"
+
+
 def test_retry_manual_reinicia_estado_e_respeita_tenant():
     app = _app()
     with app.app_context():

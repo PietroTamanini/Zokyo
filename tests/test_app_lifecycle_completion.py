@@ -113,6 +113,15 @@ def test_audit_cli_clean_and_inconsistent_results(env, monkeypatch, tmp_path):
     assert clean.exit_code == 0 and json.loads(clean.output)["errors"] == []
     checked = runner.invoke(args=["audit-verify", "--anchor-dir", str(tmp_path)])
     assert checked.exit_code == 0
+    assert list(tmp_path.iterdir()) == []
+    missing_directory = runner.invoke(args=["audit-verify", "--publish-anchor"])
+    assert missing_directory.exit_code == 2
+    published = runner.invoke(args=["audit-verify", "--anchor-dir", str(tmp_path), "--publish-anchor"])
+    assert published.exit_code == 0, published.output
+    anchor_file, = tmp_path.glob("*.audit-anchor.json")
+    anchor = json.loads(anchor_file.read_text(encoding="utf-8"))
+    assert anchor["head_hash"] == json.loads(clean.output)["head_hash"]
+    assert json.loads(published.output) == json.loads(clean.output)
     missing_confirmation = runner.invoke(args=["audit-backfill"])
     assert missing_confirmation.exit_code != 0 and "--confirm" in missing_confirmation.output
     assert runner.invoke(args=["audit-backfill", "--confirm"]).exit_code == 0
