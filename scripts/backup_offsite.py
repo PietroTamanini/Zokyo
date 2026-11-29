@@ -103,8 +103,8 @@ def build_rclone_command(binary: str, source: Path, remote: str) -> list[str]:
         raise ValueError("Destino rclone invalido.")
     return [
         resolved, "copy", str(source.resolve()), remote,
-        "--include", "*.enc", "--include", "*.enc.json",
-        "--include", "*.audit-anchor.json", "--exclude", "*",
+        "--filter", "+ *.enc", "--filter", "+ *.enc.json",
+        "--filter", "+ *.audit-anchor.json", "--filter", "- *",
         "--checksum", "--immutable",
         "--retries", "3", "--low-level-retries", "5",
     ]

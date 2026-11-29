@@ -58,6 +58,22 @@ def test_production_readiness_aprova_env_completo_em_modo_estrito():
     assert issues == []
 
 
+def test_production_readiness_aceita_whatsapp_manual_com_versao_graph_sem_credenciais():
+    env = _production_env()
+    env.pop("WHATSAPP_CLOUD_API_TOKEN")
+    env.pop("WHATSAPP_CLOUD_PHONE_NUMBER_ID")
+    env["WHATSAPP_ALLOW_MANUAL_ONLY"] = "true"
+
+    assert check_production_readiness(env, strict_integrations=True) == []
+
+    env.pop("WHATSAPP_CLOUD_API_VERSION")
+    assert check_production_readiness(env, strict_integrations=True) == []
+
+    env["WHATSAPP_CLOUD_API_TOKEN"] = "meta-token"
+    issues = check_production_readiness(env, strict_integrations=True)
+    assert [issue.code for issue in issues] == ["WHATSAPP_CLOUD"]
+
+
 def test_production_readiness_aceita_caminho_de_chave_root_only(monkeypatch):
     from app.utils import production_readiness
 

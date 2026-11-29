@@ -70,7 +70,8 @@ def send_backup_failure_alert(env_file: Path, unit_name: str, *, test_mode: bool
         client.ehlo()
         if username:
             client.login(username, password)
-        client.send_message(message)
+        if client.send_message(message):
+            raise RuntimeError("O servidor SMTP recusou parte dos destinatários do alerta de backup.")
 
 
 def main() -> int:

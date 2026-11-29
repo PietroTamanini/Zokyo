@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import Notification
 from app.utils.email_delivery import send_email
-from app.utils.whatsapp import cloud_template, enviar_whatsapp
+from app.utils.whatsapp import _cloud_config, cloud_template, enviar_whatsapp
 
 
 def _now():
@@ -83,7 +83,9 @@ def process_notification(notification_id):
         result = send_email(item.recipient, item.payload.get("subject", "Zokyo"), item.payload.get("message", ""))
     else:
         try:
-            template = cloud_template(item.event_type, item.payload.get("template_context", {}))
+            template = None
+            if _cloud_config():
+                template = cloud_template(item.event_type, item.payload.get("template_context", {}))
         except (ValueError, TypeError):
             result = {"sucesso": False, "modo": "configuracao", "retryable": False,
                       "erro": "Revise o mapeamento e as variáveis do template Meta."}
@@ -100,7 +102,6 @@ def process_notification(notification_id):
         item.sent_at = _now()
         item.last_error = None
         if item.channel == "whatsapp" and result.get("message_id"):
-            from app.utils.whatsapp import _cloud_config
             item.provider_message_id = result["message_id"]
             item.provider_phone_number_id = _cloud_config()[1]
             item.delivery_status = "accepted"
