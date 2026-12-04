@@ -4,11 +4,6 @@
 
 document.addEventListener('DOMContentLoaded', function() {
 
-
-
-    // Listener para scroll
-    window.addEventListener('scroll', handleNavbarScroll);
-
     // ============================================
     // SMOOTH SCROLL PARA LINKS INTERNOS
     // ============================================
@@ -303,54 +298,11 @@ document.addEventListener('DOMContentLoaded', function() {
             }, 500);
         }
 
-        // Trigger inicial das animações
-        handleNavbarScroll();
     });
-
-    // ============================================
-    // OTIMIZAÇÃO DE PERFORMANCE
-    // ============================================
-
-    // Throttle function para scroll events
-    function throttle(func, wait) {
-        let timeout;
-        return function executedFunction(...args) {
-            const later = () => {
-                clearTimeout(timeout);
-                func(...args);
-            };
-            clearTimeout(timeout);
-            timeout = setTimeout(later, wait);
-        };
-    }
-
-    // Aplicar throttle nos event listeners de scroll
-    const throttledScrollHandler = throttle(() => {
-        handleNavbarScroll();
-    }, 16);
-
-    window.removeEventListener('scroll', handleNavbarScroll);
-    window.addEventListener('scroll', throttledScrollHandler);
 
     // ============================================
     // ACESSIBILIDADE
     // ============================================
-
-    // Foco em elementos interativos
-    const focusableElements = document.querySelectorAll(
-        'a, button, input, textarea, select, [tabindex]:not([tabindex="-1"])'
-    );
-
-    focusableElements.forEach(element => {
-        element.addEventListener('focus', function() {
-            this.style.outline = '2px solid var(--cta-green)';
-            this.style.outlineOffset = '2px';
-        });
-
-        element.addEventListener('blur', function() {
-            this.style.outline = 'none';
-        });
-    });
 
     // Suporte para navegação por teclado
     document.addEventListener('keydown', function(e) {

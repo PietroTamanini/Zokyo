@@ -157,7 +157,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] PWA responsivo com auditoria visual em múltiplos viewports.
 - [x] Templates de laudo por equipamento/serviço, seleção automática e fotos obrigatórias por perfil. [Regras e evidências](docs/MODELOS_LAUDO.md); homologação dos textos e impressão continua pendente.
 - [ ] Assistente de texto para orçamento/laudo com revisão humana.
-- [~] A busca operacional reconhece frases de status de OS, os filtros explícitos `cliente:`, `peça:` e `financeiro:` e as consultas `clientes na cidade de ...`, `peças com estoque baixo` e `contas a receber vencidas` no backend local. As permissões de cada módulo se aplicam. A homologação em produção e a ampliação para outras consultas continuam pendentes.
+- [x] Busca operacional local reconhece frases explícitas de status de OS, filtros `cliente:`, `peça:` e `financeiro:`, `clientes na cidade de ...`, estoque no mínimo/baixo e contas a receber/pagar vencidas; consultas não reconhecidas continuam busca textual e resultados respeitam permissões por módulo.
 - [ ] NFS-e/NF-e ou integração fiscal definida.
 
 ### E. SaaS comercial
@@ -329,3 +329,57 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [ ] Decidir se a faixa azul lateral do logo será mantida como assinatura visual ou removida.
 - [~] Cores literais de CSS consolidadas no sistema de tokens por tema em 2026-11-29 (com guarda automatizada em `tests/js/theme-contrast.test.js`); tamanhos literais de espaçamento/tipografia seguem como refinamento opcional.
 - [ ] Validar todos os textos, acentos e mensagens de erro com revisão humana.
+
+## Auditoria de estabilidade e publicação — 2026-11-24
+
+- [x] Corrigir falha de produção causada por `BLIND_INDEX_KEY` ausente; validar logins e health/readiness nos domínios ativos.
+- [x] Validar configuração da chave cega no startup para detectar configuração ausente/inválida antes de receber tráfego.
+- [x] Aplicar e conferir em MariaDB descartável local a migration `20261120_0069`; nenhum dado do banco de produção foi alterado.
+- [x] Suíte Python atual: 1.763 testes + 13 subtestes, 100% de linhas e branches.
+- [x] Ruff, compileall, Bandit, pip-audit, sintaxe JS e 16 testes JS.
+- [x] Corrigir acessibilidade e erro de inicialização JS no site DJTech; versionar assets para invalidar cache do Cloudflare e publicar com cópia de retorno.
+- [x] Retestar DJTech em 320/390/768/1366 px, axe sem violações, console limpo e consulta sintética de OS com 404 genérico esperado.
+- [x] Testar os domínios públicos e consultas de OS de DJTech/Respawn com identificadores sintéticos, sem alterar dados de clientes.
+- [x] CI final verde (Python/cobertura 100%, Node, segurança de container, migração e carga MariaDB); PR #16 mesclado em `prod`; release `fbd092d3ac2f09c7bdd6f4270db644db72a787ad` ativa, health/readiness/logins 200.
+- [ ] Repetir carga representativa no staging (múltiplos usuários e empresas), com limites definidos e sem estressar produção.
+- [ ] Completar homologação autenticada dos fluxos CRUD com usuários de teste e bases isoladas; auditoria desta rodada não alterou nem testou mutações sobre dados reais.
+- [ ] Fazer inspeção visual com aparelhos físicos e validar fluxos autenticados para todos os perfis.
+
+### Resultado de carga concorrente — 2026-11-24
+
+- [x] Rodar benchmark isolado MariaDB com 3 empresas × 2 usuários e concorrência 6; verificar isolamento de listagens e consultas cross-tenant.
+- [x] Corrigir retry de deadlock limitado para o endpoint que aplica peça à OS, com rollback completo e repetição de leitura/escrita do handler.
+- [x] Repetir benchmark: 342 amostras, 0 falhas; adição de peça p95 291 ms, criação de OS p95 488 ms, listagem de OS p95 136 ms no MariaDB local.
+- [x] CI atualizado passou após tratar cobertura e atualizar referências existentes do secret baseline; deploy automático da branch `prod` confirmado no release `fbd092d3ac2f09c7bdd6f4270db644db72a787ad`.
+- [ ] Medir carga no hardware real do Pi em janela controlada; o benchmark local não estima capacidade máxima do servidor.
+- [x] Remover execução Python duplicada no CI; a execução única mantém suíte completa e limite de 100% de cobertura.
+
+
+### Inventário extra no Raspberry Pi — decisão e estado
+
+- [x] Preservar **Nani Empório** (`nani.tamanini.dev.br`), conforme decisão do proprietário. O site permanece no vhost Nginx, proxy `127.0.0.1:8070`, serviço `nani-emporio.service` e banco SQLite próprios (`/var/lib/nani-emporio/db.sqlite3`). Após retirar o ERP, serviço ativo, banco presente (172.032 bytes, proprietário `nani:nani`, modo `0600`) e domínio HTTP 200; nenhum registro foi lido ou alterado.
+- [ ] Revisar com o proprietário se deve sair o site estático **Pietro** (`pietro.tamanini.dev.br`): vhost Nginx ativo, raiz `/var/www/pietro.tamanini.dev.br`, 388 KB, respondeu 200. Nenhum arquivo foi removido.
+- [x] Retirar o **Nani ERP** (`nani.service`) conforme autorização do proprietário. Unidade systemd desativada e removida do caminho ativo; `/opt/nani`, `/var/lib/nani` e a unidade foram movidos, sem inspeção do conteúdo privado, para o backup reversível `/home/tamanini/backups/nani-erp-retired-20261126T001000Z` (modo `0700`). A porta 8069 não tinha listener antes da operação. Verificação posterior: ERP inativo, Nani Empório e Zokyo ativos, zero unidades failed; os domínios Nani, Zokyo, DJTech e Respawn responderam HTTP 200. Não houve remoção permanente nem alteração do banco do Empório.
+
+### Busca operacional e validação local — 2026-11-27
+
+- [x] Expandir a busca por frases conservadoras para peças com quantidade no mínimo ou abaixo, contas a receber vencidas e contas a pagar vencidas. A consulta só lista peças ativas no estoque; no financeiro só lista transações pendentes com vencimento anterior ao momento da busca. O texto da consulta precisa corresponder a uma frase explicitamente reconhecida; casos ambíguos continuam como busca textual.
+- [x] Os atalhos de busca mantêm controle de permissão (`estoque.view`/`financeiro.view`), limites de 50 resultados e links diretos para os registros/módulos.
+- [x] Testes focados: 23 aprovados. Suíte Python integral: 1.780 testes, 13 subtestes aprovados; cobertura 100% (5.934 instruções e 1.604 branches), incluindo modelos/serviços; Ruff, compileall, Bandit HIGH, pip-audit e secret scan passaram. JavaScript: sintaxe em 19 arquivos, 13 validadores e três casos de localização aprovados.
+- [x] Playwright público na produção: 20/20 casos aprovados em cinco viewports; login, recuperação de senha e convite inválido sem overflow, erro de runtime ou violação Axe séria/crítica. Login foi revisado manualmente em 390×844 e 1366×900.
+- [~] A CI correspondente ainda precisa passar após publicar o patch; telas autenticadas seguem sem auditoria real nesta rodada por falta de credenciais E2E, e continuam pendentes testes com usuários/aparelhos físicos.
+# Auditoria autenticada e concorrência SQLite — 2026-11-27
+
+- [x] Auditar 25 páginas autenticadas do Zokyo em cinco viewports com dados sintéticos isolados: Playwright 165 aprovados, 5 skips condicionais de viewport e nenhuma falha. Sem overflow horizontal, erros de runtime/HTTP 5xx ou violações Axe sérias/críticas; interações de navegação, tour, tema, drawer, modal e permissão exercitadas.
+- [x] Preservar as capturas e resultados fora do repositório em `/home/pietro/Backups/Zokyo/ui-auth-audit-20261127`.
+- [x] Corrigir concorrência no fallback de rate limit para SQLite descartável por upsert atômico; cobrir incremento e janela expirada com teste determinístico do banco real.
+- [x] Suíte integral: 1.783 testes + 13 subtestes; cobertura 100% (19.879 instruções, 5.184 branches), modelos e serviços também em 100%. Ruff, compileall, Bandit, pip-audit e detect-secrets passaram. Três avisos conhecidos não bloqueantes.
+- [x] PR #21 mesclado no commit `cc3f686358f2c8640ec92035ad43fb5b4fc27185`; CI Python, Node e segurança de container aprovadas. O harness multithread local foi retirado após causar segfault no runtime Python/SQLAlchemy da suíte completa, apesar de passar isoladamente. O caminho de produção é MariaDB.
+- [x] Confirmar o deploy automático de `prod`: timer `zokyo-pull-prod` concluiu com sucesso no commit `3fd3488`; release Pi `cc3f686358f2c8640ec92035ad43fb5b4fc27185`, com SHA-256 de `rate_limit.py` igual ao repo. Zokyo e timer ativos; `/healthz` e `/readyz` HTTP 200. Sem migration ou alteração de dados; SQLite continua somente para testes.
+- [ ] Continuam pendentes homologação de fluxos autenticados com usuários reais e inspeção em dispositivos físicos; a auditoria visual local não substitui essas validações.
+
+### Atualização das GitHub Actions — 2026-11-27
+
+- [x] Remover referências às actions que geravam aviso de runtime Node 20: checkout atualizado para v5, setup-node para v6, runtime Node da validação para 24 em CI e release.
+- [x] Validar sintaxe dos workflows e scripts JavaScript localmente: YAML dos três workflows válido, 19 arquivos sem erros, 13 testes de formulário e três de estoque aprovados.
+- [x] CI do PR #23 passou nos jobs Python, Node e segurança de container; checkout v5 e setup-node v6 executaram com sucesso sem os avisos de runtime Node 20. O `npm` não está instalado nesta estação, então os scripts do package foram executados diretamente com Node.

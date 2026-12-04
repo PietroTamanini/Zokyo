@@ -18,6 +18,9 @@
   --blue-dk: #1d4ed8;
   --blue-hover: #1e40af;
   --text-on-primary: #ffffff;
+  --blue-deep: #1e40af;
+  --blue-shadow: rgba(37,99,235,.24);
+  --blue-shadow-strong: rgba(29,78,216,.3);
   --blue-lt: #60a5fa;
   --blue-text: #60a5fa;
   --blue-glow: rgba(59,130,246,0.14);
@@ -91,6 +94,9 @@
   --blue-dk: #1d4ed8;
   --blue-hover: #1e40af;
   --text-on-primary: #ffffff;
+  --blue-deep: #1e40af;
+  --blue-shadow: rgba(37,99,235,.24);
+  --blue-shadow-strong: rgba(29,78,216,.3);
   --blue-lt: #3b82f6;
   --blue-text: #1d4ed8;
   --blue-glow: rgba(37,99,235,0.08);

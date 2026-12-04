@@ -4,15 +4,11 @@
 
 /* Variáveis CSS - Paleta de Cores Baseada em Logo DJ TECH */
 :root {
-    --dark-blue: #0B1426;          /* Azul escuro pri.btn-primary:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 10px 30px rgba(0, 212, 255, 0.4);
-    background: linear-gradient(135deg, var(--accent-blue) 0%, var(--cta-blue) 100%);
-}l */
+    --dark-blue: #0B1426;          /* Azul escuro principal */
     --space-cadet: #1A2332;       /* Azul médio para cards */
     --shadow-blue: #2A3441;       /* Azul acinzentado para bordas */
     --steel-blue: #4A90E2;        /* Azul tecnológico vibrante */
-    --powder-blue: #7B8794;       /* Azul claro para textos */
+    --powder-blue: #8A96A3;       /* Texto secundário com contraste acessível */
     --platinum: #E8EDF4;          /* Texto principal claro */
     --cta-blue: #00D4FF;          /* Azul ciano para CTAs */
     --accent-blue: #0099CC;       /* Azul complementar */
@@ -78,6 +74,11 @@ p {
 /* Transições Globais */
 * {
     transition: all 0.3s ease-in-out;
+}
+
+:focus-visible {
+    outline: 2px solid var(--cta-blue);
+    outline-offset: 2px;
 }
 
 /* ============================================
@@ -500,7 +501,7 @@ p {
     box-shadow: 0 15px 40px rgba(0, 212, 255, 0.5);
 }
 
-.step-item h4 {
+.step-item h3 {
     color: var(--platinum);
     font-size: 1.3rem;
     font-weight: 600;
@@ -646,7 +647,7 @@ p {
     margin-bottom: 1rem;
 }
 
-.contact-item h5 {
+.contact-item h3 {
     color: var(--platinum);
     font-size: 1.2rem;
     font-weight: 600;
@@ -790,6 +791,10 @@ p {
     gap: 0.5rem;
     color: var(--powder-blue);
     font-size: 0.9rem;
+}
+
+.contact-detail a {
+    color: var(--cta-blue);
 }
 
 .contact-detail i {
@@ -944,5 +949,6 @@ p {
 
 /* Smooth scroll behavior */
 html {
+    overflow-x: clip;
     scroll-behavior: smooth;
 }

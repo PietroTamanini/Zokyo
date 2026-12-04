@@ -1242,6 +1242,74 @@ def test_pesquisa_por_frase_reconhece_intencoes_de_os_e_filtra_por_permissao(tmp
     assert client.get("/pesquisar?termo=Cliente").status_code == 403
 
 
+def test_pesquisa_operacional_filtra_estoque_e_contas_vencidas_com_permissao(tmp_path):
+    app, client, _ordem_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        vencimento = datetime.now() - timedelta(days=2)
+        peca_critica = Peca(
+            organization_id=1,
+            nome="Tela estoque crítico",
+            codigo="TELA-CRITICA",
+            quantidade=1,
+            estoque_minimo=3,
+        )
+        recebimento_vencido = Transacao(
+            organization_id=1,
+            tipo="receita",
+            descricao="Recebimento vencido de teste",
+            valor=120,
+            status="pendente",
+            data_vencimento=vencimento,
+        )
+        pagamento_vencido = Transacao(
+            organization_id=1,
+            tipo="despesa",
+            descricao="Pagamento vencido de teste",
+            valor=80,
+            status="pendente",
+            data_vencimento=vencimento,
+        )
+        recebimento_futuro = Transacao(
+            organization_id=1,
+            tipo="receita",
+            descricao="Recebimento futuro de teste",
+            valor=60,
+            status="pendente",
+            data_vencimento=datetime.now() + timedelta(days=2),
+        )
+        recebimento_pago = Transacao(
+            organization_id=1,
+            tipo="receita",
+            descricao="Recebimento pago de teste",
+            valor=60,
+            status="pago",
+            data_vencimento=vencimento,
+        )
+        db.session.add_all([peca_critica, recebimento_vencido, pagamento_vencido, recebimento_futuro, recebimento_pago])
+        db.session.commit()
+
+    stock = client.get("/pesquisar?termo=estoque+crítico").get_data(as_text=True)
+    receivables = client.get("/pesquisar?termo=contas+a+receber+vencidas").get_data(as_text=True)
+    payables = client.get("/pesquisar?termo=contas+a+pagar+vencidas").get_data(as_text=True)
+    assert "Filtro reconhecido: Peças no estoque mínimo ou abaixo" in stock
+    assert "TELA-CRITICA" in stock
+    assert "Recebimento vencido de teste" in receivables
+    assert "Recebimento futuro de teste" not in receivables
+    assert "Recebimento pago de teste" not in receivables
+    assert "Pagamento vencido de teste" in payables
+    assert "Recebimento vencido de teste" not in payables
+
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.nivel = "consulta"
+        user.permissoes_negadas = ["estoque.view", "financeiro.view"]
+        db.session.commit()
+    assert "TELA-CRITICA" not in client.get("/pesquisar?termo=estoque+crítico").get_data(as_text=True)
+    assert "Recebimento vencido de teste" not in client.get(
+        "/pesquisar?termo=contas+a+receber+vencidas"
+    ).get_data(as_text=True)
+
+
 def test_logout_legado_exige_post_para_encerrar_sessao(tmp_path):
     _app, client, _ordem_id = _make_pages_client(tmp_path)
 

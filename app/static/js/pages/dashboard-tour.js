@@ -15,6 +15,9 @@
 
   const dialog = document.getElementById('zokyo-product-tour');
   if (!dialog || !dialog.showModal) return;
+  const compactMenuTarget = window.matchMedia('(max-width: 900px)').matches || document.body.classList.contains('sidebar-collapsed');
+  const atendimentoTarget = compactMenuTarget ? '.hamburger' : '[data-nav-module="atendimento"]';
+  const oficinaTarget = compactMenuTarget ? '.hamburger' : '[data-nav-module="oficina"]';
 
   const ds = dialog.dataset || {};
 

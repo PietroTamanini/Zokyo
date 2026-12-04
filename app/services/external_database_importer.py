@@ -732,8 +732,6 @@ class ExternalFirebirdImporter:
         source_id = str(row.get("CODMOVENDA") or "").strip()
         total = _import_money(row.get("VALORTOTALNOTA"))
         received = _import_money(row.get("VALOR_RECEBIDO"))
-        if total <= 0:
-            raise ExternalImportError("Venda histórica com valor vazio ou zerado.")
         cancelled = str(row.get("FLAGCANCELADA") or "N").strip().upper() in {"Y", "S", "1", "TRUE"}
         marker = f"Venda CPlus #{source_id}"
         description = marker
@@ -891,6 +889,9 @@ class ExternalFirebirdImporter:
                     item = self._map_sale(row)
                 except ExternalImportError as exc:
                     invalid["vendas"].append({"source_id": str(row.get("CODMOVENDA") or "").strip(), "reason": str(exc)})
+                    continue
+                if item["valor"] <= 0:
+                    invalid["vendas"].append({"source_id": item["source_id"], "reason": "valor vazio ou zerado"})
                     continue
                 if self._sale_duplicate(item):
                     duplicates["vendas"].append({"source_id": item["source_id"], "reason": "venda já existe"})
@@ -1229,7 +1230,7 @@ class ExternalFirebirdImporter:
 
             for row in self._sale_rows() if "MOVENDA" in tables else []:
                 item = self._map_sale(row)
-                if self._sale_duplicate(item):
+                if item["valor"] <= 0 or self._sale_duplicate(item):
                     skipped["vendas"] += 1
                     continue
                 linked_order = os_by_source.get(item["os_source_id"])

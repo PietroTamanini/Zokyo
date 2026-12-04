@@ -1184,7 +1184,7 @@
 }
 
 .submit-wide {
-  box-shadow: 0 16px 30px rgba(37,99,235,.24);
+  box-shadow: 0 16px 30px var(--blue-shadow);
 }
 
 .defect-grid textarea {

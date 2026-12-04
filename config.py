@@ -203,6 +203,19 @@ class ProductionConfig(Config):
                 "[FATAL] ENCRYPTION_SALT inválido. "
                 "Defina um valor Base64 aleatório de 32 bytes no ambiente de produção."
             )
+        blind_key = os.environ.get("BLIND_INDEX_KEY", "").strip()
+        try:
+            decoded_blind_key = base64.urlsafe_b64decode(blind_key.encode("ascii"))
+        except Exception as exc:
+            raise RuntimeError(
+                "[FATAL] BLIND_INDEX_KEY inválida ou ausente. "
+                "Defina uma chave Base64 URL-safe de 32 bytes no ambiente de produção."
+            ) from exc
+        if len(decoded_blind_key) != 32:
+            raise RuntimeError(
+                "[FATAL] BLIND_INDEX_KEY inválida ou ausente. "
+                "Defina uma chave Base64 URL-safe de 32 bytes no ambiente de produção."
+            )
         validate_database_backend(db_url)
         if app is not None:
             app.config["SQLALCHEMY_DATABASE_URI"] = db_url

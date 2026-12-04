@@ -88,7 +88,7 @@ from app.services.financial_analytics import (
     period_transaction_totals,
 )
 from app.services.inventory import record_movement
-from app.services.natural_search import customer_city, operational_module, order_search_intent, search_module
+from app.services.natural_search import customer_city, search_intent, search_module
 from app.services.order_assignment import assign_open_orders, auto_assign_open_orders
 from app.services.purchase_requests import (
     create_purchase_request,
@@ -959,18 +959,17 @@ def zokyo_pesquisar():
     search = sanitize_text(termo, max_length=120).strip()
     scope, q = search_module(search)
     city = customer_city(q) if scope is None else None
-    operation = operational_module(q) if scope is None else None
-    scope = "clientes.view" if city else scope or operation
+    scope = "clientes.view" if city else scope
     digitos = "".join(ch for ch in q if ch.isdecimal())
     rows = []
     usuario = db.session.get(Usuario, session.get("usuario_id"))
-    intent = order_search_intent(q) if q and scope is None else None
+    intent = search_intent(q) if q and scope is None else None
 
     def allowed(permission):
         return has_permission(usuario, permission)
 
     if q:
-        if intent and allowed("os.view"):
+        if intent and intent["kind"] == "orders" and allowed("os.view"):
             query = OrdemServico.query.join(Cliente).filter(
                 OrdemServico.deletado_em.is_(None),
                 OrdemServico.baixada_em.is_(None),
@@ -992,6 +991,35 @@ def zokyo_pesquisar():
                 "acao": "Abrir",
                 "acao_url": url_for("pages.os_detalhe", id=item.id),
             } for item in ordens)
+        elif intent and intent["kind"] == "stock_minimum" and allowed("estoque.view"):
+            pecas = _pecas_ativas_query().filter(
+                Peca.quantidade <= Peca.estoque_minimo,
+            ).order_by(Peca.quantidade.asc(), Peca.nome.asc()).limit(50).all()
+            rows.extend({
+                "tipo": "Produto",
+                "codigo": item.codigo or f"P{item.id:04d}",
+                "nome": item.nome,
+                "detalhe": f"{item.quantidade} em estoque / mínimo {item.estoque_minimo}",
+                "acao": "Abrir",
+                "acao_url": url_for("pages.estoque", q=item.nome, critico="1"),
+            } for item in pecas)
+        elif intent and intent["kind"] in {"receivables_overdue", "payables_overdue"} and allowed("financeiro.view"):
+            tipo = "receita" if intent["kind"] == "receivables_overdue" else "despesa"
+            vencidas = Transacao.query.filter(
+                Transacao.tipo == tipo,
+                Transacao.status == "pendente",
+                Transacao.data_vencimento.is_not(None),
+                Transacao.data_vencimento < datetime.now(),
+            ).order_by(Transacao.data_vencimento.asc(), Transacao.id.asc()).limit(50).all()
+            endpoint = "pages.cobrancas_visualizar_alias" if tipo == "receita" else "pages.transacao_visualizar_alias"
+            rows.extend({
+                "tipo": "Financeiro",
+                "codigo": f"L{item.id:04d}",
+                "nome": item.descricao or "Lançamento sem descrição",
+                "detalhe": f"{item.data_vencimento.strftime('%d/%m/%Y')} · {item.status}",
+                "acao": "Abrir",
+                "acao_url": url_for(endpoint, id=item.id),
+            } for item in vencidas)
         elif not intent:
             def add_results(permission, query_factory, serializer):
                 if (scope is None or scope == permission) and allowed(permission):
@@ -1007,7 +1035,7 @@ def zokyo_pesquisar():
                 "acao_url": url_for("pages.clientes", q=item.nome),
             })
 
-            part_filter = Peca.quantidade <= Peca.estoque_minimo if operation == "estoque.view" else db.or_(
+            part_filter = db.or_(
                 _ilike(Peca.nome, q), _ilike(Peca.codigo, q), _ilike(Peca.categoria, q), _ilike(Peca.localizacao, q),
             )
             add_results("estoque.view", lambda: _pecas_ativas_query().filter(part_filter)
@@ -1075,11 +1103,7 @@ def zokyo_pesquisar():
                 "acao_url": url_for("laudos.detalhe", id=item.id),
             })
 
-            finance_filter = db.and_(
-                Transacao.tipo == "receita",
-                Transacao.status == "pendente",
-                Transacao.data_vencimento < _now_db(),
-            ) if operation == "financeiro.view" else db.or_(
+            finance_filter = db.or_(
                 _ilike(Transacao.descricao, q), _ilike(Transacao.categoria, q),
                 _ilike(Transacao.forma_pagamento, q), _ilike(Transacao.conciliacao_ref, q),
             )
@@ -1095,7 +1119,7 @@ def zokyo_pesquisar():
         active="pesquisa",
         title="Pesquisa",
         breadcrumb="Pesquisa",
-        subtitle=(f"Filtro reconhecido: {intent['label']}." if intent else "Busca por texto ou por frase: OS atrasadas, OS prontas para retirada, OS em reparo ou OS aguardando aprovação."),
+        subtitle=(f"Filtro reconhecido: {intent['label']}." if intent else "Busque por texto ou tente: OS atrasadas, estoque crítico, contas a receber vencidas ou contas a pagar vencidas."),
         empty="Informe um termo para pesquisar." if not q else "Nenhum resultado encontrado.",
         search=search,
         search_name="termo",

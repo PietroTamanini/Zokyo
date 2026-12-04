@@ -42,6 +42,7 @@ from app.services.inventory import cancel_reservation, consume_reservation, reco
 from app.services.order_signatures import capture_signature, signature_path
 from app.services.technician_profiles import resolve_active_technician_id
 from app.utils.auth import api_login_required, nivel_required
+from app.utils.db_retry import retry_mysql_deadlock
 from app.utils.pdf_gen import gerar_pdf_os
 from app.utils.request_data import get_request_data
 from app.utils.sanitizers import sanitize_text
@@ -645,6 +646,7 @@ def deletar(id):
 @os_bp.route("/api/v1/os/<int:id>/pecas", methods=["POST"])
 @os_bp.route("/api/v1/os/<int:id>/produtos", methods=["POST"])
 @nivel_required("admin", "operacional")
+@retry_mysql_deadlock(max_attempts=3)
 def adicionar_peca(id):
     os_obj = (OrdemServico.query.filter_by(id=id)
               .filter(OrdemServico.deletado_em.is_(None))
