@@ -45,7 +45,6 @@ from sqlalchemy import case, func, text
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.extensions import db
-from app.models.ordem_servico import parse_warranty_days
 from app.models import (
     LAUDO_STATUS_LABELS,
     LAUDO_TIPOS_LABELS,
@@ -73,7 +72,7 @@ from app.models import (
     proximo_numero_os,
     registrar,
 )
-from app.models.ordem_servico import STATUS_OS, STATUS_OS_LABELS
+from app.models.ordem_servico import STATUS_OS, STATUS_OS_LABELS, parse_warranty_days
 from app.routes.configuracoes import company_profile_required
 from app.services.billing import assert_limit, assert_write_allowed
 from app.services.collection_notifications import queue_collection_event
@@ -98,11 +97,11 @@ from app.services.purchase_requests import (
 from app.services.stock_location import filter_location, location_values
 from app.services.technician_profiles import resolve_active_technician_id
 from app.utils.auth import nivel_required, page_nivel_required, platform_controlled_page_required
-from app.utils.spreadsheet import safe_spreadsheet_text
 from app.utils.blind_index import blind_index
 from app.utils.permissions import KNOWN_PERMISSIONS, ROLE_PERMISSIONS, has_permission, permission_required
 from app.utils.sanitizers import sanitize_cep, sanitize_cpf_cnpj, sanitize_email, sanitize_phone, sanitize_text
 from app.utils.security import gerar_uuid_filename, validar_upload
+from app.utils.spreadsheet import safe_spreadsheet_text
 from app.utils.validators import validar_cep, validar_cpf_cnpj, validar_email, validar_telefone, validar_uf
 
 
@@ -504,6 +503,7 @@ def _validar_fotos(files):
 
     from PIL import Image, ImageOps
     from werkzeug.datastructures import FileStorage
+
     from app.utils.security import MAX_UPLOAD_BYTES
 
     fotos = [f for f in files if f and f.filename]
@@ -4758,6 +4758,7 @@ def garantias_imprimir_alias(id):
     import io
 
     from flask import send_file
+
     from app.utils.pdf_gen import gerar_pdf_garantia
 
     ordem = OrdemServico.query.filter_by(id=id, status="entregue").filter(

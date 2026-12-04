@@ -14,7 +14,13 @@ from sqlalchemy import null
 from app.admin.security import can_manage_platform
 from app.extensions import db
 from app.models import Usuario, registrar
-from app.services.password_reset import consumir_token, criar_token, enviar_link, invalidate_reset_tokens, localizar_token
+from app.services.password_reset import (
+    consumir_token,
+    criar_token,
+    enviar_link,
+    invalidate_reset_tokens,
+    localizar_token,
+)
 from app.services.two_factor import (
     consume_recovery_code,
     decrypt_secret,

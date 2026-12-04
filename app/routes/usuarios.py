@@ -15,16 +15,16 @@ from app.extensions import db
 from app.models import Organization, Usuario, registrar
 from app.models.usuario import PERFIS
 from app.services.billing import assert_limit, assert_write_allowed
+from app.services.password_reset import invalidate_reset_tokens
 from app.services.technician_profiles import normalize_technician_profile
 from app.services.user_credentials import send_initial_credentials
-from app.services.password_reset import invalidate_reset_tokens
-from app.services.user_sessions import revoke_all
 from app.services.user_invites import claim_invite, create_invite, find_valid_invite, revoke_issuer_invites
+from app.services.user_sessions import revoke_all
 from app.utils.auth import api_login_required, nivel_required, page_nivel_required, validar_senha_forte
 from app.utils.permissions import KNOWN_PERMISSIONS
+from app.utils.public_links import public_token_url
 from app.utils.rate_limit import hit_rate_limit, rate_limit_route
 from app.utils.request_data import get_request_data
-from app.utils.public_links import public_token_url
 from app.utils.sanitizers import sanitize_email, sanitize_text
 from app.utils.validators import validar_email
 

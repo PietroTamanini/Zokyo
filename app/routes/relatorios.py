@@ -16,8 +16,8 @@ from app.services.scheduled_reports import report_period
 from app.services.service_profitability import rank_service_profitability
 from app.services.supplier_prices import latest_supplier_prices
 from app.utils.permissions import has_permission, permission_required
-from app.utils.spreadsheet import safe_spreadsheet_text
 from app.utils.sanitizers import sanitize_email, sanitize_text
+from app.utils.spreadsheet import safe_spreadsheet_text
 from app.utils.validators import validar_email
 
 relatorios_bp = Blueprint("relatorios", __name__, url_prefix="/relatorios")

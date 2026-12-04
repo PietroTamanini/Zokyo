@@ -7,8 +7,8 @@ from __future__ import annotations
 from flask import Blueprint, abort, current_app, g, make_response, redirect, request, send_file, url_for
 from werkzeug.exceptions import MethodNotAllowed, NotFound
 
-from app.services.tenant_site_bundle import send_bundle_file
 from app.services.company_logo import company_logo_path
+from app.services.tenant_site_bundle import send_bundle_file
 from app.services.tenant_site_service import get_public_site_by_host
 
 public_site_bp = Blueprint("public_site", __name__)

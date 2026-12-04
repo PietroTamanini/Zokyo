@@ -13,11 +13,11 @@ from app.admin.organizations import get_organization_or_404
 from app.extensions import db
 from app.models import Usuario, registrar
 from app.services.external_database_importer import (
+    MAX_IMPORT_BYTES,
     ExternalFirebirdImporter,
     ExternalImportError,
     FirebirdCredentials,
     GenericExternalImporter,
-    MAX_IMPORT_BYTES,
 )
 from app.utils.auth import platform_controlled_api_required, platform_controlled_page_required
 from app.utils.import_files import cleanup_expired_imports, delete_import_file

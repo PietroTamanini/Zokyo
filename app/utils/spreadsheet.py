@@ -2,7 +2,6 @@
 
 import re
 
-
 _FORMULA_PREFIX = re.compile(r"^[\s\ufeff]*[=+\-@＝＋－＠]")
 
 

@@ -53,8 +53,8 @@ from app.services.laudos import (
     safe_file_path,
 )
 from app.utils.permissions import has_permission
-from app.utils.spreadsheet import safe_spreadsheet_text
 from app.utils.sanitizers import sanitize_cpf_cnpj, sanitize_text
+from app.utils.spreadsheet import safe_spreadsheet_text
 
 laudos_bp = Blueprint("laudos", __name__, url_prefix="/laudos")
 

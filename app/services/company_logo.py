@@ -10,7 +10,6 @@ from tempfile import NamedTemporaryFile
 from flask import current_app
 from PIL import Image, ImageOps
 
-
 MAX_LOGO_BYTES = 2 * 1024 * 1024
 LOGO_URL = re.compile(r"/logos-empresa/([1-9][0-9]{0,18})/([a-f0-9]{64}\.png)")
 

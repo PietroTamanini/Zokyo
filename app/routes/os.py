@@ -18,7 +18,6 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
-from app.models.ordem_servico import parse_warranty_days
 from app.models import (
     Cliente,
     Configuracao,
@@ -36,6 +35,7 @@ from app.models import (
     proximo_numero_os,
     registrar,
 )
+from app.models.ordem_servico import parse_warranty_days
 from app.services.billing import assert_limit, assert_write_allowed
 from app.services.equipment import equipment_for_order
 from app.services.inventory import cancel_reservation, consume_reservation, record_movement, reserve_stock
