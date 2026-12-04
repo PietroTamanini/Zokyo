@@ -68,7 +68,7 @@ def test_api_login_rejects_non_string_credentials(env, monkeypatch):
     app, _, _ = env
     monkeypatch.setattr(auth.time, "sleep", lambda _: None)
     client = app.test_client()
-    for payload in ({"email": ["user@example.test"], "password": "value"},
+    for payload in ({"email": ["user@example.test"], "password": "value"},  # pragma: allowlist secret
                     {"email": "admin.pages@example.com", "password": ["value"]}):
         response = client.post("/api/v1/login", json=payload)
         assert response.status_code == 401

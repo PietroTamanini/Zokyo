@@ -98,7 +98,7 @@ def test_login_respeita_empresa_do_dominio():
         state.update(authenticated)
     assert client.get("/app", base_url=wrong_host).status_code == 403
 
-    credentials = {"email": "ativo@example.com", "password": "Senha!123"}
+    credentials = {"email": "ativo@example.com", "password": "Senha!123"}  # pragma: allowlist secret
     assert app.test_client().post("/api/v1/login", base_url=wrong_host, json=credentials).status_code == 401
     login = app.test_client().post("/api/v1/login", base_url=right_host, json=credentials)
     assert login.status_code == 200
