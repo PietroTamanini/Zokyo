@@ -326,10 +326,11 @@ def test_company_logo_accepts_image_upload_and_keeps_current_logo_on_other_edits
 def test_configuration_entry_fails_closed_without_session_guard(env):
     from flask import g
 
-    from app.routes.configuracoes import _configuration_entry
+    from app.routes.configuracoes import _configuration_entry, index
     with env.app.test_request_context("/configuracoes"):
         g.current_user = None
         assert "/login" in _configuration_entry().location
+        assert "/login" in index().location
         g.current_user = SimpleNamespace(ativo=True, nivel="admin", organization_id=None,
                                          is_platform_admin=False, email="orfao@example.test")
         with pytest.raises(Forbidden):

@@ -312,6 +312,19 @@ def test_upload_foto_rejeita_imagem_que_cresce_apos_normalizacao(monkeypatch):
         validar_imagem_upload(FileStorage(image, filename="foto.png", content_type="image/png"))
 
 
+def test_upload_foto_rejeita_png_com_dados_de_pixels_truncados():
+    from PIL import Image
+    from werkzeug.datastructures import FileStorage
+
+    from app.services.laudos import validar_imagem_upload
+
+    truncated = _image_file().getvalue()[:45]
+    with Image.open(BytesIO(truncated)) as identifiable:
+        assert identifiable.format == "PNG"
+    with pytest.raises(ValueError, match="Arquivo não é uma imagem válida"):
+        validar_imagem_upload(FileStorage(BytesIO(truncated), filename="foto.png", content_type="image/png"))
+
+
 def test_upload_foto_rejeita_mime_falso():
     app = make_app()
     with app.app_context():
