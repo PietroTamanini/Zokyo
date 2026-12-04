@@ -1,5 +1,9 @@
 # O que falta para concluir o Zokyo
 
+**Restauração no Pi — 29/11/2026:** os backups reais de MariaDB e storage foram restaurados em destinos temporários no próprio Pi. Foram recuperados 60 tabelas, 8 triggers, 82 eventos de auditoria verificados e 4 arquivos de storage. O [registro do ensaio](docs/BACKUP_RESTORE.md) identifica os artefatos e o isolamento utilizado.
+
+**Suíte Python — 29/11/2026:** a cópia de trabalho foi testada em Docker com o ambiente isolado do pytest. Resultado: 1.784 testes e 13 subtestes aprovados, com 3 avisos, em 12 min 19 s.
+
 **DJ-Tech / importação CPlus — 2026-11-28:** a cópia Firebird `CPlus.FDB` foi preservada e importada no tenant DJ-Tech. Após remover, a pedido do proprietário, os registros manuais criados pela conta admin (cliente, peça, OS e dependências), a ficha de cliente que também existia na origem foi reimportada do CPlus. Estado final: 165 clientes, 8 peças, 187 OS, 3 fornecedores, 13 transações e 4 compras com 4 linhas. Não foram encontrados vínculos órfãos nem alterações na Respawn Tech. Telefone e endereço vazios da configuração DJ-Tech foram preenchidos; o banco antigo não continha CNPJ. Backups MariaDB criptografados antes e depois da limpeza concluíram a verificação de descriptografia/hash; o backup criptografado de storage também inclui o arquivo CPlus e passou pelas verificações de descriptografia, hash e manifesto. Restauração completa ainda não ensaiada. Serviços Zokyo/MariaDB e `/healthz`/`readyz` permaneceram saudáveis. Evidências agregadas sem dados de clientes: [relatório CPlus da DJ-Tech](docs/MIGRACAO_DJTECH_CPLUS_2026_11_28.md).
 
 **Pendência de migração CPlus:** não há mapeamento seguro nos modelos atuais para os 13 itens de venda (`MOVENDAPROD`), movimentos/documentos de caixa (`CAIXA`: 13; `MOVIMENTOCAIXA`: 11; `DOCUMENTOCAIXA`: 11), 5 comissões (`COMISSAO`) e 1 ajuste de estoque (`ACERTO`/`ACERTOPRODUTO`). Não foram reinterpretados como vendas, sessões de caixa ou ajustes para não distorcer saldos. A base Firebird original deve permanecer em armazenamento privado; não será incluída no GitHub. Restauração completa do backup ainda precisa ser ensaiada.
@@ -80,6 +84,8 @@ Legenda: `[x]` indica implementação existente e verificada; `[~]` indica imple
 
 ## Estado atual
 
+Em 29/11/2026, o Raspberry Pi foi conferido por SSH em `192.168.100.250`. O release `7028eeb` estava ativo com a migration `20261120_0069`; os endpoints públicos de saúde e prontidão retornaram HTTP 200. Os backups cifrados recentes de banco e storage passaram em `--verify-only`. A [evidência operacional](docs/BACKUP_RESTORE.md) registra os limites dessa checagem. As observações anteriores abaixo são históricas.
+
 O build local está operacional para continuar um piloto controlado, mas ainda não está liberado para produção comercial. O snapshot local documentado usa a revisão `20261117_0067`; o Raspberry Pi também hospeda a implantação real do site, com a migration `20261118_0068` registrada acima. Não confundir testes automatizados em SQLite isolado com homologação integral de produção. O status detalhado do snapshot local está em [Estado atual](docs/ESTADO_ATUAL.md).
 
 Continuam pendentes backup externo criptografado com restauração completa, monitoramento/alertas comprovados, homologações de integrações e validação com uma assistência real. O wildcard DNS antigo foi removido. Nesta continuação, a checagem pública via Cloudflare Access respondeu 403 por falta de sessão; validações internas no próprio Pi retornaram 200 e não substituem a confirmação externa autenticada. SSH voltou a funcionar após login no Cloudflare Access. Isso não equivale a ensaio de recuperação ou piloto operacional. Não tratar credenciais locais dev-only como segredos de produção. Use `scripts/generate_production_env.py` para preparar segredos fora do Git e [Homologação e evidências](docs/HOMOLOGACAO_EVIDENCIAS.md) para registrar testes e responsáveis.
@@ -92,7 +98,7 @@ O release ativo e o estado da migration estão publicados e verificados. Os iten
 - **Assistência piloto:** atendente, técnico, proprietário e clientes para validar OS ponta a ponta, tempo de balcão, financeiro/caixa, inventário, busca em base real, PDFs em impressora, rotas móveis e usabilidade.
 - **Segurança física e recuperação:** janela com recuperação física para o reboot/kernel; acesso ao roteador para revisar encaminhamento; backup externo e simulado de desastre completo.
 - **Decisões do proprietário e revisão especializada:** domínio final, política de backup, operação manual ou WhatsApp oficial, licença, preço/impostos/moeda, SLA/suporte, controlador LGPD, termos, retenção e validade jurídica da assinatura.
-- **Implementação local restante:** lembretes recorrentes com cadência/cancelamento, assistente para orçamento/laudo, busca natural além dos estados de OS e consolidação de tokens CSS. O assistente exige escolher e operar um modelo local; lembretes precisam de regras de negócio antes de ativar envios.
+- **Implementação local restante:** lembretes recorrentes com cadência/cancelamento, assistente para orçamento/laudo e busca natural além dos estados de OS. O assistente exige escolher e operar um modelo local; lembretes precisam de regras de negócio antes de ativar envios. As cores literais de CSS foram consolidadas em tokens por tema em 2026-11-29 (restam apenas escalas opcionais de espaçamento/tipografia e revisão visual em aparelhos reais).
 - **Material comercial:** ainda requer demonstração validada e decisões sobre concorrentes, contrato, licença, preço e suporte; não publiquei alegações competitivas sem pesquisa e validação.
 - **Revisão humana de acabamento:** revisão integral de português, telas autenticadas/dark mode em aparelhos reais, hierarquia dos formulários e leitura de tabelas com diferentes usuários.
 
@@ -151,7 +157,7 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] PWA responsivo com auditoria visual em múltiplos viewports.
 - [x] Templates de laudo por equipamento/serviço, seleção automática e fotos obrigatórias por perfil. [Regras e evidências](docs/MODELOS_LAUDO.md); homologação dos textos e impressão continua pendente.
 - [ ] Assistente de texto para orçamento/laudo com revisão humana.
-- [~] Busca operacional local reconhece frases simples de status de OS e a busca textual respeita permissões; falta ampliar filtros por clientes/peças/financeiro sem inferências imprecisas.
+- [~] A busca operacional reconhece frases de status de OS, os filtros explícitos `cliente:`, `peça:` e `financeiro:` e as consultas `clientes na cidade de ...`, `peças com estoque baixo` e `contas a receber vencidas` no backend local. As permissões de cada módulo se aplicam. A homologação em produção e a ampliação para outras consultas continuam pendentes.
 - [ ] NFS-e/NF-e ou integração fiscal definida.
 
 ### E. SaaS comercial
@@ -171,15 +177,15 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [~] Segredos de produção verificados fora do repositório: `.env` modo `0600`, comprimentos mínimos válidos e sem imprimir valores. A chave de backup foi movida para `/etc/zokyo-secrets/backup.key` (`root:root`, `0600`) e removida das cópias de configuração; o Gunicorn não recebe a chave. Falta cofre/cópia de recuperação externa para as chaves e segredos restantes.
 - [~] Domínios atuais, DNS, HTTPS e proxy reverso ativos e testados (`zokyo.tamanini.dev.br`, `djtech.tamanini.dev.br`, `respawntech.tamanini.dev.br`, `respawn.tec.br`); compra/configuração futura de `zokyo.com.br` ainda pendente.
 - [x] Definir `PUBLIC_BASE_URL` com a URL HTTPS pública; verificado configurado no `.env` de produção.
-- [~] `REQUIRE_ADMIN_2FA=true` está ativo; falta confirmar a inscrição TOTP de todos os administradores antes do go-live.
+- [~] Em 29/11/2026, o processo ativo estava com `REQUIRE_ADMIN_2FA` desabilitado. Três dos cinco administradores ativos tinham TOTP habilitado e segredo cadastrado. Validar a inscrição das duas contas restantes e planejar a reativação do requisito antes do go-live.
 - [x] Configurar SMTP e `MAIL_FROM`; envio real de teste aceito pelo SMTP em 2026-11-18. Ainda falta testar recuperação de senha de uma conta piloto.
-- [x] Configurar `ALERT_EMAIL` para o endereço autorizado e confirmar aceitação SMTP de mensagem de teste; não gravou alerta no banco. Webhook continua opcional/não configurado.
-- [ ] Configurar WhatsApp Cloud API ou aceitar formalmente a operação apenas com fallback manual.
+- [~] Em 29/11, `ALERT_EMAIL` foi configurado com o destinatário autorizado. O SMTP aceitou o teste do watchdog; falta confirmar o recebimento na caixa de entrada.
+- [x] Operação manual autorizada e configurada no Pi com `WHATSAPP_ALLOW_MANUAL_ONLY=true` no release `435796a`, em 29/11/2026. A checagem estrita do novo backend aceita a configuração. A integração automática continua pendente até a contratação e homologação da Meta.
 - [x] Configurar Redis para sessões e rate limit distribuídos; URL configurada e serviço respondeu `PONG`.
 - [x] Definir `REPORTS_UPLOAD_FOLDER` em storage privado persistente; diretório `instance/reports` criado sob o symlink persistente de `instance`, modo `700`, teste de escrita/leitura aprovado em 2026-11-18.
 - [x] MariaDB da estação de desenvolvimento restrito a `127.0.0.1:3306`; serviço e conexão SQL locais verificados após restart. O Pi também escuta em loopback. Como ambos os listeners agora são locais, não dependem de regra de firewall para bloquear acesso remoto ao banco.
 - [~] Auditoria do host Pi: MariaDB/Redis/Gunicorn em loopback; `nftables` ativo com entrada negada por padrão e SSH/HTTP restritos à LAN; SSH por senha/root desativados e acesso por chave testado pelo túnel. `apt upgrade` atualizou 140 pacotes; 11 upgrades dependentes de instalação/remoção, incluindo kernel, seguem pendentes de janela com recuperação física. Falta auditar roteador/port-forward.
-- [~] `production-check --strict-integrations` executado no Raspberry: não apontou falhas locais depois de configurar SMTP/alerta; resta apenas WhatsApp Cloud sem credenciais Meta.
+- [~] Em 29/11/2026, a URL pública, o Redis local e o SMTP foram recuperados. Após o deploy do release `435796a` com o WhatsApp manual e a configuração de `ALERT_EMAIL`, a validação estrita do ambiente apontou apenas `REQUIRE_ADMIN_2FA`.
 - [~] Unidade dedicada `zokyo-scheduler.service` instalada e validada no Pi, mas `disabled/inactive`. A fila estava vazia, sem relatórios vencidos e sem políticas de retenção ativas na última checagem. O worker pode enviar notificações/e-mails e aplicar retenção; ativar após homologar esses fluxos.
 - [ ] Executar o checklist de [go-live](docs/GO_LIVE.md).
 
@@ -187,12 +193,13 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 
 - [x] Scripts de banco, storage privado, criptografia, manifesto, integridade e restore implementados.
 - [x] Runbooks de backup e recuperação documentados.
-- [ ] Escolher provedor, região, retenção e responsável pelo backup externo.
+- [x] Manter os backups no Raspberry Pi, fora do repositório, conforme decisão do proprietário em 29/11.
 - [x] Agendar backup diário cifrado do MariaDB e de toda a pasta persistente `instance` em timers systemd no Pi, com 14 dias de retenção local. Restore `--verify-only` dos artefatos reais passou; dados continuam no mesmo host.
-- [ ] Criptografar e enviar cada backup para fora do host da aplicação.
+- [~] Backups cifrados no Pi em `/home/tamanini/backups/zokyo`. A cópia para fora do host foi adiada por decisão do proprietário.
 - [~] Watchdog diário de backup ausente/vencido e `OnFailure` SMTP configurados. Testes do watchdog passaram e SMTP aceitou mensagem de teste; falta confirmar recebimento e validar o alerta em homologação operacional.
 - [x] Restaurar dump local em MariaDB isolado e ensaiar migrations com conferência dos registros; essa prova local não representa recuperação externa completa. [Evidências até 0066](docs/MIGRACAO_LOCAL_2026_11_16_0066.md) e [migration 0067](docs/MIGRACAO_LOCAL_2026_11_17_0067.md).
-- [~] Evidência de restore local registrada; repetir o ensaio mensalmente e, após configurar backup externo, homologar recuperação de banco, uploads e segredos fora do host.
+- [x] Restaurar os backups cifrados reais de MariaDB e storage em destinos isolados no Pi. Ensaio concluído em 29/11/2026.
+- [ ] Repetir o ensaio mensalmente e, se a estratégia de cópia externa for retomada, homologar a recuperação de banco, uploads e segredos fora do host.
 - [ ] Simular recuperação de desastre trimestralmente.
 
 ## 3. Fluxo de ordem de serviço
@@ -278,15 +285,15 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Auditoria automatizada em viewports compact, mobile, tablet, desktop e wide.
 - [x] Tema, menu, foco, modal, tabelas e ausência de overflow crítico testados.
 - [x] Contraste dos botões primário, sucesso e perigo usa tokens compartilhados e foi medido em tema claro e escuro com mínimo WCAG AA.
-- [x] Badges de status vermelho, azul, índigo e cinza usam tokens por tema e mantêm pelo menos 4,5:1 de contraste no fundo correspondente.
+- [x] Badges de status (vermelho, azul, verde, âmbar, azul-claro, índigo e cinza), alertas, toasts, erros de formulário, páginas de erro, lançamento financeiro e portal do cliente usam tokens por tema e mantêm pelo menos 4,5:1 de contraste WCAG AA em claro e escuro; barra lateral reorganizada em 6 módulos e submódulos lógicos com divisores e ícones dedicados, tour guiado completo de 12 etapas em tema escuro com spotlight SVG real e exploração interativa de submódulos/telas sem obstrução sobre alvos, central de ajuda, estilos de onboarding/formulários/botão secundário/estado vazio, CSP estrita em estilos/scripts inline, endurecimento de JS/PWA e suíte unitária JS expandida para 59 testes cobrindo todos os 17 módulos em `package.json` (`test:unit`) verificados em 2026-11-29.
 - [x] Os cinco níveis do indicador de força de senha usam tokens por tema e mantêm pelo menos 4,5:1 de contraste no formulário.
-- [x] Sugestões de defeitos da OS e seu rótulo acessível revisados para acentuação correta; a revisão integral do português ainda depende de revisor humano.
+- [x] Sugestões de defeitos da OS e varredura automatizada de acentuação em templates/JS (laudos, usuários, garantias, site, onboarding e modais de OS/clientes) revisadas; a revisão integral do português ainda depende de revisor humano.
 - [x] Screenshots representativos revisados manualmente.
 - [ ] Revisar português de todas as telas com revisor humano.
 - [ ] Homologar dark mode página por página em aparelhos reais.
 - [ ] Testar com atendente, técnico, proprietário e clientes com diferentes níveis de familiaridade digital.
-- [ ] Avaliar divisão dos formulários longos de OS e laudo em etapas.
-- [ ] Confirmar legibilidade de tabelas com usuários mais velhos.
+- [~] Formulários longos de OS (fastbar) e laudo técnico (barra de etapas navegáveis e agrupamento lógico em 2026-11-29) organizados em etapas; falta validar usabilidade com atendentes e técnicos reais.
+- [~] Tabelas refinadas (texto mínimo de 12 px nas notas, `tabular-nums`, zebra sutil e destaque em `:focus-within` em 2026-11-29); falta confirmar legibilidade com usuários mais velhos.
 
 ## 10. Operação e comercialização
 
@@ -320,5 +327,5 @@ Prioridade: vencer primeiro em velocidade de balcão, comunicação com cliente 
 - [x] Comparar o schema MySQL local com `20261102_0038`; `flask db check` não detecta novas operações.
 - [ ] Fazer revisão visual humana em celular Android/iOS, dark mode, tabelas extensas e impressão de PDF.
 - [ ] Decidir se a faixa azul lateral do logo será mantida como assinatura visual ou removida.
-- [ ] Consolidar cores e tamanhos literais restantes no sistema de tokens CSS.
+- [~] Cores literais de CSS consolidadas no sistema de tokens por tema em 2026-11-29 (com guarda automatizada em `tests/js/theme-contrast.test.js`); tamanhos literais de espaçamento/tipografia seguem como refinamento opcional.
 - [ ] Validar todos os textos, acentos e mensagens de erro com revisão humana.

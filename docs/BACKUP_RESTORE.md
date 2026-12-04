@@ -1,5 +1,19 @@
 # Backup e restore
 
+**Validação local em 04/12/2026.** Os 108 testes de geração, verificação, alertas e restauração passaram em Docker. O watchdog confere o SHA-256 do arquivo cifrado e calcula a idade a partir da mais antiga entre a data de criação do manifesto e a data de modificação do arquivo. Datas futuras ou inválidas provocam falha. Os novos backups têm um identificador único no nome e o arquivo cifrado só é publicado depois do manifesto. As mudanças desta rodada ainda precisam ser publicadas e validadas no Raspberry Pi.
+
+**Ensaio no Pi em 29/11/2026.** O dump `zokyo_zokyo_20261129_151017.sql.gz.enc` foi restaurado em uma instância MariaDB temporária, acessível somente por socket Unix. A instância recuperou 60 tabelas, 8 triggers e a migração `20261120_0069`. O comando `audit-verify` conferiu 82 de 82 eventos, sem inconsistências. O backup `zokyo_uploads_20261129_053805.tar.gz.enc` também foi restaurado separadamente, com 4 arquivos validados. As cópias temporárias foram removidas e o MariaDB de produção permaneceu ativo. O ensaio foi feito no próprio Pi.
+
+**Decisão de 29/11/2026:** manter os backups cifrados no Raspberry Pi, em `/home/tamanini/backups/zokyo`, fora do repositório. Banco, storage e watchdog usam esse diretório, com modo `0700`. A cópia externa fica adiada por decisão do proprietário.
+
+**2026-11-29 — ensaio integrado em Docker:** dados sintéticos em MariaDB 11 e um arquivo privado foram cifrados, copiados via `rclone` para um destino local descartável com os metadados e a âncora, e restaurados a partir dessa cópia. A linha do banco e os bytes do arquivo recuperado conferiram. O fluxo de scripts levou 2,2 s com essa amostra. A homologação com destino externo e dados reais continua pendente.
+
+**2026-11-29:** acesso SSH pela LAN restabelecido. O release ativo era `7028eeb120dbcdf923d055a7b7d051c005d09a8c`; `flask db current` e `flask db heads` apontaram para `20261120_0069`. Zokyo, MariaDB, Redis, Nginx e Cloudflare Tunnel estavam ativos. `/healthz` e `/readyz` responderam HTTP 200 com `status: ok` e `status: ready`, respectivamente, e o readiness retornou `database: ok`.
+
+Em 29/11, o systemd registrou as execuções automáticas do MariaDB às 02:19, do storage às 02:38 e do watchdog de frescor às 04:00 com sucesso. O novo dump cifrado e o novo arquivo de storage passaram em `--verify-only`; foram conferidos quatro arquivos internos no storage. O validador usado para cópia externa também aprovou os pares e hashes do ciclo.
+
+Os timers de banco, storage e frescor tinham próximas execuções agendadas. As últimas execuções registradas pelo systemd em 28/11 terminaram com `Result=success`: banco às 14:52, storage às 15:37 e frescor às 04:00 (horário do Pi). Em 29/11 a checagem manual de frescor confirmou banco com 11,01 h e storage com 10,26 h, ambos abaixo do limite de 30 h. O `--verify-only` passou para o dump cifrado de 28/11 às 14:52 e para o arquivo de storage de 28/11 às 15:37, com quatro arquivos internos verificados. `audit-verify` conferiu 82 de 82 eventos na base ativa, sem erros. A cópia externa e a restauração integral continuam pendentes.
+
 **2026-11-15:** banco local em `0062`, novo backup final protegido e painel atualizado após validação. [Registro atual](MIGRACAO_LOCAL_2026_11_15.md). As evidências anteriores abaixo permanecem históricas.
 
 **2026-11-14:** novo ensaio de restauração do dump local e migration de `0058` até `0061` aprovados; em seguida, banco local atualizado com autorização expressa, conferência de valores nas 54 tabelas e backup final protegido. [Procedimento, evidências e limites](MIGRACAO_LOCAL_2026_11_14.md). Não configura backup externo nem recuperação integral do serviço.
@@ -24,7 +38,7 @@ No Pi, o destino local foi preparado como `/home/tamanini/backups/zokyo`, `root:
 sudo /home/tamanini/sites/Zokyo/current/.venv/bin/python /home/tamanini/sites/Zokyo/current/scripts/secure_storage.py --env-file /home/tamanini/sites/Zokyo/current/.env create --source /home/tamanini/sites/Zokyo/instance --output-dir /home/tamanini/backups/zokyo
 ```
 
-Esses comandos ainda não estão agendados e o diretório está no mesmo host; isso não substitui cópia offsite.
+Em 19/11/2026, o [runbook de recuperação](DISASTER_RECOVERY.md) registrou timers systemd ativos para banco, storage e verificação de frescor, com 14 dias de retenção local. O diretório fica no mesmo Pi. Confirme o estado dos timers e o último resultado de cada unidade antes de configurar a cópia externa.
 
 O comando legado abaixo continua útil para diagnóstico local, mas não produz backup cifrado:
 
@@ -94,6 +108,8 @@ python scripts/backup_offsite.py --source backups --remote s3:zokyo/producao --r
 Esse comando exige `rclone` e um remoto configurado no host, copia `.enc`, `.enc.json` e `.audit-anchor.json` e usa `--immutable`. O comando não cria o remoto nem agenda a execução; configure credenciais, retenção e alerta fora do repositório. A ausência de qualquer backup obrigatório ou de âncora recente, ou metadata divergente, impede a cópia. O diretório passado em `--source` deve conter os arquivos reais do volume `backups_data`; um diretório local vazio chamado `backups` não é equivalente ao volume Docker.
 
 O scheduler de produção grava uma âncora de auditoria sem dados pessoais no volume `backups_data` após cada verificação diária íntegra. Ela contém horário UTC, quantidade conferida, último ID e hash da ponta verificada. `flask --app wsgi:app audit-verify --anchor-dir /app/backups` compara a última âncora local com a cadeia atual. A cópia externa preserva a âncora ao lado dos backups cifrados; mantenha versão/imutabilidade e acesso separado do banco operacional. A âncora local ou no mesmo volume não é prova externa por si só. O protótipo local não ativa o scheduler nem possui remoto externo configurado.
+
+No deploy nativo do Pi, use `/home/tamanini/backups/zokyo` como origem. O scheduler de produção estava desabilitado na última checagem documentada. Para usar `--require-audit-anchor`, valide primeiro a geração da âncora nesse diretório por uma rotina dedicada ao `audit-verify --anchor-dir /home/tamanini/backups/zokyo --publish-anchor`, com permissão de escrita e executada antes de gerar o dump MariaDB do mesmo ciclo. Publique o conjunto somente após o dump e o backup de storage concluírem. Assim a cópia pode exigir uma âncora recente sem depender do scheduler de notificações e retenção. Confirme o destino externo, a retenção e a custódia separada da chave antes da primeira transferência. Em seguida, baixe a cópia externa para um ambiente isolado e siga o [ensaio de recuperação](DISASTER_RECOVERY.md#restauracao).
 # Storage privado
 
 Em produção, faça backup cifrado dos uploads locais e PDFs pelo serviço de manutenção:

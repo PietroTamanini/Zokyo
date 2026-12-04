@@ -353,9 +353,25 @@ def test_rotas_usuarios_importacao_platform_privacidade_e_portal(monkeypatch):
     assert _json(browser, "POST", "/api/usuarios/alterar-senha", {"senha_atual": "errada", "nova_senha": "Nova!123"}).status_code == 401
     assert _json(browser, "POST", "/api/usuarios/alterar-senha", {"senha_atual": "Senha!123", "nova_senha": "fraca"}).status_code == 400
     assert _json(browser, "POST", "/api/usuarios/alterar-senha", {"senha_atual": "Senha!123", "nova_senha": "Senha!123"}).status_code == 400
+    from app.services.password_reset import criar_token, localizar_token
+    from app.services.user_sessions import create_session_record
+
+    with app.app_context():
+        user = db.session.get(Usuario, ids["admin"])
+        _, recovery_link = criar_token(user, "127.0.0.1")
+        with app.test_request_context():
+            record = create_session_record(user)
+        db.session.commit()
+        record_id = record.id
     assert _json(browser, "POST", "/api/usuarios/alterar-senha", {"senha_atual": "Senha!123", "nova_senha": "Nova!456"}).status_code == 200
     with app.app_context():
-        password_event = EventoLog.query.filter_by(modulo="usuarios", tipo="senha").one()
+        assert localizar_token(recovery_link) is None
+        from app.models import UserSession
+
+        assert db.session.get(UserSession, record_id).revoked_at is not None
+        password_event = EventoLog.query.filter_by(
+            modulo="usuarios", tipo="senha", operacao=f"Senha alterada pelo usuario #{ids['admin']}",
+        ).one()
         assert password_event.organization_id == 1
         assert password_event.operacao == f"Senha alterada pelo usuario #{ids['admin']}"
         assert "Nova!456" not in f"{password_event.operacao} {password_event.descricao or ''}"

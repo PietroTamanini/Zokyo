@@ -346,7 +346,7 @@ def test_password_reset_token_expirado_usuario_inativo_e_envio_smtp(monkeypatch)
         def __exit__(self, exc_type, exc, tb):
             return False
 
-        def starttls(self):
+        def starttls(self, *, context):
             sent.append(("starttls",))
 
         def login(self, username, password):
@@ -555,6 +555,9 @@ def test_portal_privacy_finance_retention_e_modelos_de_borda():
         db.session.flush()
         assert first_invite.revoked_at is not None
         assert second_invite.revoked_at is None
+        assert not user_invites.claim_invite(first_invite)
+        assert user_invites.claim_invite(second_invite)
+        assert not user_invites.claim_invite(second_invite)
 
         raw_session = "raw-session"
         session_record = UserSession(

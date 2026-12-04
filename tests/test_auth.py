@@ -74,6 +74,53 @@ def test_primeiro_acesso_cria_admin_da_plataforma():
         assert login_event.organization_id is None
 
 
+def test_login_respeita_empresa_do_dominio():
+    app = make_app()
+    app.config["TENANT_BASE_DOMAIN"] = "example.test"
+    with app.app_context():
+        db.session.add(Organization(id=2, nome="Outra", slug="outra", subdomain="outra"))
+        db.session.commit()
+    client = app.test_client()
+    form = {"email": "ativo@example.com", "senha": "Senha!123", "_csrf_token": "csrf-token"}
+    wrong_host = "https://outra.example.test"
+    right_host = "https://test.example.test"
+    for host in (wrong_host, right_host):
+        with client.session_transaction(base_url=host) as state:
+            state["_csrf_token"] = "csrf-token"
+    assert client.post("/login", base_url=wrong_host, data=form).status_code == 200
+    with client.session_transaction(base_url=wrong_host) as state:
+        assert "usuario_id" not in state
+    assert client.post("/login", base_url=right_host, data=form).status_code == 302
+    assert client.get("/app", base_url=right_host).status_code == 200
+    with client.session_transaction(base_url=right_host) as state:
+        authenticated = dict(state)
+    with client.session_transaction(base_url=wrong_host) as state:
+        state.update(authenticated)
+    assert client.get("/app", base_url=wrong_host).status_code == 403
+
+    credentials = {"email": "ativo@example.com", "password": "Senha!123"}
+    assert app.test_client().post("/api/v1/login", base_url=wrong_host, json=credentials).status_code == 401
+    login = app.test_client().post("/api/v1/login", base_url=right_host, json=credentials)
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json['token']}"}
+    assert app.test_client().get("/api/v1", base_url=wrong_host, headers=headers).status_code == 401
+    assert app.test_client().get("/api/v1", base_url=right_host, headers=headers).status_code == 200
+    app.config["REQUIRE_ADMIN_2FA"] = True
+    assert app.test_client().get("/api/v1", base_url=right_host, headers=headers).status_code == 401
+    app.config["REQUIRE_ADMIN_2FA"] = False
+    with app.app_context():
+        user = Usuario.query.filter_by(email="ativo@example.com").one()
+        user.must_change_password = True
+        db.session.commit()
+    assert app.test_client().get("/api/v1", base_url=right_host, headers=headers).status_code == 401
+    with app.app_context():
+        user = Usuario.query.filter_by(email="ativo@example.com").one()
+        user.must_change_password = False
+        user.security_version += 1
+        db.session.commit()
+    assert app.test_client().get("/api/v1", base_url=right_host, headers=headers).status_code == 401
+
+
 def test_login_logout_e_csrf():
     app = make_app()
     client = app.test_client()

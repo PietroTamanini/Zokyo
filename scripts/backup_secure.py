@@ -6,6 +6,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 try:
     from scripts import backup_crypto, backup_database
@@ -30,7 +31,7 @@ def create_secure_database_backup(database_url: str, output_dir: Path, *, mysqld
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    encrypted = output_dir / f"zokyo_{db.database}_{stamp}.sql.gz.enc"
+    encrypted = output_dir / f"zokyo_{db.database}_{stamp}_{uuid4().hex}.sql.gz.enc"
     if encrypted.exists():
         raise FileExistsError(f"Backup já existe: {encrypted.name}")
     with tempfile.TemporaryDirectory(prefix="zokyo-backup-") as directory, \
@@ -64,11 +65,13 @@ def create_secure_database_backup(database_url: str, output_dir: Path, *, mysqld
         metadata_temp = publish / (encrypted.name + ".json")
         metadata_temp.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         metadata_temp.chmod(0o600)
-        encrypted_temp.replace(encrypted)
+        metadata_path = encrypted.with_name(encrypted.name + ".json")
+        # Readers discover the archive by name, so publish it last.
+        metadata_temp.replace(metadata_path)
         try:
-            metadata_temp.replace(Path(str(encrypted) + ".json"))
+            encrypted_temp.replace(encrypted)
         except Exception:
-            encrypted.unlink(missing_ok=True)
+            metadata_path.unlink(missing_ok=True)
             raise
     return encrypted
 

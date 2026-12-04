@@ -1,8 +1,10 @@
+import hashlib
 import json
 import os
 import runpy
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,8 @@ def _write_backup(directory, filename, kind, created_at):
         "kind": kind,
         "output_file": filename,
         "output_size_bytes": archive.stat().st_size,
+        "output_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+        "created_at": datetime.fromtimestamp(created_at, timezone.utc).isoformat(),
     }
     Path(str(archive) + ".json").write_text(json.dumps(metadata), encoding="utf-8")
     return archive
@@ -39,12 +43,55 @@ def test_freshness_rejects_missing_backup(tmp_path):
         check_backup_freshness(tmp_path, 30, now=100)
 
 
+def test_freshness_rejects_corrupt_archive_with_matching_size(tmp_path):
+    archive = _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", 90)
+    archive.write_bytes(b"x" * archive.stat().st_size)
+    os.utime(archive, (90, 90))
+
+    with pytest.raises(RuntimeError, match="Checksum do backup divergente: database-backup"):
+        check_backup_freshness(tmp_path, 1, now=100)
+
+
 def test_freshness_rejects_stale_backup(tmp_path):
     _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", 1)
     _write_backup(tmp_path, "zokyo_uploads_one.tar.gz.enc", "private-storage-backup", 1)
 
     with pytest.raises(RuntimeError, match="vencido: database-backup"):
         check_backup_freshness(tmp_path, 1, now=10_000)
+
+
+def test_freshness_rejects_future_backup(tmp_path):
+    _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", 110)
+
+    with pytest.raises(RuntimeError, match="no futuro: database-backup"):
+        check_backup_freshness(tmp_path, 1, now=100)
+
+
+def test_freshness_rejects_stale_archive_with_recent_mtime(tmp_path):
+    archive = _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", 1)
+    os.utime(archive, (9999, 9999))
+
+    with pytest.raises(RuntimeError, match="vencido: database-backup"):
+        check_backup_freshness(tmp_path, 1, now=10_000)
+
+
+@pytest.mark.parametrize("created_at", [None, "invalid", "2026-12-04T02:15:00"])
+def test_freshness_rejects_invalid_manifest_timestamp(tmp_path, monkeypatch, created_at):
+    archive = _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", 90)
+    sidecar = Path(str(archive) + ".json")
+    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+    if created_at is None:
+        del metadata["created_at"]
+    else:
+        metadata["created_at"] = created_at
+    sidecar.write_text(json.dumps(metadata), encoding="utf-8")
+
+    def unexpected_read(_path):
+        pytest.fail("Archive checksum read before validating the timestamp")
+
+    monkeypatch.setattr("scripts.check_backup_freshness.file_sha256", unexpected_read)
+    with pytest.raises(RuntimeError, match="Data de criação do backup inválida"):
+        check_backup_freshness(tmp_path, 1, now=100)
 
 
 def test_freshness_rejects_divergent_metadata(tmp_path):
@@ -57,9 +104,29 @@ def test_freshness_rejects_divergent_metadata(tmp_path):
         check_backup_freshness(tmp_path, 1, now=100)
 
 
-def test_freshness_rejects_invalid_directory_and_age(tmp_path):
+@pytest.mark.parametrize("invalid", ["empty_archive", "metadata_list", "metadata_symlink"])
+def test_freshness_rejects_invalid_backup_pair(tmp_path, invalid):
+    archive = _write_backup(tmp_path, "zokyo_db.sql.gz.enc", "database-backup", 90)
+    sidecar = Path(str(archive) + ".json")
+    if invalid == "empty_archive":
+        metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+        archive.write_bytes(b"")
+        metadata["output_size_bytes"] = 0
+        sidecar.write_text(json.dumps(metadata), encoding="utf-8")
+    elif invalid == "metadata_list":
+        sidecar.write_text("[]", encoding="utf-8")
+    else:
+        target = sidecar.rename(tmp_path / "external.json")
+        sidecar.symlink_to(target)
+
+    with pytest.raises(RuntimeError, match="Metadata do backup .*: database-backup"):
+        check_backup_freshness(tmp_path, 1, now=100)
+
+
+@pytest.mark.parametrize("age", [0, float("nan"), float("inf")])
+def test_freshness_rejects_invalid_directory_and_age(tmp_path, age):
     with pytest.raises(ValueError, match="positiva"):
-        check_backup_freshness(tmp_path, 0, now=1)
+        check_backup_freshness(tmp_path, age, now=1)
     with pytest.raises(ValueError, match="Diretório"):
         check_backup_freshness(tmp_path / "missing", 1, now=1)
 
@@ -95,3 +162,15 @@ def test_freshness_cli_prints_age(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit) as exc:
         runpy.run_path("scripts/check_backup_freshness.py", run_name="__main__")
     assert exc.value.code == 0
+
+
+def test_freshness_cli_reports_failure_without_traceback(monkeypatch, tmp_path, capsys):
+    from scripts.check_backup_freshness import main
+
+    monkeypatch.setattr(sys, "argv", ["check_backup_freshness.py", "--directory", str(tmp_path)])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "database-backup" in captured.err
+    assert str(tmp_path) not in captured.err

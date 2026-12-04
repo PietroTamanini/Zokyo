@@ -10,8 +10,18 @@ from app.models.ordem_servico import STATUS_OS_LABELS
 from app.services.customer_feedback import feedback_already_received, submit_customer_feedback
 from app.services.portal import buscar_token_portal, criar_link_portal, decidir_orcamento
 from app.utils.auth import nivel_required
+from app.utils.public_links import public_token_url
 
 portal_bp = Blueprint("portal", __name__)
+
+
+def _token_for_request(raw_token):
+    token = buscar_token_portal(raw_token)
+    host_org = getattr(g, "host_organization_id", None)
+    if not token or (host_org is not None and host_org != token.organization_id):
+        abort(404)
+    g.organization_id = token.organization_id
+    return token
 
 
 def _public_response(template, **context):
@@ -24,7 +34,8 @@ def _public_response(template, **context):
 
 def _portal_context(portal_token, **extra):
     historico = (
-        OSHistorico.query.execution_options(include_all_tenants=True)
+        OSHistorico.query.with_entities(OSHistorico.criado_em, OSHistorico.status_novo)
+        .execution_options(include_all_tenants=True)
         .filter_by(os_id=portal_token.os_id, organization_id=portal_token.organization_id)
         .order_by(OSHistorico.criado_em.asc())
         .all()
@@ -92,7 +103,9 @@ def gerar_link(os_id):
     usuario = db.session.get(
         Usuario, session.get("usuario_id"), execution_options={"include_all_tenants": True}
     )
-    os_obj = OrdemServico.query.filter_by(id=os_id, organization_id=usuario.organization_id).first_or_404()
+    os_obj = OrdemServico.query.filter_by(
+        id=os_id, organization_id=usuario.organization_id, deletado_em=None,
+    ).first_or_404()
     purpose = request.form.get("purpose", "tracking")
     try:
         if purpose == "feedback":
@@ -106,21 +119,18 @@ def gerar_link(os_id):
             if feedback_already_received(os_obj.id, os_obj.organization_id):
                 raise ValueError("Esta OS já recebeu uma avaliação.")
         raw_token = criar_link_portal(os_obj, usuario, purpose, request.form.get("dias", 30, type=int))
+        endpoint = "client_portal.entry" if purpose == "client" else "portal.publico"
+        link = public_token_url(endpoint, raw_token, os_obj.organization_id)
         db.session.commit()
     except (TypeError, ValueError) as exc:
         db.session.rollback()
         return render_template("pages/portal_link_result.html", erro=str(exc), os=os_obj), 400
-    endpoint = "client_portal.entry" if purpose == "client" else "portal.publico"
-    link = url_for(endpoint, token=raw_token, _external=True)
     return render_template("pages/portal_link_result.html", link=link, purpose=purpose, os=os_obj)
 
 
 @portal_bp.route("/portal/os/<token>", methods=["GET", "POST"])
 def publico(token):
-    portal_token = buscar_token_portal(token)
-    if not portal_token:
-        abort(404)
-    g.organization_id = portal_token.organization_id
+    portal_token = _token_for_request(token)
     if portal_token.purpose == "feedback":
         if request.method == "POST":
             try:
@@ -152,6 +162,8 @@ def publico(token):
             db.session.commit()
         except ValueError as exc:
             db.session.rollback()
+            if buscar_token_portal(token) is None:
+                abort(404)
             registrar(
                 "seguranca",
                 "portal",
@@ -176,10 +188,7 @@ def publico(token):
 
 @portal_bp.route("/portal/os/<token>/pdf")
 def publico_pdf(token):
-    portal_token = buscar_token_portal(token)
-    if not portal_token:
-        abort(404)
-    g.organization_id = portal_token.organization_id
+    portal_token = _token_for_request(token)
     pdf = _pdf_publico_os(portal_token)
     codigo_os = portal_token.os.codigo_os if portal_token.os else f"{portal_token.os_id:04d}"
     return send_file(

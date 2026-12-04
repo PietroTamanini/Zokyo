@@ -83,7 +83,7 @@ def configure_logging(app):
     app.logger.handlers.clear()
     app.logger.propagate = False
 
-    fmt_simple = "[%(asctime)s] %(levelname)s %(name)s: %(message)s"
+    fmt_simple = "[%(asctime)s] %(levelname)s %(name)s request_id=%(request_id)s: %(message)s"
     formatter = JsonFormatter() if is_prod else SafeTextFormatter(fmt_simple, datefmt="%Y-%m-%dT%H:%M:%S")
 
     mask_filter = MaskingFilter()

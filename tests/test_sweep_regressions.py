@@ -150,6 +150,8 @@ def test_non_finite_stock_values_are_rejected(setup, value):
     [('dist/index.html', 'good'), ('README.txt', 'mixed-root')],
     [('index.html', 'one'), ('index.html', 'two')],
     [('index.html', 'good'), ('x' * 300 + '.css', 'bad')],
+    [('index.html', 'good'), ('backup.sqlite3', 'private')],
+    [('index.html', 'good'), ('assets/id_ed25519', 'private')],
 ])
 def test_unsafe_or_ambiguous_zip_is_rejected_and_cleaned(setup, files):
     app, _, _ = setup

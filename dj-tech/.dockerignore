@@ -1,0 +1,11 @@
+**
+!server.py
+!index.html
+!robots.txt
+!sitemap.xml
+!assets/
+!css/
+!img/
+!js/
+!os/
+**/.*

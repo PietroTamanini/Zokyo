@@ -26,13 +26,20 @@ def _now():
 
 
 def _safe_webhook(url):
-    parsed = urllib.parse.urlparse(url)
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port
+        if port == 0:
+            return False
+    except ValueError:
+        return False
     hostname = (parsed.hostname or "").lower()
     allowed = {item.strip().lower() for item in os.environ.get("ALERT_WEBHOOK_ALLOWED_HOSTS", "").split(",") if item.strip()}
-    if parsed.scheme != "https" or hostname not in allowed or parsed.username or parsed.password or parsed.fragment:
+    if (parsed.scheme != "https" or hostname not in allowed
+            or parsed.username is not None or parsed.password is not None or parsed.fragment):
         return False
     try:
-        for result in socket.getaddrinfo(hostname, 443):
+        for result in socket.getaddrinfo(hostname, port or 443):
             address = ipaddress.ip_address(result[4][0])
             if address.is_private or address.is_loopback or address.is_link_local or address.is_reserved:
                 return False
@@ -67,7 +74,7 @@ def emit_alert(severity, source, message):
                 headers={"Content-Type": "application/json"}, timeout=5, allow_redirects=False,
             )
         except requests.RequestException as exc:
-            current_app.logger.warning("Falha ao entregar alerta por webhook: %s", exc)
+            current_app.logger.warning("Falha ao entregar alerta por webhook: %s", type(exc).__name__)
     return alert
 
 
@@ -88,11 +95,12 @@ def run_job(job_name, function):
         heartbeat.last_failure_at = _now()
         heartbeat.last_duration_ms = int((time.perf_counter() - timer) * 1000)
         heartbeat.consecutive_failures += 1
-        heartbeat.last_error = str(exc)[:500]
+        failure = f"Falha na tarefa ({type(exc).__name__})."
+        heartbeat.last_error = failure
         heartbeat.updated_at = _now()
         db.session.commit()
         JOB_FAILURES.labels(job_name).set(heartbeat.consecutive_failures)
-        emit_alert("critical" if heartbeat.consecutive_failures >= 3 else "warning", job_name, str(exc))
+        emit_alert("critical" if heartbeat.consecutive_failures >= 3 else "warning", job_name, failure)
         raise
     heartbeat.last_success_at = _now()
     heartbeat.last_duration_ms = int((time.perf_counter() - timer) * 1000)

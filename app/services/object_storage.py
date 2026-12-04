@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 from uuid import uuid4
 
 from flask import current_app
@@ -29,7 +30,7 @@ def _client():
     )
 
 
-def put(key: str, data: bytes, content_type="application/octet-stream") -> None:
+def put(key: str, data: bytes | BinaryIO, content_type="application/octet-stream") -> None:
     if not enabled():
         return
     _client().put_object(

@@ -30,7 +30,7 @@ Depois acesse:
 - `http://127.0.0.1:5500/`
 - `http://127.0.0.1:5500/os/`
 
-Em localhost, o site fica em `127.0.0.1:5500` e o `server.py` repassa somente `/api/public/*` para o Zokyo em `127.0.0.1:8000`. A URL da consulta continua no domínio principal.
+Em localhost, o site fica em `127.0.0.1:5500` e o `server.py` repassa somente `POST /api/public/os-consulta` para o Zokyo em `127.0.0.1:8000`. A URL da consulta continua no domínio principal.
 
 ## Docker local
 

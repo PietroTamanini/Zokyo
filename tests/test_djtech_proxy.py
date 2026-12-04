@@ -16,7 +16,7 @@ def proxy():
     return module
 
 
-def handler(proxy, path="/api/public/contact", headers=None):
+def handler(proxy, path="/api/public/os-consulta", headers=None):
     instance = object.__new__(proxy.Handler)
     instance.path = path
     instance.headers = headers or {}
@@ -27,14 +27,14 @@ def handler(proxy, path="/api/public/contact", headers=None):
     return instance
 
 
-@pytest.mark.parametrize("path,status", [("/api/public/contact", 204), ("/other", 405)])
+@pytest.mark.parametrize("path,status", [("/api/public/os-consulta", 204), ("/api/public/contact", 405)])
 def test_options(proxy, path, status):
     instance = handler(proxy, path)
     instance.do_OPTIONS()
     (instance.send_response if status == 204 else instance.send_error).assert_called_once_with(status)
 
 
-@pytest.mark.parametrize("length,status", [("invalid", 400), ("-1", 400), (str(1024 * 1024 + 1), 413)])
+@pytest.mark.parametrize("length,status", [("invalid", 400), ("-1", 400), ("4097", 413)])
 def test_rejects_invalid_body_length(proxy, monkeypatch, length, status):
     open_url = MagicMock()
     monkeypatch.setattr(proxy.urllib.request, "urlopen", open_url)
@@ -44,9 +44,27 @@ def test_rejects_invalid_body_length(proxy, monkeypatch, length, status):
     open_url.assert_not_called()
 
 
-def test_non_public_path_rejected(proxy):
-    instance = handler(proxy, "/api/private")
+def test_incomplete_body_is_not_forwarded(proxy, monkeypatch):
+    open_url = MagicMock()
+    monkeypatch.setattr(proxy.urllib.request, "urlopen", open_url)
+    instance = handler(proxy, headers={"Content-Length": "3"})
     instance.do_POST()
+    instance.send_error.assert_called_once_with(400)
+    open_url.assert_not_called()
+
+
+@pytest.mark.parametrize("path", ["/api/private", "/api/public/contact"])
+def test_non_lookup_path_rejected(proxy, path):
+    instance = handler(proxy, path)
+    instance.do_POST()
+    instance.send_error.assert_called_once_with(404)
+
+
+@pytest.mark.parametrize("method", ["do_GET", "do_HEAD"])
+def test_static_requests_hide_server_source(proxy, method):
+    instance = handler(proxy, "/server.py")
+    instance.directory = str(proxy.SITE_ROOT)
+    getattr(instance, method)()
     instance.send_error.assert_called_once_with(404)
 
 
@@ -76,3 +94,15 @@ def test_upstream_success_and_errors(proxy, monkeypatch, failure):
         assert "Transfer-Encoding" not in sent
         assert sent["Content-Length"] == ("5" if failure else "2")
     assert open_url.call_args.kwargs["timeout"] == 10
+
+
+def test_oversized_upstream_body_is_not_forwarded(proxy, monkeypatch):
+    open_url = MagicMock()
+    response = open_url.return_value.__enter__.return_value
+    response.read.return_value = b"x" * (proxy.MAX_RESPONSE_BYTES + 1)
+    monkeypatch.setattr(proxy.urllib.request, "urlopen", open_url)
+    instance = handler(proxy, headers={"Content-Length": "2"})
+    instance.do_POST()
+    response.read.assert_called_once_with(proxy.MAX_RESPONSE_BYTES + 1)
+    instance.send_error.assert_called_once_with(502)
+    assert not instance.wfile.getvalue()

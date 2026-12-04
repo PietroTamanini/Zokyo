@@ -110,19 +110,35 @@ def most_used_parts_for_period(organization_id: int, start: datetime, end: datet
     return [{"nome": row.nome, "quantidade": row.qtd} for row in rows]
 
 
+def period_transaction_totals(organization_id: int, start: datetime, end: datetime) -> dict:
+    """Soma as contas do periodo em uma consulta limitada pelo intervalo."""
+    pago = Transacao.status == "pago"
+    pendente_no_prazo = (Transacao.status == "pendente") & (Transacao.data_vencimento < end)
+    receita = Transacao.tipo == "receita"
+    despesa = Transacao.tipo == "despesa"
+    conditions = {
+        "receitas": receita & pago,
+        "despesas": despesa & pago,
+        "a_receber": receita & pendente_no_prazo,
+        "a_pagar": despesa & pendente_no_prazo,
+    }
+    totals = db.session.query(*(
+        func.coalesce(func.sum(case((condition, Transacao.valor), else_=0)), 0).label(key)
+        for key, condition in conditions.items()
+    )).filter(
+        Transacao.organization_id == organization_id,
+        Transacao.criado_em >= start,
+        Transacao.criado_em < end,
+        Transacao.status.in_(("pago", "pendente")),
+    ).one()
+    return {key: float(getattr(totals, key)) for key in conditions}
+
+
 def period_financial_summary(organization_id: int, start: datetime, end: datetime) -> dict:
-    """Resumo financeiro filtrado por período e organização."""
-    from sqlalchemy import func
-    # Receitas pagas
-    receitas = db.session.query(func.coalesce(func.sum(case(
-        (((Transacao.tipo == "receita") & (Transacao.status == "pago") & (Transacao.criado_em >= start) & (Transacao.criado_em < end)), Transacao.valor),
-        else_=0,
-    )), 0)).filter(Transacao.organization_id == organization_id).scalar() or 0
-    # Despesas pagas
-    despesas = db.session.query(func.coalesce(func.sum(case(
-        (((Transacao.tipo == "despesa") & (Transacao.status == "pago") & (Transacao.criado_em >= start) & (Transacao.criado_em < end)), Transacao.valor),
-        else_=0,
-    )), 0)).filter(Transacao.organization_id == organization_id).scalar() or 0
+    """Resumo financeiro filtrado por periodo e organizacao."""
+    totals = period_transaction_totals(organization_id, start, end)
+    receitas = totals["receitas"]
+    despesas = totals["despesas"]
     # OS no período
     os_count = OrdemServico.query.filter(
         OrdemServico.organization_id == organization_id,
@@ -137,20 +153,6 @@ def period_financial_summary(organization_id: int, start: datetime, end: datetim
         OrdemServico.status.notin_(["entregue", "cancelado"]),
         OrdemServico.deletado_em.is_(None),
     ).count()
-    # Contas a receber (receitas pendentes vencendo)
-    a_receber = db.session.query(func.coalesce(func.sum(case(
-        (((Transacao.tipo == "receita") & (Transacao.status == "pendente") & (Transacao.data_vencimento < end) & (Transacao.criado_em >= start) & (Transacao.criado_em < end)), Transacao.valor),
-        else_=0,
-    )), 0)).filter(Transacao.organization_id == organization_id).scalar() or 0
-    # Mesma regra de período das contas a receber, com escopo explícito.
-    a_pagar = db.session.query(func.coalesce(func.sum(Transacao.valor), 0)).filter(
-        Transacao.organization_id == organization_id,
-        Transacao.tipo == "despesa",
-        Transacao.status == "pendente",
-        Transacao.data_vencimento < end,
-        Transacao.criado_em >= start,
-        Transacao.criado_em < end,
-    ).scalar() or 0
     # Lucro bruto (receitas - despesas de pecas - comissoes)
     # Usando custo das pecas
     peca_custos = db.session.query(func.coalesce(func.sum(
@@ -174,8 +176,8 @@ def period_financial_summary(organization_id: int, start: datetime, end: datetim
         "margem": margem,
         "os_count": os_count,
         "os_atrasadas": os_atrasadas,
-        "a_receber": round(float(a_receber), 2),
-        "a_pagar": round(float(a_pagar), 2),
+        "a_receber": round(totals["a_receber"], 2),
+        "a_pagar": round(totals["a_pagar"], 2),
     }
 
 

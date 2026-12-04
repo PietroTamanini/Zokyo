@@ -157,6 +157,7 @@ PUBLIC_ENDPOINTS = {
     "client_api.cobrancas",
     "public_site.index",
     "public_site.uploaded_asset",
+    "public_site.company_logo",
     "public_site.sitemap",
     "public_site.robots",
     "public_tracking.index",
@@ -230,6 +231,8 @@ EXACT_POLICIES: dict[str, tuple[str, str]] = {
     "auth.sessions_page": ("sistema.access", "sistema.access"),
     "auth.session_revoke": ("sistema.access", "sistema.access"),
     "auth.sessions_revoke_others": ("sistema.access", "sistema.access"),
+    "usuarios.alterar_senha": ("sistema.access", "sistema.access"),
+    "usuarios.conta_v1": ("sistema.access", "sistema.access"),
     "auth.two_factor_setup": ("sistema.access", "sistema.access"),
     "auth.two_factor_disable": ("sistema.access", "sistema.access"),
     "configuracoes.emitente_v1": ("sistema.access", "sistema.access"),
@@ -256,6 +259,7 @@ LAUDOS_EXACT_POLICIES = {
 }
 
 GLOBAL_PLATFORM_ENDPOINTS = {
+    "health.operations_status",
     "configuracoes.message_templates_list",
     "configuracoes.message_templates_create",
     "configuracoes.whatsapp_status",

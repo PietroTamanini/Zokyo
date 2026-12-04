@@ -2,7 +2,29 @@ import gzip
 import hashlib
 import json
 
+import pytest
+
 from scripts.restore_database import validate_portable_dump, verify_backup
+
+
+@pytest.mark.parametrize("checksum", [123, "a" * 63, "é" * 64])
+def test_restore_rejects_invalid_checksum_before_reading_dump(tmp_path, monkeypatch, checksum):
+    archive = tmp_path / "test.sql.gz"
+    archive.write_bytes(b"fixture")
+    manifest = tmp_path / "test.sql.gz.json"
+    manifest.write_text(json.dumps({
+        "kind": "database-backup",
+        "output_file": archive.name,
+        "output_size_bytes": archive.stat().st_size,
+        "output_sha256": checksum,
+    }), encoding="utf-8")
+
+    def unexpected_read(_path):
+        pytest.fail("Dump read before validating the checksum format")
+
+    monkeypatch.setattr("scripts.restore_database.sha256_file", unexpected_read)
+    with pytest.raises(ValueError, match="SHA-256 do backup invalido"):
+        verify_backup(archive, manifest)
 
 
 def test_verificacao_de_backup_do_banco_detecta_integridade(tmp_path):

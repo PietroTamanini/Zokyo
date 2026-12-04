@@ -8,6 +8,20 @@ import pytest
 from scripts import notify_backup_failure
 
 
+def test_cli_omits_smtp_error_details(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise notify_backup_failure.smtplib.SMTPAuthenticationError(535, b"private-server-detail")
+
+    monkeypatch.setattr(notify_backup_failure, "send_backup_failure_alert", fail)
+    monkeypatch.setattr(sys, "argv", ["notify_backup_failure.py", "--env-file", "private.env"])
+    with pytest.raises(SystemExit) as exc:
+        notify_backup_failure.main()
+    assert exc.value.code == 1
+    error = capsys.readouterr().err
+    assert "SMTPAuthenticationError" in error
+    assert "private-server-detail" not in error
+
+
 class FakeSMTP:
     def __init__(self, host, port, timeout):
         self.host = host
@@ -35,6 +49,7 @@ class FakeSMTP:
 
     def send_message(self, message):
         self.message = message
+        return {}
 
 
 def test_failure_alert_uses_tls_and_omits_secrets(monkeypatch, tmp_path):
@@ -101,6 +116,23 @@ def test_failure_alert_refuses_cleartext_smtp(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="exige SMTP_STARTTLS"):
         notify_backup_failure.send_backup_failure_alert(env_file, "zokyo-backup-storage.service")
+
+
+def test_failure_alert_fails_when_smtp_rejects_some_recipients(monkeypatch, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "ALERT_EMAIL=ops@example.test,backup@example.test\n"
+        "SMTP_HOST=smtp.example.test\nMAIL_FROM=zokyo@example.test\n",
+        encoding="utf-8",
+    )
+    smtp = FakeSMTP("smtp.example.test", 587, 20)
+    monkeypatch.setattr(smtp, "send_message", lambda message: {"backup@example.test": (550, b"Rejected")})
+    monkeypatch.setattr(notify_backup_failure.smtplib, "SMTP", lambda *args, **kwargs: smtp)
+
+    with pytest.raises(RuntimeError, match="recusou parte") as exc:
+        notify_backup_failure.send_backup_failure_alert(env_file, "zokyo-backup-storage.service")
+
+    assert "backup@example.test" not in str(exc.value)
 
 
 @pytest.mark.parametrize(

@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import io
-import ipaddress
 import logging
-import socket
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -154,9 +152,14 @@ def _pdf_via_reportlab(os_obj) -> bytes:
             draw_fit_text(x + 1, y - 9, value, width - 2, size=7, min_size=4.8)
 
     def logo_path():
+        from app.services.company_logo import company_logo_path
+
         raw = clean(getattr(cfg, "logo_url", ""), "")
         if not raw:
             return None
+        uploaded = company_logo_path(raw)
+        if uploaded is not None:
+            return uploaded if uploaded.is_file() else None
         parsed = urlparse(raw)
         candidate = None
         if parsed.scheme in {"http", "https"} and parsed.path.startswith("/static/"):
@@ -165,45 +168,19 @@ def _pdf_via_reportlab(os_obj) -> bytes:
             candidate = Path(current_app.static_folder) / unquote(raw.removeprefix("/static/"))
         elif not parsed.scheme:
             candidate = (Path(current_app.root_path) / raw).resolve()
-        if not candidate or not candidate.exists():
+        if not candidate or not candidate.is_file():
             return None
         allowed = [Path(current_app.static_folder).resolve(), Path(current_app.instance_path).resolve()]
         resolved = candidate.resolve()
         return resolved if any(resolved == base or base in resolved.parents for base in allowed) else None
 
-    def safe_external_logo():
-        raw = clean(getattr(cfg, "logo_url", ""), "")
-        parsed = urlparse(raw)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-            return None
-        try:
-            for result in socket.getaddrinfo(parsed.hostname, parsed.port or 443):
-                ip = ipaddress.ip_address(result[4][0])
-                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-                    return None
-            import requests
-            with requests.get(raw, timeout=2, allow_redirects=False, stream=True) as response:
-                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                content_length = int(response.headers.get("content-length") or 0)
-                if response.status_code != 200 or content_type not in {"image/png", "image/jpeg", "image/webp"}:
-                    return None
-                if content_length and content_length > 1_000_000:
-                    return None
-                data = response.raw.read(1_000_001, decode_content=True)
-                return io.BytesIO(data) if len(data) <= 1_000_000 else None
-        except Exception:
-            logger.warning("Logo externo da OS não pôde ser carregado.")
-            return None
-
     resolved_logo = logo_path()
-    external_logo = None if resolved_logo else safe_external_logo()
     law_notice = "Legislação de Santa Catarina - Lei Estadual 18.119/2021: equipamento não retirado em até 90 dias poderá permanecer na loja conforme aviso e política de retirada."
 
     def draw_logo(x, y, w, h):
-        if resolved_logo or external_logo:
+        if resolved_logo:
             try:
-                source = str(resolved_logo) if resolved_logo else external_logo
-                reader = ImageReader(source)
+                reader = ImageReader(str(resolved_logo))
                 image_w, image_h = reader.getSize()
                 usable_w = w
                 usable_h = h
@@ -426,6 +403,68 @@ def _pdf_via_reportlab(os_obj) -> bytes:
     c.showPage()
     c.save()
     return buf.getvalue()
+
+
+def gerar_pdf_garantia(ordem) -> bytes:
+    """Emite o termo da garantia registrada na OS entregue."""
+    from datetime import timedelta
+    from xml.sax.saxutils import escape
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer
+
+    from app.models import Configuracao
+    from app.services.company_logo import company_logo_path
+
+    cfg = Configuracao.get(ordem.organization_id)
+    styles = getSampleStyleSheet()
+    styles["Title"].textColor = colors.HexColor("#17345A")
+    styles["Title"].alignment = 0
+    styles["BodyText"].leading = 16
+    output = io.BytesIO()
+    document = SimpleDocTemplate(output, pagesize=A4, title=f"Termo de Garantia - OS {ordem.codigo_os}")
+
+    def paragraph(value, style="BodyText"):
+        return Paragraph(escape(str(value or "—")).replace("\n", "<br/>"), styles[style])
+
+    logo = company_logo_path(cfg.logo_url)
+    content = []
+    if logo and logo.is_file():
+        image = Image(str(logo), width=96, height=54, kind="proportional")
+        image.hAlign = "LEFT"
+        content.append(image)
+    content.extend([
+        paragraph(cfg.nome_empresa or "Zokyo", "Heading2"),
+        paragraph(" · ".join(filter(None, [cfg.cnpj, cfg.telefone, cfg.email]))),
+        Spacer(1, 16),
+        paragraph("Termo de Garantia", "Title"),
+        paragraph(f"Ordem de serviço nº {ordem.codigo_os}"),
+        Spacer(1, 12),
+        paragraph("Cliente e equipamento", "Heading2"),
+        paragraph(f"Cliente: {ordem.cliente.nome if ordem.cliente else 'Não informado'}"),
+        paragraph(f"Equipamento: {' '.join(filter(None, [ordem.tipo_aparelho, ordem.marca, ordem.modelo])) or 'Não informado'}"),
+        paragraph(f"Número de série: {ordem.numero_serie or 'Não informado'}"),
+    ])
+    prazo = ordem.garantia_dias or 0
+    validity_label = "Data final não registrada"
+    if ordem.data_saida and prazo > 0:
+        try:
+            validade = ordem.data_saida + timedelta(days=prazo)
+        except OverflowError:
+            validity_label = "Data final fora do intervalo do calendário"
+        else:
+            validity_label = f"Válida até: {validade:%d/%m/%Y}"
+    content.extend([
+        paragraph("Prazo e atendimento", "Heading2"),
+        paragraph(f"Entrega: {ordem.data_saida:%d/%m/%Y}" if ordem.data_saida else "Data de entrega não informada"),
+        paragraph(f"Prazo registrado: {prazo} {'dia' if prazo == 1 else 'dias'}"),
+        paragraph(validity_label),
+        paragraph("Apresente este termo ou informe o número da OS ao solicitar atendimento em garantia."),
+    ])
+    document.build(content)
+    return output.getvalue()
 
 
 def gerar_pdf_os(os_obj) -> bytes:

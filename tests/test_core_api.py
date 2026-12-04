@@ -221,6 +221,19 @@ def test_crud_estoque_api_gera_eventos_gerais():
         assert "Bateria sigilosa" not in combined
 
 
+def test_financeiro_rejeita_parcelamento_invalido_sem_gravar():
+    _, client = make_client()
+    before = client.get("/api/transacoes").get_json()
+    payload = {"tipo": "receita", "valor": 100, "descricao": "Contrato", "parcelas": 2}
+    assert request_json(client, "POST", "/api/transacoes", {
+        **payload, "comissao_percentual": "NaN",
+    }).status_code == 400
+    assert request_json(client, "POST", "/api/transacoes", {
+        **payload, "data_vencimento": "9999-12-01",
+    }).status_code == 400
+    assert client.get("/api/transacoes").get_json() == before
+
+
 def test_financeiro_parcela_concilia_calcula_dre_e_exporta():
     app, client = make_client()
     response = request_json(client, "POST", "/api/transacoes", {
@@ -241,9 +254,35 @@ def test_financeiro_parcela_concilia_calcula_dre_e_exporta():
     dre = client.get("/api/transacoes/dre").get_json()
     assert dre["receita_bruta"] == 100
     assert dre["comissoes"] == 10
+    with app.app_context():
+        from app.models import Transacao
+
+        item = db.session.get(Transacao, first_id)
+        item.categoria = "  +1"
+        item.conciliacao_ref = "@extrato-001"
+        db.session.commit()
     export = client.get("/api/transacoes/contabilidade.csv")
     assert export.status_code == 200
-    assert b"extrato-001" in export.data
+    assert b";'  +1;" in export.data
+    assert b";'@extrato-001" in export.data
+
+
+def test_exportacoes_legadas_exigem_permissoes_do_relatorio_e_financeiro():
+    app, client = make_client()
+    with app.app_context():
+        user = Usuario.query.one()
+        user.nivel = "consulta"
+        db.session.commit()
+    with client.session_transaction() as state:
+        state["nivel"] = state["perfil"] = "consulta"
+    assert client.get("/relatorios/clientes").status_code == 403
+    assert client.get("/relatorios/financeiroRapid").status_code == 403
+    with app.app_context():
+        user = Usuario.query.one()
+        user.permissoes_extra = ["relatorios.export"]
+        db.session.commit()
+    assert client.get("/relatorios/clientes").status_code == 200
+    assert client.get("/relatorios/financeiroRapid").status_code == 403
 
 
 def test_crud_financeiro_api_gera_evento_log_sem_descricao_livre():
@@ -321,8 +360,169 @@ def test_template_de_mensagem_e_versionado_por_evento_e_canal():
     assert sum(item["active"] for item in templates) == 1
 
 
+def test_convite_continua_disponivel_quando_envio_falha(monkeypatch, caplog):
+    app, client = make_client()
+
+    def fail(*_args):
+        raise RuntimeError("detalhe-privado-do-convite")
+
+    monkeypatch.setattr("app.utils.email_delivery.send_email", fail)
+    app.logger.addHandler(caplog.handler)
+    try:
+        response = request_json(client, "POST", "/api/usuarios/convites", {
+            "email": "convidado@example.com", "nivel": "operacional",
+        })
+    finally:
+        app.logger.removeHandler(caplog.handler)
+    assert response.status_code == 201
+    assert "/convite/" in response.json["link"]
+    assert response.json["delivery"]["sucesso"] is False
+    assert "Falha no envio de convite: RuntimeError" in caplog.text
+    assert "detalhe-privado-do-convite" not in caplog.text
+
+
+def test_convite_invalido_quando_emissor_perde_papel_administrativo():
+    app, client = make_client()
+    response = request_json(client, "POST", "/api/usuarios/convites", {
+        "email": "convidado@example.com", "nivel": "operacional",
+    })
+    assert response.status_code == 201
+    token = response.json["link"].rsplit("/", 1)[-1]
+    with app.app_context():
+        from app.models import UserInvite
+        from app.services.user_invites import claim_invite
+
+        invite = UserInvite.query.one()
+        invite.invited_by.nivel = "operacional"
+        db.session.commit()
+        assert not claim_invite(invite)
+    assert app.test_client().get(f"/convite/{token}").status_code == 410
+
+
+def test_troca_de_senha_limita_tentativas_por_conta():
+    app, client = make_client()
+    legacy = "/api/usuarios/alterar-senha"
+    versioned = "/api/v1/usuarios/alterar-senha"
+    for path in (legacy, versioned) * 4:
+        response = request_json(client, "POST", path, {"senha_atual": "incorreta", "nova_senha": "Outra!Senha123"})
+        assert response.status_code == 401
+    for path in (legacy, versioned):
+        response = request_json(client, "POST", path, {"senha_atual": "Senha!123", "nova_senha": "Outra!Senha123"})
+        assert response.status_code == 429
+        assert int(response.headers["Retry-After"]) > 0
+
+    with app.app_context():
+        operator = Usuario(organization_id=1, nome="Operador", email="limite@example.test", nivel="operacional", ativo=True)
+        operator.set_senha("Senha!123")
+        db.session.add(operator)
+        db.session.commit()
+        operator_id = operator.id
+    other = app.test_client()
+    with other.session_transaction() as state:
+        state.update(usuario_id=operator_id, nivel="operacional", perfil="operacional", _last_active=9999999999)
+        state["_csrf_token"] = "csrf-api"
+    assert request_json(other, "POST", versioned, {
+        "senha_atual": "Senha!123", "nova_senha": "Outra!Senha123",
+    }).status_code == 200
+
+
+@pytest.mark.parametrize("role", ["operacional", "financeiro", "consulta"])
+def test_perfis_internos_podem_alterar_apenas_a_propria_senha(role, monkeypatch):
+    app, client = make_client()
+    with app.app_context():
+        user = Usuario(organization_id=1, nome="Usuário", email="conta@example.test", nivel=role, ativo=True)
+        user.set_senha("Senha!123")
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+    with client.session_transaction() as state:
+        state.update(usuario_id=user_id, nivel=role, perfil=role)
+    account = client.get("/api/v1/conta")
+    assert account.status_code == 200
+    assert account.json["id"] == user_id
+
+    def read_only(_organization_id):
+        raise PermissionError("Empresa em modo somente leitura.")
+
+    monkeypatch.setattr("app.services.billing.assert_write_allowed", read_only)
+    assert request_json(client, "POST", "/api/os", {}).status_code == 403
+    for fields in ({"senha_atual": ["Senha!123"]}, {"nova_senha": 123}):
+        invalid = request_json(client, "POST", "/api/v1/usuarios/alterar-senha", {
+            "senha_atual": "Senha!123", "nova_senha": "Outra!Senha123", **fields,
+        })
+        assert invalid.status_code == 400
+    response = request_json(client, "POST", "/api/v1/usuarios/alterar-senha", {
+        "senha_atual": "Senha!123", "nova_senha": "Outra!Senha123", "usuario_id": 1,
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert db.session.get(Usuario, user_id).check_senha("Outra!Senha123")
+        assert db.session.get(Usuario, 1).check_senha("Senha!123")
+
+
+@pytest.mark.parametrize("change", ["inactive", "role", "email", "password"])
+def test_restaurar_conta_ou_perfil_nao_reativa_sessao_antiga(change):
+    from flask import session
+
+    from app.models import UserSession
+    from app.services.password_reset import criar_token, localizar_token
+    from app.services.user_sessions import create_session_record
+
+    app, client = make_client()
+    with app.app_context():
+        user = Usuario(organization_id=1, nome="Operador", email="operador@example.test", nivel="operacional", ativo=True)
+        user.set_senha("Senha!123")
+        db.session.add(user)
+        db.session.flush()
+        user_id = user.id
+        _, token = criar_token(user, "127.0.0.1")
+        with app.test_request_context():
+            record = create_session_record(user)
+            session_token = session["session_token"]
+        db.session.commit()
+        assert localizar_token(token) is not None
+        record_id, security_version = record.id, user.security_version
+    operator = app.test_client()
+    with operator.session_transaction() as state:
+        state.update(usuario_id=user_id, nivel="operacional", perfil="operacional",
+                     session_token=session_token, security_version=security_version, _last_active=9999999999)
+    assert operator.get("/app").status_code == 200
+    path = f"/api/usuarios/{user_id}"
+    updates = {
+        "inactive": ({"ativo": False}, {"ativo": True}),
+        "role": ({"nivel": "consulta"}, {"nivel": "operacional"}),
+        "email": ({"email": "novo-operador@example.test"},),
+        "password": ({"senha": "Outra!Senha123"},),
+    }[change]
+    for update in updates:
+        assert request_json(client, "PUT", path, update).status_code == 200
+    with app.app_context():
+        assert (localizar_token(token) is None) == (change != "role")
+        assert db.session.get(UserSession, record_id).revoked_at is not None
+    assert operator.get("/app").location.endswith("/login")
+
+
+def test_convites_revogados_na_alteracao_de_papel_nao_voltam_a_funcionar():
+    from app.services.user_invites import create_invite
+
+    app, client = make_client()
+    with app.app_context():
+        issuer = Usuario(organization_id=1, nome="Emissor", email="emissor@example.test", nivel="admin", ativo=True)
+        issuer.set_senha("Senha!123")
+        db.session.add(issuer)
+        db.session.flush()
+        issuer_id = issuer.id
+        _, token = create_invite(1, "convidado@example.com", "operacional", issuer_id)
+        db.session.commit()
+    path = f"/api/usuarios/{issuer_id}"
+    assert request_json(client, "PUT", path, {"nivel": "operacional"}).status_code == 200
+    assert request_json(client, "PUT", path, {"nivel": "admin"}).status_code == 200
+    assert app.test_client().get(f"/convite/{token}").status_code == 410
+
+
 def test_convite_e_uso_unico_com_token_armazenado_por_hash():
     app, client = make_client()
+    app.config["TENANT_BASE_DOMAIN"] = "example.test"
     response = request_json(client, "POST", "/api/usuarios/convites", {
         "email": "convidado@example.com", "nivel": "operacional",
     })
@@ -331,11 +531,15 @@ def test_convite_e_uso_unico_com_token_armazenado_por_hash():
     token = link.rsplit("/", 1)[-1]
     with app.app_context():
         from app.models import UserInvite
+        db.session.add(Organization(id=2, nome="Outra", slug="outra", subdomain="outra"))
+        db.session.commit()
         stored_invite = UserInvite.query.one()
         assert stored_invite.token_hash != token
         assert len(stored_invite.token_hash) == 64
         invite_id = stored_invite.id
     invited = app.test_client()
+    assert invited.get(f"/convite/{token}", base_url="https://outra.example.test").status_code == 410
+    assert invited.get(f"/convite/{token}", base_url="https://test.example.test").status_code == 200
     with invited.session_transaction() as current:
         current["_csrf_token"] = "invite-csrf"
     accepted = invited.post(f"/convite/{token}", data={
@@ -365,7 +569,6 @@ def test_branding_por_organizacao_valida_cores():
         "_csrf_token": "csrf-api", "nome_empresa": "Marca Tenant",
         "primary_color": "#123456", "accent_color": "#abcdef",
         "subtitulo_empresa": "Assistência técnica premium",
-        "logo_url": "/static/img/logo.png",
         "site_url": "https://example.com",
         "instagram_url": "https://instagram.com/marcateste",
         "whatsapp_publico": "(47) 99999-8888",
@@ -377,7 +580,6 @@ def test_branding_por_organizacao_valida_cores():
         assert config.primary_color == "#123456"
         assert config.accent_color == "#abcdef"
         assert config.subtitulo_empresa == "Assistência técnica premium"
-        assert config.logo_url == "/static/img/logo.png"
         assert config.site_url == "https://example.com"
         assert config.instagram_url == "https://instagram.com/marcateste"
         assert config.whatsapp_publico == "47999998888"

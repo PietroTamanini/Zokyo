@@ -20,7 +20,8 @@ COPY . .
 
 RUN useradd --create-home --shell /usr/sbin/nologin zokyo \
     && mkdir -p /app/instance/uploads/reports /app/instance/uploads/sites /app/backups /var/log/zokyo /var/run/zokyo \
-    && chown -R zokyo:zokyo /app /var/log/zokyo /var/run/zokyo
+    && chmod -R go-w /app \
+    && chown -R zokyo:zokyo /app/instance /app/backups /var/log/zokyo /var/run/zokyo
 
 USER zokyo
 

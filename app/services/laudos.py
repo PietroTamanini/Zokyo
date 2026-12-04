@@ -6,7 +6,6 @@ import html
 import io
 import logging
 import secrets
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -315,32 +314,33 @@ def fotos_obrigatorias_pendentes(laudo: LaudoTecnico) -> list[str]:
 def validar_imagem_upload(file_storage) -> tuple[bytes, str, str, int, int, str]:
     if not file_storage or not file_storage.filename:
         raise ValueError("Arquivo ausente.")
-    raw = file_storage.read()
+    raw = file_storage.read(MAX_FOTO_BYTES + 1)
     file_storage.stream.seek(0)
     if len(raw) > MAX_FOTO_BYTES:
         raise ValueError("Foto excede 8 MB.")
     try:
-        from PIL import Image, UnidentifiedImageError
+        from PIL import Image, ImageOps
     except ImportError as exc:
         raise ValueError("Pillow não está instalado. Instale Pillow para validar fotos de laudos.") from exc
     try:
-        image = Image.open(io.BytesIO(raw))
-        image.verify()
-        image = Image.open(io.BytesIO(raw))
-    except UnidentifiedImageError as exc:
+        with Image.open(io.BytesIO(raw), formats=list(MIMES_IMAGEM)) as image:
+            fmt = image.format
+            largura, altura = image.size
+            if min(image.size) < 50 or max(image.size) > 8000 or largura * altura > 16_777_216:
+                raise ValueError("Dimensoes da imagem fora do limite permitido.")
+            clean = ImageOps.exif_transpose(image).convert("RGB" if fmt == "JPEG" else "RGBA")
+            clean.info.clear()
+            largura, altura = clean.size
+            out = io.BytesIO()
+            save_kwargs = {"quality": 88, "optimize": True} if fmt == "JPEG" else {}
+            clean.save(out, format=fmt, **save_kwargs)
+    except Image.UnidentifiedImageError as exc:
+        raise ValueError("Formato de imagem não permitido. Envie uma imagem válida em JPEG, PNG ou WebP.") from exc
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
         raise ValueError("Arquivo não é uma imagem válida.") from exc
-    fmt = (image.format or "").upper()
-    if fmt not in MIMES_IMAGEM:
-        raise ValueError("Formato de imagem não permitido. Use JPEG, PNG ou WebP.")
+    if out.tell() > MAX_FOTO_BYTES:
+        raise ValueError("Foto excede 8 MB após o processamento.")
     mime, ext = MIMES_IMAGEM[fmt]
-    largura, altura = image.size
-    if largura < 50 or altura < 50 or largura > 8000 or altura > 8000:
-        raise ValueError("Dimensoes da imagem fora do limite permitido.")
-    clean = Image.open(io.BytesIO(raw))
-    out = io.BytesIO()
-    save_format = "JPEG" if fmt == "JPEG" else fmt
-    save_kwargs = {"quality": 88, "optimize": True} if fmt == "JPEG" else {}
-    clean.save(out, format=save_format, **save_kwargs)
     data = out.getvalue()
     sha = hashlib.sha256(data).hexdigest()
     return data, mime, ext, largura, altura, sha
@@ -371,9 +371,11 @@ def adicionar_foto(laudo: LaudoTecnico, file_storage, tipo: str, legenda: str, o
         image.thumbnail((480, 360))
         image.save(thumbnail_target, format="JPEG", quality=82, optimize=True)
     thumbnail_key = (rel_dir / thumbnail_name).as_posix()
-    from app.services.object_storage import put
-    put(storage_key, data, mime)
-    put(thumbnail_key, thumbnail_target.read_bytes(), "image/jpeg")
+    from app.services.object_storage import enabled, put
+    if enabled():
+        put(storage_key, data, mime)
+        with thumbnail_target.open("rb") as stream:
+            put(thumbnail_key, stream, "image/jpeg")
     foto = LaudoFoto(
         laudo_id=laudo.id,
         organization_id=laudo.organization_id,
@@ -524,10 +526,13 @@ def _pdf_via_reportlab(laudo: LaudoTecnico) -> bytes:
     ]
     logo_cell = p("LOGO", small)
     logo_url = str(empresa.get("logo_url") or "").strip()
-    if logo_url.startswith("/static/"):
+    from app.services.company_logo import company_logo_path
+
+    logo_path = company_logo_path(logo_url)
+    if logo_path is None and logo_url.startswith("/static/"):
         logo_path = Path(current_app.root_path) / logo_url.removeprefix("/static/")
-        if logo_path.exists():
-            logo_cell = Image(str(logo_path), width=24 * mm, height=20 * mm, kind="proportional")
+    if logo_path and logo_path.is_file():
+        logo_cell = Image(str(logo_path), width=24 * mm, height=20 * mm, kind="proportional")
     header = Table(
         [[
             logo_cell,
@@ -682,6 +687,8 @@ def _kv_table(rows: list[tuple[str, str]], style):
 
 
 def finalizar_laudo(laudo: LaudoTecnico, usuario: Usuario) -> LaudoTecnico:
+    from app.services.object_storage import delete, enabled, put
+
     if laudo.status == "finalized" and laudo.pdf_path and laudo.pdf_sha256:
         return laudo
     if laudo.status != "draft":
@@ -700,6 +707,7 @@ def finalizar_laudo(laudo: LaudoTecnico, usuario: Usuario) -> LaudoTecnico:
     tmp_dir.mkdir(parents=True, exist_ok=True)
     tmp_pdf = tmp_dir / f"{secrets.token_hex(8)}.pdf"
     final_path = None
+    remote_key = None
     try:
         if not laudo.numero:
             laudo.numero, laudo.ano = gerar_numero_laudo(laudo.organization_id or 1)
@@ -728,12 +736,15 @@ def finalizar_laudo(laudo: LaudoTecnico, usuario: Usuario) -> LaudoTecnico:
         tmp_pdf.write_bytes(pdf_bytes)
         sha = hashlib.sha256(pdf_bytes).hexdigest()
         final_name = f"{laudo.numero}.pdf"
-        rel_path = Path(str(laudo.organization_id or 1)) / laudo.public_uuid / final_name
+        rel_dir = Path(str(laudo.organization_id or 1)) / laudo.public_uuid / secrets.token_hex(16)
+        mirror_to_object_storage = enabled()
+        rel_path = rel_dir / final_name
         final_path = _reports_root() / rel_path
         final_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(tmp_pdf), str(final_path))
+        tmp_pdf.replace(final_path)
         laudo.pdf_path = rel_path.as_posix()
-        from app.services.object_storage import put
+        if mirror_to_object_storage:
+            remote_key = laudo.pdf_path
         put(laudo.pdf_path, pdf_bytes, "application/pdf")
         laudo.pdf_sha256 = sha
         laudo.pdf_gerado_em = now_utc()
@@ -743,18 +754,23 @@ def finalizar_laudo(laudo: LaudoTecnico, usuario: Usuario) -> LaudoTecnico:
         registrar("status", "os", f"OS #{laudo.os_id:04d}: laudo {laudo.numero} finalizado", usuario_id=usuario.id, usuario_nome=usuario.nome)
         db.session.commit()
         return laudo
-    except IntegrityError:
-        db.session.rollback()
-        raise ValueError("Falha ao reservar número único do laudo. Tente novamente.")
-    except Exception:
+    except Exception as exc:
         db.session.rollback()
         try:
             if tmp_pdf.exists():
                 tmp_pdf.unlink()
-            if final_path and final_path.exists():
-                final_path.unlink()
+            if final_path and final_path.parent.is_dir():
+                final_path.unlink(missing_ok=True)
+                final_path.parent.rmdir()
         except OSError as cleanup_error:
             logger.warning("Falha ao limpar PDF apos rollback: %s", cleanup_error)
+        if remote_key:
+            try:
+                delete(remote_key)
+            except Exception as cleanup_error:
+                logger.warning("Falha ao limpar PDF no storage apos rollback: %s", type(cleanup_error).__name__)
+        if isinstance(exc, IntegrityError):
+            raise ValueError("Falha ao reservar número único do laudo. Tente novamente.") from exc
         raise
 
 

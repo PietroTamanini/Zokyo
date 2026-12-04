@@ -14,7 +14,7 @@ from sqlalchemy import null
 from app.admin.security import can_manage_platform
 from app.extensions import db
 from app.models import Usuario, registrar
-from app.services.password_reset import consumir_token, criar_token, enviar_link, localizar_token
+from app.services.password_reset import consumir_token, criar_token, enviar_link, invalidate_reset_tokens, localizar_token
 from app.services.two_factor import (
     consume_recovery_code,
     decrypt_secret,
@@ -29,7 +29,7 @@ from app.utils.auth import (
     page_nivel_required,
     validar_senha_forte,  # V-01: importação necessária
 )
-from app.utils.rate_limit import rate_limit_route
+from app.utils.rate_limit import hit_rate_limit, rate_limit_route
 from app.utils.sanitizers import sanitize_email, sanitize_text
 from app.utils.validators import validar_email
 
@@ -85,10 +85,11 @@ def login_page():
 
 
 def _account_can_login(user):
+    host_org = getattr(g, "host_organization_id", None)
     return bool(user and user.ativo and (
         (user.organization_id and user.organization and user.organization.ativo)
         or can_manage_platform(user)
-    ))
+    ) and (host_org is None or host_org == user.organization_id))
 
 
 def _login_page(area="tenant", **context):
@@ -172,7 +173,7 @@ def _api_login_payload(usuario):
         "login", "api", f"Login API: {usuario.nome}",
         usuario_id=usuario.id, usuario_nome=usuario.nome, organization_id=usuario.organization_id,
     )
-    db.session.commit()
+    db.session.flush()
     return {
         "status": True,
         "message": "Login efetuado com sucesso",
@@ -187,18 +188,22 @@ def _api_login_payload(usuario):
 @rate_limit_route(max_hits=10, window_seconds=300)
 def api_v1_login():
     data = request.get_json(silent=True) or {}
-    email = sanitize_email(data.get("email", ""))
+    raw_email = data.get("email")
+    email = sanitize_email(raw_email) if isinstance(raw_email, str) else ""
     senha = data.get("password") or data.get("senha") or ""
-    if not email or not validar_email(email) or not senha:
+    if not email or not validar_email(email) or not isinstance(senha, str) or not senha:
         time.sleep(0.3)
         return jsonify({"status": False, "message": "Os dados de acesso estao incorretos"}), 401
     usuario = Usuario.query.execution_options(include_all_tenants=True).filter_by(email=email, ativo=True).first()
-    if not usuario or not usuario.check_senha(senha) or not usuario.organization or not usuario.organization.ativo:
+    if (not _account_can_login(usuario) or not usuario.organization_id
+            or not usuario.check_senha(senha)):
         time.sleep(0.3)
         return jsonify({"status": False, "message": "Os dados de acesso estao incorretos"}), 401
     if usuario.totp_enabled or (current_app.config.get("REQUIRE_ADMIN_2FA") and usuario.nivel == "admin"):
         return jsonify({"status": False, "message": "Segundo fator obrigatório para login via API"}), 403
-    return jsonify(_api_login_payload(usuario))
+    payload = _api_login_payload(usuario)
+    db.session.commit()
+    return jsonify(payload)
 
 
 @auth_bp.route("/api/v1/reGenToken", methods=["POST"])
@@ -209,19 +214,23 @@ def api_v1_regen_token():
     usuario = authenticate_bearer_session()
     if not usuario:
         return jsonify({"status": False, "message": "Token inválido ou expirado"}), 401
-    old_record = current_session_record(usuario.id)
+    usuario = db.session.get(Usuario, usuario.id, with_for_update=True, populate_existing=True)
+    old_record = current_session_record(usuario.id, lock=True) if usuario else None
+    if (not _account_can_login(usuario) or not old_record or not old_record.is_active
+            or old_record.security_version != usuario.security_version or usuario.must_change_password):
+        session.clear()
+        return jsonify({"status": False, "message": "Token inválido ou expirado"}), 401
+    revoke_record(old_record, "token regenerado")
     payload = _api_login_payload(usuario)
-    if old_record:
-        revoke_record(old_record, "token regenerado")
-        registrar(
-            "seguranca",
-            "sessoes",
-            f"Token API regenerado para usuario #{usuario.id}",
-            usuario_id=usuario.id,
-            usuario_nome=usuario.nome,
-            organization_id=usuario.organization_id,
-        )
-        db.session.commit()
+    registrar(
+        "seguranca",
+        "sessoes",
+        f"Token API regenerado para usuario #{usuario.id}",
+        usuario_id=usuario.id,
+        usuario_nome=usuario.nome,
+        organization_id=usuario.organization_id,
+    )
+    db.session.commit()
     return jsonify(payload)
 
 
@@ -233,7 +242,10 @@ def two_factor_challenge():
     if not user_id or session.get("2fa_expires", 0) < time.time():
         session.clear()
         return redirect(url_for("auth.platform_login_page" if area == "platform" else "auth.login_page"))
-    usuario = db.session.get(Usuario, user_id, execution_options={"include_all_tenants": True})
+    usuario = db.session.get(
+        Usuario, user_id, populate_existing=request.method == "POST",
+        with_for_update=request.method == "POST", execution_options={"include_all_tenants": True},
+    )
     secret = decrypt_secret(usuario.totp_secret_encrypted) if usuario else None
     if not _account_can_login(usuario) or not usuario.totp_enabled or not secret:
         session.clear()
@@ -253,6 +265,7 @@ def two_factor_challenge():
 
 
 @auth_bp.route("/seguranca/2fa", methods=["GET", "POST"])
+@rate_limit_route(max_hits=10, window_seconds=300, methods={"POST"})
 @page_nivel_required("admin")
 def two_factor_setup():
     usuario = db.session.get(
@@ -279,6 +292,7 @@ def two_factor_setup():
 
 
 @auth_bp.route("/seguranca/2fa/desativar", methods=["POST"])
+@rate_limit_route(max_hits=10, window_seconds=300, methods={"POST"})
 @page_nivel_required("admin")
 def two_factor_disable():
     usuario = db.session.get(
@@ -321,8 +335,12 @@ def primeiro_login_senha():
     user_id = session.get("usuario_id")
     if not user_id:
         return redirect(url_for("auth.login_page"))
-    user = db.session.get(Usuario, user_id, execution_options={"include_all_tenants": True})
-    if not user or not user.must_change_password:
+    changing_password = request.method == "POST"
+    user = db.session.get(
+        Usuario, user_id, execution_options={"include_all_tenants": True},
+        with_for_update=changing_password, populate_existing=changing_password,
+    )
+    if not user or not user.ativo or not user.must_change_password:
         return redirect(url_for("platform.index" if session.get("auth_area") == "platform" else "pages.dashboard"))
     if request.method == "POST":
         password = request.form.get("senha", "")
@@ -341,6 +359,7 @@ def primeiro_login_senha():
         user.set_senha(password)
         user.must_change_password = False
         user.security_version += 1
+        invalidate_reset_tokens(user.id)
         from app.services.user_sessions import revoke_all
 
         revoked = revoke_all(user.id, "troca obrigatória da senha inicial")
@@ -413,16 +432,23 @@ def sessions_revoke_others():
 def recuperar_senha():
     if request.method == "POST":
         email = sanitize_email(request.form.get("email", ""))
-        usuario = Usuario.query.execution_options(include_all_tenants=True).filter_by(email=email, ativo=True).first() if validar_email(email) else None
+        candidates = Usuario.query.execution_options(include_all_tenants=True).filter_by(email=email, ativo=True)
+        host_org = getattr(g, "host_organization_id", None)
+        if host_org is not None:
+            candidates = candidates.filter_by(organization_id=host_org)
+        usuario = candidates.first() if validar_email(email) else None
         if usuario:
             g.organization_id = usuario.organization_id
             g.current_organization = usuario.organization
-            _token, raw_token = criar_token(usuario, _ip())
-            db.session.commit()
             try:
-                enviar_link(usuario, raw_token)
-            except Exception:
-                current_app.logger.error("Falha ao enviar recuperação de senha.", exc_info=True)
+                retry_after = hit_rate_limit(f"user:{usuario.id}", "password_recovery", max_hits=3, window_seconds=3600)
+                if not retry_after:
+                    _token, raw_token = criar_token(usuario, _ip())
+                    db.session.commit()
+                    enviar_link(usuario, raw_token)
+            except Exception as exc:
+                db.session.rollback()
+                current_app.logger.error("Falha na recuperação de senha: %s", type(exc).__name__)
         time.sleep(0.3)
         flash("Se o e-mail estiver cadastrado, enviaremos as instruções de recuperação.", "success")
         return redirect(url_for("auth.login_page"))
@@ -431,7 +457,7 @@ def recuperar_senha():
 
 @auth_bp.route("/redefinir-senha/<token>", methods=["GET", "POST"])
 def redefinir_senha(token):
-    reset_token = localizar_token(token)
+    reset_token = localizar_token(token, host_organization_id=getattr(g, "host_organization_id", None))
     if not reset_token:
         flash("Link inválido ou expirado. Solicite uma nova recuperação.", "error")
         return redirect(url_for("auth.recuperar_senha"))
@@ -445,7 +471,12 @@ def redefinir_senha(token):
             for erro in erros:
                 flash(erro, "error")
             return render_template("pages/password_reset.html", token=token)
-        consumir_token(reset_token, senha)
+        try:
+            consumir_token(reset_token, senha)
+        except ValueError:
+            db.session.rollback()
+            flash("Link inválido ou expirado. Solicite uma nova recuperação.", "error")
+            return redirect(url_for("auth.recuperar_senha"))
         db.session.commit()
         session.clear()
         flash("Senha redefinida. Entre com sua nova senha.", "success")

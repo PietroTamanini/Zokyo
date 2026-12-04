@@ -13,6 +13,7 @@ PORT = int(os.environ.get('PORT', '5501'))
 SITE_ORIGIN = os.environ.get('SITE_ORIGIN', 'https://respawn.tec.br').rstrip('/')
 ROOT = Path(__file__).resolve().parent
 ENDPOINT = '/api/public/os-consulta'
+MAX_RESPONSE_BYTES = 1024 * 1024
 
 
 def _panel_api_is_allowed(value):
@@ -24,12 +25,23 @@ def _panel_api_is_allowed(value):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    timeout = 10
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
-    def log_message(self, fmt, *args):
-        # Nunca registrar documento ou corpo da consulta.
-        super().log_message(fmt, *args)
+    def log_request(self, code='-', size='-'):
+        method = self.command if self.command in {'GET', 'HEAD', 'POST', 'OPTIONS'} else 'OTHER'
+        super().log_message('method=%s status=%s bytes=%s', method, code, size)
+
+    def log_error(self, format, *args):
+        # The standard server includes raw request text in some parser errors.
+        # log_request records the resulting HTTP status.
+        pass
+
+    def end_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        super().end_headers()
 
     def _json(self, status, payload):
         body = json.dumps(payload, ensure_ascii=False).encode()
@@ -39,7 +51,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -55,8 +66,12 @@ class Handler(SimpleHTTPRequestHandler):
         if not 0 < length <= 4096:
             self._json(400, {'status': False, 'message': 'Requisição inválida.'})
             return
+        body = self.rfile.read(length)
+        if len(body) != length:
+            self._json(400, {'status': False, 'message': 'Requisição inválida.'})
+            return
         try:
-            data = json.loads(self.rfile.read(length))
+            data = json.loads(body)
             numero, documento = data.get('numero', ''), data.get('documento', '')
             if not isinstance(numero, str) or not isinstance(documento, str):
                 raise ValueError()
@@ -79,9 +94,13 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             # PANEL_API is allowlisted as HTTP(S), and urllib rejects non-HTTP redirects.
             with urlopen(request, timeout=10) as response:  # nosec B310
-                payload = json.loads(response.read(1024 * 1024))
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise ValueError('Resposta da consulta excede o limite.')
+                payload = json.loads(body)
                 self._json(response.status, payload)
         except HTTPError as error:
+            error.close()
             if error.code < 500:
                 self._json(error.code, {'status': False, 'message': 'Não foi possível localizar a OS com os dados informados.'})
             else:
@@ -90,16 +109,27 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(502, {'status': False, 'message': 'Consulta temporariamente indisponível.'})
 
     def do_GET(self):
-        path = urlsplit(self.path).path
-        if path.startswith('/api/'):
+        if self.path.startswith('/api/'):
             self._json(405, {'status': False, 'message': 'Utilize POST.'})
             return
-        # Publicar apenas arquivos do site, sem expor configurações e código Python.
-        allowed = path in ('/', '/index.html', '/os', '/os/', '/os/index.html', '/robots.txt', '/sitemap.xml', '/favicon.svg', '/respawn-identidade.png', '/circuit.jpg') or path.startswith(('/css/', '/js/', '/assets/', '/fonts/'))
-        if not allowed or '..' in path or '\\' in path:
-            self.send_error(404)
-            return
         return super().do_GET()
+
+    def send_head(self):
+        target = Path(self.translate_path(self.path)).resolve()
+        if target.is_relative_to(ROOT):
+            relative = target.relative_to(ROOT)
+            if relative.as_posix() in {
+                '.', 'index.html', 'os', 'os/index.html', 'robots.txt', 'sitemap.xml',
+                'favicon.svg', 'respawn-identidade.png', 'circuit.jpg',
+            } or (
+                len(relative.parts) > 1
+                and relative.parts[0] in {'css', 'js', 'assets', 'fonts'}
+                and not any(part.startswith('.') for part in relative.parts)
+                and target.is_file()
+            ):
+                return super().send_head()
+        self.send_error(404)
+        return None
 
     def list_directory(self, path):
         self.send_error(404)

@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import current_app
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 from app.extensions import db
-from app.models import OrderSignature
+from app.models import OrdemServico, OrderSignature
 
 
 def signature_root():
@@ -27,14 +27,14 @@ def capture_signature(order, user_id, signer_name, uploaded_file, ip_address):
     if not raw or len(raw) > 1_000_000:
         raise ValueError("Assinatura deve ter no maximo 1 MB.")
     try:
-        image = Image.open(io.BytesIO(raw))
-        image.verify()
-        image = Image.open(io.BytesIO(raw)).convert("RGBA")
-    except (UnidentifiedImageError, OSError) as exc:
+        with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG", "WEBP"]) as original:
+            width, height = original.size
+            if not (200 <= width <= 2000 and 80 <= height <= 1000):
+                raise ValueError("Dimensoes da assinatura sao invalidas.")
+            image = original.convert("RGBA")
+            image.info.clear()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
         raise ValueError("Imagem de assinatura invalida.") from exc
-    width, height = image.size
-    if width < 200 or height < 80 or width > 2000 or height > 1000:
-        raise ValueError("Dimensoes da assinatura sao invalidas.")
     output = io.BytesIO()
     image.save(output, format="PNG", optimize=True)
     content = output.getvalue()
@@ -43,13 +43,19 @@ def capture_signature(order, user_id, signer_name, uploaded_file, ip_address):
     target = (signature_root() / relative).resolve()
     if not target.is_relative_to(signature_root()):
         raise ValueError("Destino de assinatura inválido.")
+
+    # Serialize replacements even when there is no prior signature to lock.
+    OrdemServico.query.filter_by(
+        id=order.id, organization_id=order.organization_id, deletado_em=None,
+    ).with_for_update().first_or_404()
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(".tmp")
     temporary.write_bytes(content)
     temporary.replace(target)
     now = datetime.now(timezone.utc)
-    for existing in OrderSignature.query.filter_by(order_id=order.id, revoked_at=None).all():
-        existing.revoked_at = now
+    OrderSignature.query.filter_by(
+        organization_id=order.organization_id, order_id=order.id, revoked_at=None,
+    ).update({OrderSignature.revoked_at: now}, synchronize_session="fetch")
     signature = OrderSignature(
         organization_id=order.organization_id, order_id=order.id, captured_by_id=user_id,
         signer_name=signer_name[:120], storage_key=relative.as_posix(), size_bytes=len(content),

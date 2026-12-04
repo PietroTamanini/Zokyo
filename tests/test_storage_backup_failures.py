@@ -42,10 +42,10 @@ def test_metadata_tampering_prevents_restore(tmp_path, backup, changes, message)
     assert (source / "report.pdf").read_bytes() == b"synthetic private report"
 
 
-def test_create_guards_and_duplicate_backup(tmp_path, backup):
+def test_create_guards_and_distinct_backup(tmp_path, backup):
     source, archive = backup
-    with pytest.raises(FileExistsError):
-        storage.create_encrypted_storage_backup(source, archive.parent, KEY)
+    second = storage.create_encrypted_storage_backup(source, archive.parent, KEY)
+    assert second != archive and archive.is_file()
     with pytest.raises(ValueError, match="fora"):
         storage.create_encrypted_storage_backup(source, source / "backups", KEY)
     with pytest.raises(ValueError, match="existente"):

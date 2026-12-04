@@ -4,6 +4,8 @@ Revisado em 2026-11-08. A implementação usa a Meta WhatsApp Cloud API. Credenc
 
 ## Remetente e credenciais
 
+Para operar temporariamente com links manuais `wa.me`, configure `WHATSAPP_ALLOW_MANUAL_ONLY=true` no ambiente de produção. `production-check --strict-integrations` aceita esse modo enquanto o token e o ID de telefone da Meta estiverem vazios. Configuração parcial da Meta continua sendo rejeitada. Essa opção só indica ao teste de prontidão que o modo manual é aceito.
+
 A configuração atual mantém **um remetente por implantação**, definido no ambiente. O isolamento das notificações e dos callbacks é por notificação, empresa e ID do remetente. Isso não cadastra um número diferente por assistência. Para usar números próprios por assistência, é necessário implementar credenciais, onboarding e seleção do remetente por empresa antes de operar nesse modelo.
 
 No aplicativo da Meta, habilite WhatsApp, vincule o número e obtenha um token com acesso ao número. Use a versão Graph habilitada para sua integração. Preencha os segredos diretamente no ambiente privado do servidor, fora do Git e do chat:

@@ -1,3 +1,14 @@
-__pycache__/
-*.pyc
-.git/
+**
+!server.py
+!index.html
+!robots.txt
+!sitemap.xml
+!favicon.ico
+!favicon.svg
+!respawn-identidade.png
+!assets/
+!css/
+!fonts/
+!js/
+!os/
+**/.*

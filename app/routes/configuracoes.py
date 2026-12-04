@@ -10,7 +10,9 @@ from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template
 from app.admin.security import can_manage_platform
 from app.extensions import db
 from app.models import Configuracao, MessageTemplate, Notification, Organization, registrar
+from app.services.company_logo import save_company_logo
 from app.utils.auth import nivel_required, platform_controlled_api_required
+from app.utils.permissions import has_permission
 from app.utils.sanitizers import sanitize_cnpj, sanitize_email, sanitize_phone, sanitize_text
 from app.utils.validators import validar_cnpj, validar_email, validar_telefone
 
@@ -44,9 +46,33 @@ def configuration_page_required(function):
     return decorated
 
 
+def _can_manage_own_company():
+    user = getattr(g, "current_user", None)
+    return bool(
+        user
+        and user.organization_id
+        and user.organization_id == getattr(g, "organization_id", None)
+        and has_permission(user, "configuracoes.manage")
+    )
+
+
+def company_profile_required(function):
+    platform_only = configuration_page_required(function)
+
+    @wraps(function)
+    def decorated(*args, **kwargs):
+        if _can_manage_own_company():
+            return function(*args, **kwargs)
+        return platform_only(*args, **kwargs)
+
+    return decorated
+
+
 def _settings_redirect():
-    # O decorator garante que a empresa foi escolhida no workspace da plataforma.
-    return redirect(url_for("platform.company_settings", organization_id=g.platform_settings_organization_id))
+    organization_id = getattr(g, "platform_settings_organization_id", None)
+    if organization_id:
+        return redirect(url_for("platform.company_settings", organization_id=organization_id))
+    return redirect(url_for("pages.zokyo_configurar"))
 
 
 def _slug_option(value: str) -> str:
@@ -79,12 +105,10 @@ def _parse_options(prefix: str, *, protected_keys=()):
     return options
 
 
-def _public_url(value: str | None, *, max_length: int = 300, allow_static_path: bool = False) -> str | None:
-    text = sanitize_text(value or "", max_length=max_length).strip()
+def _public_url(value: str | None) -> str | None:
+    text = sanitize_text(value or "", max_length=300).strip()
     if not text:
         return None
-    if allow_static_path and text.startswith("/static/") and not any(char in text for char in ("\r", "\n", "\\")):
-        return text
     parsed = urlparse(text)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
         return None
@@ -93,7 +117,8 @@ def _public_url(value: str | None, *, max_length: int = 300, allow_static_path: 
 
 @cfg_bp.route("/configuracoes")
 def index():
-    # A tela real fica em platform.company_settings, com a empresa explícita na URL.
+    if _can_manage_own_company():
+        return redirect(url_for("pages.zokyo_configurar"))
     return _configuration_entry()
 
 
@@ -136,10 +161,13 @@ def notificacao_retry(notification_id):
 
 
 @cfg_bp.route("/configuracoes/salvar", methods=["POST"])
-@configuration_page_required
+@company_profile_required
 def salvar():
-    cfg  = Configuracao.get()
+    cfg  = Configuracao.get(g.organization_id)
     data = request.form
+    if data.get("logo_url"):
+        flash("Envie a logo como arquivo de imagem.", "error")
+        return _settings_redirect()
 
     nome_emp = sanitize_text(data.get("nome_empresa", ""), max_length=200)
     if not nome_emp:
@@ -178,12 +206,8 @@ def salvar():
     cfg.cidade          = sanitize_text(data.get("cidade", ""), max_length=100) or None
     cfg.uf              = sanitize_text(data.get("uf", ""), max_length=2).upper() or None
     cfg.subtitulo_empresa = sanitize_text(data.get("subtitulo_empresa", ""), max_length=160) or None
-    for field in ("logo_url", "site_url", "instagram_url"):
-        value = _public_url(
-            data.get(field),
-            max_length=600 if field == "logo_url" else 300,
-            allow_static_path=field == "logo_url",
-        )
+    for field in ("site_url", "instagram_url"):
+        value = _public_url(data.get(field))
         if data.get(field) and not value:
             flash("Informe links públicos válidos começando com http:// ou https://.", "error")
             return _settings_redirect()
@@ -202,6 +226,17 @@ def salvar():
     cfg.dados_pagamento = sanitize_text(data.get("dados_pagamento", ""), max_length=2000) or None
     cfg.pix_chave       = sanitize_text(data.get("pix_chave", ""), max_length=200) or None
     cfg.dias_vencimento = dias_vencimento
+    logo = request.files.get("logo")
+    if logo and logo.filename:
+        try:
+            cfg.logo_url = save_company_logo(logo, g.organization_id)
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return _settings_redirect()
+        except OSError:
+            db.session.rollback()
+            flash("Não foi possível salvar a logo. Tente novamente.", "error")
+            return _settings_redirect()
 
     registrar("edicao", "configuracoes", "Configurações gerais salvas")
     db.session.commit()

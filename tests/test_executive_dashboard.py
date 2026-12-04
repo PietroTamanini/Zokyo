@@ -111,7 +111,13 @@ def test_stalled_and_critical_priorities_have_explicit_scope_and_bounded_samples
 
 @pytest.mark.parametrize("role,allowed", [("admin", True), ("financeiro", True),
     ("operacional", False), ("cadastro", False), ("consulta", False)])
-def test_dashboard_financial_data_is_restricted_in_html(env, role, allowed):
+def test_dashboard_financial_data_is_restricted_in_html(env, role, allowed, monkeypatch):
+    if not allowed:
+        def unexpected_finance_query(*args, **kwargs):
+            pytest.fail("O painel consultou finanças para um perfil sem acesso.")
+
+        monkeypatch.setattr("app.routes.pages.period_transaction_totals", unexpected_finance_query)
+        monkeypatch.setattr("app.routes.pages.executive_financial_summary", unexpected_finance_query)
     app, client, order_id = env
     with app.app_context():
         user = Usuario.query.one()

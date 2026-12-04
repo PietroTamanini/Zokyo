@@ -7,12 +7,15 @@ import sys
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
 
 import config as config_module
 from app import create_app
+from app.extensions import db
 
 
 def valid_encryption_salt():
@@ -22,6 +25,14 @@ def valid_encryption_salt():
 def test_flask_migrate_registrado():
     app = create_app("development")
     assert "migrate" in app.extensions
+
+
+def test_database_error_hides_bound_parameters():
+    app = create_app("development")
+    with app.app_context(), pytest.raises(DBAPIError) as error:
+        db.session.execute(text("SELECT :value FROM missing_table_for_log_test"), {"value": "private-value"})
+    assert "private-value" not in str(error.value)
+    assert "SQL parameters hidden" in str(error.value)
 
 
 def test_producao_desabilita_create_all(monkeypatch):

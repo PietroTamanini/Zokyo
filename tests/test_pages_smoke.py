@@ -34,6 +34,132 @@ from app.models import (
 )
 
 
+def _png_upload():
+    from PIL import Image
+
+    image = BytesIO()
+    Image.new("RGB", (80, 60), "blue").save(image, format="PNG")
+    image.seek(0)
+    return image
+
+
+def test_kanban_exige_e_registra_justificativa(tmp_path):
+    from app.models import OSHistorico
+
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    endpoint = f"/os/kanban/{ordem_id}/status"
+    for justification in ({}, {"justificativa": "  "}, {"justificativa": "x" * 501}):
+        response = _post(client, endpoint, {"status": "em_reparo", **justification})
+        assert response.location.endswith("/os/kanban")
+        with app.app_context():
+            assert db.session.get(OrdemServico, ordem_id).status == "recepcao"
+            assert OSHistorico.query.filter_by(os_id=ordem_id, status_novo="em_reparo").count() == 0
+    response = _post(client, endpoint, {"status": "em_reparo", "justificativa": "Cliente autorizou o reparo."})
+    assert response.location.endswith("/os/kanban")
+    repeated = _post(client, endpoint, {"status": "em_reparo", "justificativa": "Reenvio da movimentação."})
+    assert repeated.location.endswith("/os/kanban")
+    with app.app_context():
+        assert db.session.get(OrdemServico, ordem_id).status == "em_reparo"
+        transition = OSHistorico.query.filter_by(os_id=ordem_id, status_novo="em_reparo").one()
+        assert transition.justificativa == "Cliente autorizou o reparo."
+    assert b"Cliente autorizou o reparo." in client.get(f"/os/visualizar/{ordem_id}").data
+
+
+def test_relatorios_aceitam_ultimo_dia_do_calendario(tmp_path):
+    _app, client, _order_id = _make_pages_client(tmp_path)
+    for route in ("/relatorios", "/relatorios/rentabilidade-servicos"):
+        response = client.get(f"{route}?inicio=9999-12-31&fim=9999-12-31")
+        assert response.status_code == 200
+
+
+def test_relatorios_contam_decisoes_do_portal_e_legadas(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        now = datetime.now()
+        order.data_entrada = now
+        order.orcamento_status = "approved"
+        for status in ("approved", "rejected", "aprovado", None):
+            db.session.add(OrdemServico(
+                organization_id=order.organization_id, cliente_id=order.cliente_id,
+                usuario_id=order.usuario_id, tipo_aparelho="Notebook",
+                data_entrada=now, orcamento_status=status,
+            ))
+        db.session.commit()
+    response = client.get(f"/relatorios?inicio={now:%Y-%m-%d}&fim={now:%Y-%m-%d}")
+    assert response.status_code == 200
+    assert b"75.0%" in response.data
+
+
+def test_pdf_de_garantia_e_especifico_para_os_entregue(tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    url = f"/garantias/imprimir/{ordem_id}"
+    assert client.get(url).status_code == 404
+    with app.app_context():
+        ordem = db.session.get(OrdemServico, ordem_id)
+        ordem.status = "entregue"
+        ordem.data_saida = datetime(2020, 11, 29)
+        ordem.garantia_dias = 90
+        db.session.commit()
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+    assert response.data.startswith(b"%PDF")
+    assert b"Termo de Garantia" in response.data
+    assert "Garantia_OS_" in response.headers["Content-Disposition"]
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    anonymous = app.test_client().get(url)
+    assert anonymous.status_code == 302
+    assert "/login" in anonymous.location
+    assert anonymous.mimetype != "application/pdf"
+    assert client.get(f"/garantias/imprimirGarantiaOs/{ordem_id}").status_code == 200
+    with app.app_context():
+        ordem = db.session.get(OrdemServico, ordem_id)
+        ordem.garantia_dias = 2_147_483_647
+        db.session.commit()
+    assert client.get(url).status_code == 200
+    with app.app_context():
+        ordem = db.session.get(OrdemServico, ordem_id)
+        ordem.garantia_dias = 0
+        db.session.commit()
+    assert client.get(url).status_code == 404
+    assert b"PDF da garantia" not in client.get(f"/garantias/visualizar/{ordem_id}").data
+
+
+def test_upload_de_foto_valida_conteudo_e_remove_metadados():
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+    from werkzeug.datastructures import FileStorage
+
+    from app.routes.pages import _validar_fotos
+
+    png = BytesIO()
+    metadata = PngInfo()
+    metadata.add_text("private", "remove")
+    Image.new("RGB", (80, 60), "blue").save(png, format="PNG", pnginfo=metadata)
+    png.seek(0)
+    validos, erros = _validar_fotos([
+        FileStorage(BytesIO(b"<svg></svg>"), filename="falsa.png", content_type="image/png"),
+        FileStorage(png, filename="real.png", content_type="image/png"),
+    ])
+    assert len(erros) == 1 and "falsa.png" in erros[0]
+    assert len(validos) == 1
+    with validos[0].stream as stream, Image.open(stream) as image:
+        assert image.size == (80, 60)
+        assert "private" not in image.info
+
+    app = create_app("development")
+    with app.test_request_context("/arquivos/adicionar", method="POST"):
+        validos, erros = _validar_fotos([
+            FileStorage(BytesIO(png.getvalue()), filename="real.png", content_type="image/png"),
+        ])
+        assert not erros
+        normalized = validos[0].stream
+        assert not normalized.closed
+    assert normalized.closed
+
+
 def _make_pages_client(instance_path=None):
     app = create_app("development")
     app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
@@ -269,6 +395,10 @@ def test_cancelar_os_devolve_pecas_consumidas_ao_estoque(monkeypatch, tmp_path):
     with app.app_context():
         assert db.session.get(OrdemServico, order_id).status == "cancelado"
         assert db.session.get(Peca, part_id).quantidade == 5
+    assert _post(client, f"/os/{order_id}/deletar", {}).status_code == 302
+    with app.app_context():
+        assert db.session.get(OrdemServico, order_id).deletado_em is not None
+        assert db.session.get(Peca, part_id).quantidade == 5
 
 
 def test_retorno_de_garantia_exige_prazo_vigente_e_vincula_nova_os(monkeypatch, tmp_path):
@@ -453,12 +583,17 @@ def test_edicao_de_lancamento_rejeita_campos_invalidos_e_normaliza_status(tmp_pa
     for invalid_data in (
         {"tipo": "receita", "valor": "inválido", "descricao": "Teste"},
         {"tipo": "receita", "valor": "-1", "descricao": "Teste"},
+        {"tipo": "receita", "valor": "NaN", "descricao": "Teste"},
+        {"tipo": "receita", "valor": "10", "descricao": "Teste", "comissao_percentual": "Infinity"},
         {"tipo": "desconhecido", "valor": "10", "descricao": "Teste"},
         {"tipo": "receita", "valor": "10", "descricao": "  "},
         {"tipo": "receita", "valor": "10000000", "descricao": "Teste"},
     ):
         response = _post(client, f"/financeiro/editar/{transaction_id}", invalid_data)
         assert response.status_code == 302
+
+    with app.app_context():
+        assert db.session.get(Transacao, transaction_id).descricao == "Entrada"
 
     updated = _post(client, f"/lancamentos/editar/{transaction_id}", {
         "tipo": "despesa", "valor": "250", "status": "inexistente",
@@ -677,6 +812,23 @@ def test_garantia_edicao_rejeita_prazo_e_data_invalidos(tmp_path):
         order = db.session.get(OrdemServico, order_id)
         assert order.garantia_dias == 90
         assert order.status == "recepcao"
+
+
+def test_garantia_nao_entrega_os_sem_permissao_de_gestao(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        user = db.session.get(Usuario, order.usuario_id)
+        user.nivel = "operacional"
+        user.permissoes_negadas = ["os.manage"]
+        db.session.commit()
+    with client.session_transaction() as state:
+        state["nivel"] = "operacional"
+        state["perfil"] = "operacional"
+    response = _post(client, f"/garantias/editar/{order_id}", {"garantia_dias": "30"})
+    assert response.status_code == 403
+    with app.app_context():
+        assert db.session.get(OrdemServico, order_id).status == "recepcao"
 
 
 
@@ -922,7 +1074,9 @@ def test_paginas_principais_autenticadas_renderizam_sem_erro(monkeypatch, tmp_pa
         response = client.get(path, follow_redirects=path in {"/minhaConta", "/alterarSenha"})
         assert response.status_code == 200, f"{path}: {response.status_code} {response.get_data(as_text=True)[:300]}"
 
-    for path in ("/configuracoes", "/configuracoes/notificacoes", "/configurar", "/emitente", "/importacao/bancos", "/privacidade/retencao"):
+    for path in ("/configuracoes", "/configurar", "/emitente"):
+        assert client.get(path, follow_redirects=True).status_code == 200
+    for path in ("/configuracoes/notificacoes", "/importacao/bancos", "/privacidade/retencao"):
         assert client.get(path).status_code in (302, 403)
     assert client.get("/platform").status_code == 403
     global_client = platform_client(_app, "pages-csrf")
@@ -978,17 +1132,93 @@ def test_pesquisa_global_encontra_fluxos_principais(tmp_path):
         assert esperado in html
 
 
+def test_pesquisa_por_modulo_restringe_resultados_e_preserva_permissoes(tmp_path):
+    app, client, _ = _make_pages_client(tmp_path)
+
+    def search(term):
+        return client.get(f"/pesquisar?termo={quote_plus(term)}").get_data(as_text=True)
+
+    clients = search("Cliente: Paginas")
+    assert "Cliente Paginas" in clients and "Peca Paginas" not in clients and "OS0001" not in clients
+    parts = search("Peça: Paginas")
+    assert "Peca Paginas" in parts and "Cliente Paginas" not in parts
+    assert "value=\"Peça: Paginas\"" in parts
+    assert "Peca Paginas" in search("peca: Paginas")
+    assert "receita / pendente" in search("financeiro: Entrada")
+    assert "Cliente Paginas" not in search("cliente: ")
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.nivel = "consulta"
+        db.session.commit()
+    assert "receita / pendente" not in search("financeiro: Entrada")
+
+
+def test_pesquisa_clientes_por_cidade_sem_confundir_com_nome(tmp_path):
+    app, client, _ = _make_pages_client(tmp_path)
+    with app.app_context():
+        db.session.add(Cliente(organization_id=1, nome="Loja Joinville", cidade="Curitiba"))
+        db.session.commit()
+
+    response = client.get("/pesquisar", query_string={"q": "Clientes na cidade de joinville"})
+    assert response.status_code == 200
+    results = response.get_data(as_text=True)
+    assert "Cliente Paginas" in results and "Loja Joinville" not in results and "OS0001" not in results
+
+
+def test_pesquisa_reconhece_estoque_baixo_e_contas_a_receber_vencidas(tmp_path):
+    app, client, _ = _make_pages_client(tmp_path)
+    with app.app_context():
+        part = Peca.query.filter_by(codigo="PAG-1").one()
+        part.quantidade = part.estoque_minimo
+        db.session.add(Transacao(
+            organization_id=1, descricao="Receita vencida", tipo="receita", status="pendente",
+            valor=50, data_vencimento=datetime.now() - timedelta(days=1),
+        ))
+        db.session.commit()
+
+    stock = client.get("/pesquisar", query_string={"q": "Peças com estoque baixo"}).get_data(as_text=True)
+    assert "Peca Paginas" in stock and "Cliente Paginas" not in stock
+    overdue = client.get("/pesquisar", query_string={"q": "contas a receber vencidas"}).get_data(as_text=True)
+    assert "Receita vencida" in overdue and "Entrada" not in overdue
+
+    with app.app_context():
+        user = Usuario.query.filter_by(email="admin.pages@example.com").one()
+        user.nivel = "consulta"
+        db.session.commit()
+    denied = client.get("/pesquisar", query_string={"q": "contas a receber vencidas"}).get_data(as_text=True)
+    assert "Receita vencida" not in denied
+
+
+def test_pesquisa_por_numero_aceita_os_legada_e_termos_fora_do_intervalo(tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, ordem_id)
+        order.numero = None
+        db.session.commit()
+
+    legacy = client.get(f"/pesquisar?termo={ordem_id:04d}")
+    assert legacy.status_code == 200
+    assert f"OS{ordem_id:04d}" in legacy.get_data(as_text=True)
+
+    for term in ("999999999999999999999", "%C2%B2"):
+        response = client.get(f"/pesquisar?termo={term}")
+        assert response.status_code == 200
+        assert f"OS{ordem_id:04d}" not in response.get_data(as_text=True)
+
+
 def test_pesquisa_por_frase_reconhece_intencoes_de_os_e_filtra_por_permissao(tmp_path):
     app, client, ordem_id = _make_pages_client(tmp_path)
     with app.app_context():
         order = db.session.get(OrdemServico, ordem_id)
+        order.numero = 2731
         order.status = "em_reparo"
         order.data_prev = datetime.now() - timedelta(days=1)
         db.session.commit()
 
     overdue = client.get("/pesquisar?termo=Mostre+as+OS+atrasadas").get_data(as_text=True)
     repair = client.get("/pesquisar?termo=OS+em+reparo").get_data(as_text=True)
-    assert "OS0001" in overdue and "OS0001" in repair
+    numeric = client.get("/pesquisar?termo=2731").get_data(as_text=True)
+    assert "OS2731" in overdue and "OS2731" in repair and "OS2731" in numeric
     assert "Filtro reconhecido: OS atrasadas" in overdue
 
     with app.app_context():
@@ -1003,7 +1233,7 @@ def test_pesquisa_por_frase_reconhece_intencoes_de_os_e_filtra_por_permissao(tmp
         user.permissoes_negadas = ["os.view"]
         db.session.commit()
     hidden_orders = client.get("/pesquisar?termo=OS+em+reparo").get_data(as_text=True)
-    assert "OS0001" not in hidden_orders
+    assert "OS2731" not in hidden_orders
 
     with app.app_context():
         user = Usuario.query.filter_by(email="admin.pages@example.com").one()
@@ -1455,6 +1685,7 @@ def test_api_v1_login_e_regeneracao_token_bearer(tmp_path):
     api = app.test_client()
     login = api.post("/api/v1/login", json={"email": "admin.pages@example.com", "password": "Senha!123"})
     assert login.status_code == 200
+    assert login.cache_control.private and login.cache_control.no_store
     token = login.json["token"]
 
     bearer = {"Authorization": f"Bearer {token}"}
@@ -1464,10 +1695,14 @@ def test_api_v1_login_e_regeneracao_token_bearer(tmp_path):
 
     regen = app.test_client().post("/api/v1/reGenToken", headers=bearer)
     assert regen.status_code == 200
+    assert regen.cache_control.private and regen.cache_control.no_store
     new_token = regen.json["token"]
     assert new_token != token
 
     assert app.test_client().get("/api/v1/conta", headers=bearer).status_code == 401
+    rejected = app.test_client().post("/api/v1/reGenToken", headers=bearer)
+    assert rejected.status_code == 401
+    assert rejected.cache_control.private and rejected.cache_control.no_store
     assert app.test_client().get("/api/v1/conta", headers={"Authorization": f"Bearer {new_token}"}).status_code == 200
     with app.app_context():
         token_event = EventoLog.query.filter_by(modulo="sessoes", tipo="seguranca").one()
@@ -1637,7 +1872,7 @@ def test_formularios_html_principais_executam_fluxos_de_mutacao(tmp_path):
         "modelo": "Modelo",
         "defeito_alegado": "Nao carrega",
         "garantia_dias": "90",
-        "fotos": (BytesIO(b"fake-image"), "foto.png"),
+        "fotos": (_png_upload(), "foto.png"),
     }).status_code == 302
 
 
@@ -1778,8 +2013,6 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
         "/garantias/adicionar",
         f"/garantias/editar/{ordem_id}",
         f"/garantias/visualizar/{ordem_id}",
-        f"/garantias/imprimir/{ordem_id}",
-        f"/garantias/imprimirGarantiaOs/{ordem_id}",
         "/arquivos/",
         "/arquivos/adicionar",
         "/arquivos/download/1",
@@ -2004,6 +2237,9 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
         "observacoes": "Garantia Zokyo",
     })
     assert garantia_post.status_code == 302
+    with app.app_context():
+        event = OSHistorico.query.filter_by(os_id=ordem_id, status_novo="entregue").one()
+        assert event.justificativa == "Entrega registrada na configuração da garantia."
 
     garantia_ver = client.get(f"/garantias/visualizar/{ordem_id}")
     assert garantia_ver.status_code == 200
@@ -2022,8 +2258,8 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
     assert audit_clean.location.endswith("/logs")
     with app.app_context():
         assert db.session.get(EventoLog, evento_id) is not None
-    assert client.get("/zokyo/configurar").status_code == 302
-    assert client.get("/zokyo/emitente").status_code == 302
+    assert client.get("/zokyo/configurar").status_code == 200
+    assert client.get("/zokyo/emitente").status_code == 200
 
     backup_page = client.get("/zokyo/backup")
     assert backup_page.status_code == 200
@@ -2040,7 +2276,7 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
             "_csrf_token": "csrf-pages",
             "os_id": str(ordem_id),
             "descricao": "Foto teste Zokyo",
-            "fotos": (BytesIO(b"fake-image"), "zokyo-test.png"),
+            "fotos": (_png_upload(), "zokyo-test.png"),
         },
         content_type="multipart/form-data",
         follow_redirects=False,
@@ -2508,7 +2744,7 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
         "modelo": "Modelo",
         "defeito_alegado": "Falha",
         "garantia_dias": "90",
-        "fotos": (BytesIO(b"fake-image"), "foto.png"),
+        "fotos": (_png_upload(), "foto.png"),
     }).status_code == 302
     assert _post(client, "/os/nova", {"cliente_id": str(cliente_id)}).status_code == 400
     monkeypatch.setattr("app.routes.pages._check_order_limit", lambda: None)
@@ -2519,7 +2755,7 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
         "modelo": "Modelo",
         "defeito_alegado": "Falha",
         "garantia_dias": "abc",
-        "fotos": (BytesIO(b"fake-image"), "foto.png"),
+        "fotos": (_png_upload(), "foto.png"),
     }).status_code == 400
     assert _post(client, f"/coletas/{coleta_id}/concluir", {
         "tipo_aparelho": "Notebook",
@@ -2528,7 +2764,7 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
         "defeito_alegado": "Falha",
         "prio": "fora",
         "garantia_dias": "90",
-        "fotos": (BytesIO(b"fake-image"), "foto.png"),
+        "fotos": (_png_upload(), "foto.png"),
     }).status_code == 302
 
     assert client.get("/os?q=47999999999").status_code == 200
@@ -2622,7 +2858,12 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
         foto_id = foto.id
 
     assert client.get(f"/uploads/os-fotos/{foto_id}").status_code == 200
+    attachment = f"/api/v1/os/{entrega_id}/anexos/{foto_id}"
+    assert client.get(attachment).status_code == 200
     assert _post(client, f"/os/{entrega_id}/deletar", {}).status_code == 302
+    assert client.get(attachment).status_code == 404
+    assert client.get(f"/uploads/os-fotos/{foto_id}").status_code == 404
+    assert client.get(f"/arquivos/visualizar/{foto_id}").status_code == 302
 
     with app.app_context():
         from flask import session as flask_session

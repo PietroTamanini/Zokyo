@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
-from flask import abort, flash, g, has_app_context, jsonify, redirect, request, session, url_for
+from flask import abort, current_app, flash, g, has_app_context, jsonify, redirect, request, session, url_for
 
 # Top-50 senhas mais comuns — expandir conforme necessário
 _SENHAS_COMUNS = frozenset({
@@ -29,6 +29,8 @@ def validar_senha_forte(senha: str) -> list[str]:
     L04: Valida política de senha forte.
     Retorna lista de erros (vazia = senha aceita).
     """
+    if not isinstance(senha, str):
+        return ["A senha deve ser um texto."]
     erros = []
 
     if len(senha) < PASSWORD_MIN_LENGTH:
@@ -79,7 +81,16 @@ def authenticate_bearer_session():
     )
     if not user or not user.ativo:
         return None
+    host_org = getattr(g, "host_organization_id", None)
+    if (record.security_version != user.security_version or record.organization_id != user.organization_id
+            or (host_org is not None and host_org != user.organization_id)):
+        return None
     if not user.organization or not user.organization.ativo:
+        return None
+    if user.must_change_password:
+        if request.endpoint != "usuarios.alterar_senha":
+            return None
+    elif current_app.config.get("REQUIRE_ADMIN_2FA") and user.nivel == "admin" and not user.totp_enabled:
         return None
     session.permanent = True
     session["usuario_id"] = user.id

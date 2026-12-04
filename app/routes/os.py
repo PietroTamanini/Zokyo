@@ -18,6 +18,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
+from app.models.ordem_servico import parse_warranty_days
 from app.models import (
     Cliente,
     Configuracao,
@@ -109,10 +110,10 @@ def _sanitize_purchase_url(value):
     return link
 
 
-def _registrar_historico(os_id, anterior, novo, usuario_id):
+def _registrar_historico(os_id, anterior, novo, usuario_id, justificativa=None):
     db.session.add(OSHistorico(
         os_id=os_id, usuario_id=usuario_id,
-        status_anterior=anterior, status_novo=novo,
+        status_anterior=anterior, status_novo=novo, justificativa=justificativa,
     ))
 
 
@@ -251,11 +252,15 @@ def criar():
     warranty_origin = None
     if data.get("warranty_return_of_id"):
         try:
-            warranty_origin = OrdemServico.query.filter_by(id=int(data["warranty_return_of_id"])).first()
+            warranty_origin = OrdemServico.query.filter_by(
+                id=int(data["warranty_return_of_id"]), deletado_em=None,
+            ).first()
         except (TypeError, ValueError):
             warranty_origin = None
         if not warranty_origin or warranty_origin.cliente_id != int(data["cliente_id"]):
             return jsonify({"erro": "OS de garantia invalida para este cliente"}), 400
+        if not warranty_origin.em_garantia:
+            return jsonify({"erro": "A OS original está fora do prazo de garantia."}), 400
 
     status_final = _normalizar_status(
         data.get("status", "recepcao")) or "recepcao"
@@ -266,7 +271,7 @@ def criar():
         desconto      = float(data.get("desconto")      or 0)
         horas_trabalho = float(data.get("horas_trabalho") or 0)
         custo_hora = float(data.get("custo_hora") or 0)
-        garantia_dias = int(data.get("garantia_dias")   or 90)
+        garantia_dias = parse_warranty_days(data.get("garantia_dias"), default=90)
     except (ValueError, TypeError):
         return jsonify({"erro": "Campos numéricos inválidos"}), 400
 
@@ -397,7 +402,7 @@ def criar_checklist():
 @os_bp.route("/api/v1/os/<int:id>/checklist", methods=["PUT"])
 @nivel_required("admin", "operacional")
 def atualizar_checklist(id):
-    order = OrdemServico.query.filter_by(id=id).first_or_404()
+    order = OrdemServico.query.filter_by(id=id, deletado_em=None).first_or_404()
     data, _ = get_request_data()
     answers = data.get("respostas")
     if not isinstance(answers, dict):
@@ -415,7 +420,7 @@ def atualizar_checklist(id):
 @os_bp.route("/api/v1/os/<int:id>/autorizacao", methods=["POST"])
 @nivel_required("admin", "operacional")
 def aceitar_autorizacao(id):
-    order = OrdemServico.query.filter_by(id=id).first_or_404()
+    order = OrdemServico.query.filter_by(id=id, deletado_em=None).first_or_404()
     data, _ = get_request_data()
     accepted_by = sanitize_text(data.get("aceito_por", ""), max_length=120)
     if data.get("aceito") is not True or len(accepted_by) < 2:
@@ -431,7 +436,7 @@ def aceitar_autorizacao(id):
 @os_bp.route("/api/v1/os/<int:id>/assinatura", methods=["POST"])
 @nivel_required("admin", "operacional")
 def capturar_assinatura(id):
-    order = OrdemServico.query.filter_by(id=id).first_or_404()
+    order = OrdemServico.query.filter_by(id=id, deletado_em=None).first_or_404()
     uploaded = request.files.get("assinatura")
     if not uploaded:
         return jsonify({"erro": "Arquivo de assinatura é obrigatório"}), 400
@@ -450,9 +455,13 @@ def capturar_assinatura(id):
 @os_bp.route("/api/v1/os/<int:id>/assinatura")
 @api_login_required
 def baixar_assinatura(id):
-    signature = OrderSignature.query.filter_by(order_id=id, revoked_at=None).order_by(
-        OrderSignature.created_at.desc(),
-    ).first_or_404()
+    signature = (
+        OrderSignature.query.filter_by(order_id=id, revoked_at=None)
+        .join(OrdemServico, OrdemServico.id == OrderSignature.order_id)
+        .filter(OrdemServico.deletado_em.is_(None))
+        .order_by(OrderSignature.created_at.desc())
+        .first_or_404()
+    )
     try:
         path = signature_path(signature)
     except FileNotFoundError:
@@ -467,7 +476,7 @@ def baixar_assinatura(id):
 def atualizar(id):
     os_obj = (OrdemServico.query.filter_by(id=id)
               .filter(OrdemServico.deletado_em.is_(None))
-              .first_or_404())
+              .with_for_update().populate_existing().first_or_404())
     data, _ = get_request_data()
     status_anterior = os_obj.status
     loss_risk_confirmed = False
@@ -500,7 +509,7 @@ def atualizar(id):
     # FIX: validar valores numéricos e não negativos
     for campo_num, tp in (
         ("valor_servico", float), ("desconto", float),
-        ("garantia_dias", int),   ("valor_pecas", float),
+        ("garantia_dias", parse_warranty_days), ("valor_pecas", float),
         ("horas_trabalho", float), ("custo_hora", float),
     ):
         if campo_num in data:
@@ -510,7 +519,7 @@ def atualizar(id):
                 return jsonify({"erro": f"{campo_num} deve ser numérico"}), 400
             if isinstance(val, float) and not math.isfinite(val):
                 return jsonify({"erro": f"{campo_num} deve ser finito"}), 400
-            if campo_num != "garantia_dias" and val < 0:
+            if val < 0:
                 return jsonify({"erro": f"{campo_num} não pode ser negativo"}), 400
             setattr(os_obj, campo_num, val)
 
@@ -524,6 +533,12 @@ def atualizar(id):
         novo_status = _normalizar_status(novo_status_raw)
         if not novo_status:
             return jsonify({"erro": f"Status inválido: {novo_status_raw}"}), 400
+        justificativa = None
+        if novo_status != status_anterior and data.get("justificativa") is not None:
+            raw_reason = data["justificativa"]
+            if not isinstance(raw_reason, str) or len(raw_reason) > 500:
+                return jsonify({"erro": "A justificativa deve ter até 500 caracteres."}), 400
+            justificativa = sanitize_text(raw_reason) or None
         if novo_status == "entregue" and status_anterior != "entregue":
             valor_pago = sum(
                 float(item.valor or 0)
@@ -555,8 +570,11 @@ def atualizar(id):
             os_obj.data_saida = _now()
 
         if novo_status != status_anterior:
+            if novo_status == "cancelado":
+                from app.services.inventory import return_consumed_order_parts
+                return_consumed_order_parts(os_obj)
             _registrar_historico(
-                os_obj.id, status_anterior, novo_status, session["usuario_id"])
+                os_obj.id, status_anterior, novo_status, session["usuario_id"], justificativa)
 
     audit_detail = f"status={os_obj.status}"
     if loss_risk_confirmed:
@@ -604,10 +622,19 @@ def atualizar_desconto(id):
 @os_bp.route("/api/v1/os/<int:id>", methods=["DELETE"])
 @nivel_required("admin")
 def deletar(id):
+    from app.services.inventory import return_consumed_order_parts
+    from app.services.notifications import supersede_pending_order_notifications
+    from app.services.portal import revoke_order_portal_links
+
     os_obj = (OrdemServico.query.filter_by(id=id)
               .filter(OrdemServico.deletado_em.is_(None))
+              .with_for_update()
               .first_or_404())
+    if os_obj.status != "cancelado":
+        return_consumed_order_parts(os_obj)
     os_obj.deletado_em = _now()
+    supersede_pending_order_notifications(os_obj.organization_id, os_obj.id)
+    revoke_order_portal_links(os_obj.organization_id, os_obj.id)
     registrar("exclusao", "ordens_servico", f"OS #{os_obj.id} removida pela API")
     db.session.commit()
     return jsonify({"mensagem": "OS removida"})
@@ -875,21 +902,26 @@ def remover_servico_os(id, servico_id):
 @os_bp.route("/api/v1/os/<int:id>/anotacoes", methods=["GET", "POST"])
 @nivel_required("admin", "operacional", "consulta")
 def anotacoes_os(id):
-    os_obj = (
-        OrdemServico.query.filter_by(id=id)
-        .filter(OrdemServico.deletado_em.is_(None))
-        .first_or_404()
-    )
+    query = OrdemServico.query.filter_by(id=id, deletado_em=None)
     if request.method == "POST":
         if session.get("nivel") == "consulta":
             return jsonify({"erro": "Acesso negado"}), 403
         data, _ = get_request_data()
-        texto = sanitize_text(data.get("anotacao") or data.get("descricao") or data.get("texto") or "", max_length=1000)
+        raw_note = data.get("anotacao") or data.get("descricao") or data.get("texto")
+        if not isinstance(raw_note, str):
+            return jsonify({"erro": "anotacao deve ser um texto"}), 400
+        texto = sanitize_text(raw_note, max_length=1000)
         if not texto:
             return jsonify({"erro": "anotacao e obrigatoria"}), 400
-        os_obj.observacoes = "\n".join(part for part in [os_obj.observacoes, f"Anotação: {texto}"] if part)
+        os_obj = query.with_for_update().populate_existing().first_or_404()
+        observacoes = "\n".join(part for part in (os_obj.observacoes, f"Anotação: {texto}") if part)
+        if len(observacoes.encode("utf-8")) > 65_535:
+            return jsonify({"erro": "As observações da OS atingiram o limite de armazenamento."}), 400
+        os_obj.observacoes = observacoes
         registrar("edicao", "ordens_servico", f"Anotação adicionada na OS #{os_obj.id}")
         db.session.commit()
+    else:
+        os_obj = query.first_or_404()
     historico = OSHistorico.query.filter_by(os_id=os_obj.id).order_by(OSHistorico.criado_em.desc()).all()
     return jsonify({
         "observacoes": os_obj.observacoes or "",
@@ -897,6 +929,7 @@ def anotacoes_os(id):
             "id": item.id,
             "status_anterior": item.status_anterior,
             "status_novo": item.status_novo,
+            "justificativa": item.justificativa,
             "criado_em": item.criado_em.isoformat() if item.criado_em else None,
         } for item in historico],
     })
@@ -933,7 +966,12 @@ def anexos_os(id):
 @os_bp.route("/api/v1/os/<int:id>/anexos/<int:anexo_id>", methods=["GET"])
 @nivel_required("admin", "operacional", "consulta")
 def anexo_os(id, anexo_id):
-    foto = OSFoto.query.filter_by(id=anexo_id, os_id=id).first_or_404()
+    foto = (
+        OSFoto.query.filter_by(id=anexo_id, os_id=id)
+        .join(OSFoto.os)
+        .filter(OrdemServico.deletado_em.is_(None))
+        .first_or_404()
+    )
     return jsonify({
         "id": foto.id,
         "nome": foto.original_filename or foto.filename,

@@ -101,6 +101,8 @@ def test_upload_validates_suffix_and_missing_file(setup):
     headers = {"X-CSRFToken": "import-api-csrf"}
     assert client.post(url, data={"organization_id": "1"}, headers=headers).status_code == 400
     assert client.post(url, data={"organization_id": "1", "file": (io.BytesIO(b"no"), "bad.exe")}, headers=headers).status_code == 400
+    for name in ("bad.zip", "bad.xlsx", "bad.sqlite"):
+        assert client.post(url, data={"organization_id": "1", "file": (io.BytesIO(b"no"), name)}, headers=headers).status_code == 400
     response = client.post(url, data={"organization_id": "1", "file": (io.BytesIO(b"id,nome\n1,Name"), "clients.csv")}, headers=headers)
     assert response.status_code == 200
     assert response.json["filename"] == "clients.csv"

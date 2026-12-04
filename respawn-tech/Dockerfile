@@ -7,7 +7,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /site
 
-COPY . .
+COPY server.py index.html robots.txt sitemap.xml favicon.* respawn-identidade.png ./
+COPY assets/ assets/
+COPY css/ css/
+COPY fonts/ fonts/
+COPY js/ js/
+COPY os/ os/
+
+RUN chmod -R go-w /site
+USER nobody
 
 EXPOSE 5500
 

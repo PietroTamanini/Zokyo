@@ -106,6 +106,34 @@ def test_toda_rota_nao_publica_tem_permissao_conhecida():
             assert permission in KNOWN_PERMISSIONS, f"{rule.endpoint} {method} {rule.rule} => {permission}"
 
 
+def test_atalhos_de_vendas_e_cobrancas_respeitam_permissoes_do_modulo():
+    app, ids = make_policy_app()
+    with app.app_context():
+        account = db.session.get(Usuario, ids["admin"])
+        account.nivel = "financeiro"
+        account.permissoes_negadas = ["vendas.manage", "cobrancas.manage"]
+        db.session.commit()
+    client = app.test_client()
+    login(client, ids["admin"], "financeiro")
+    with client.session_transaction() as session:
+        session["_csrf_token"] = "csrf-rbac"
+    form = {"_csrf_token": "csrf-rbac", "tipo": "receita", "valor": "100", "descricao": "Contrato"}
+
+    assert client.post("/vendas/adicionar", data=form).status_code == 403
+    assert client.post("/cobrancas/adicionar", data=form).status_code == 403
+    assert client.post("/financeiro/adicionar", data=form).status_code == 302
+    transactions = client.get("/api/transacoes").get_json()
+    assert [transaction["descricao"] for transaction in transactions] == ["Contrato"]
+    transaction_id = transactions[0]["id"]
+    for path in (
+        f"/vendas/editar/{transaction_id}",
+        f"/vendas/excluir/{transaction_id}",
+        f"/cobrancas/excluir/{transaction_id}",
+    ):
+        assert client.post(path, data=form).status_code == 403
+    assert client.get(f"/api/transacoes/{transaction_id}").get_json()["status"] == "pendente"
+
+
 def test_rbac_global_bloqueia_escrita_sem_permissao():
     app, ids = make_policy_app()
     client = app.test_client()

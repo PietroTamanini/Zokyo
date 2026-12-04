@@ -7,6 +7,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 try:
     from scripts import backup_crypto, backup_database, backup_storage
@@ -40,7 +41,7 @@ def create_encrypted_storage_backup(source: Path, output_dir: Path, key: bytes) 
         raise ValueError("Destino do backup deve ficar fora dos uploads.")
     output_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    encrypted = output_dir / f"zokyo_uploads_{stamp}.tar.gz.enc"
+    encrypted = output_dir / f"zokyo_uploads_{stamp}_{uuid4().hex}.tar.gz.enc"
     if encrypted.exists():
         raise FileExistsError(f"Backup já existe: {encrypted.name}")
     with tempfile.TemporaryDirectory(prefix="zokyo-storage-backup-") as directory, \
@@ -72,11 +73,13 @@ def create_encrypted_storage_backup(source: Path, output_dir: Path, key: bytes) 
         metadata_temp = publish / (encrypted.name + ".json")
         metadata_temp.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         metadata_temp.chmod(0o600)
-        encrypted_temp.replace(encrypted)
+        metadata_path = encrypted.with_name(encrypted.name + ".json")
+        # Readers discover the archive by name, so publish it last.
+        metadata_temp.replace(metadata_path)
         try:
-            metadata_temp.replace(Path(str(encrypted) + ".json"))
+            encrypted_temp.replace(encrypted)
         except Exception:
-            encrypted.unlink(missing_ok=True)
+            metadata_path.unlink(missing_ok=True)
             raise
     return encrypted
 
@@ -89,11 +92,13 @@ def restore_encrypted_storage_backup(archive: Path, destination: Path, key: byte
     if not archive.name.endswith(".tar.gz.enc") or not archive.is_file() or not metadata_path.is_file():
         raise ValueError("Backup cifrado e metadata correspondente são obrigatórios.")
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-    if metadata.get("kind") != "private-storage-backup" or metadata.get("format") != "aes256-gcm":
+    if (not isinstance(metadata, dict) or metadata.get("kind") != "private-storage-backup"
+            or metadata.get("format") != "aes256-gcm"):
         raise ValueError("Metadata de storage inválido.")
     if metadata.get("output_file") != archive.name or metadata.get("output_size_bytes") != archive.stat().st_size:
         raise ValueError("Tamanho ou nome do backup diverge do metadata.")
-    if metadata.get("output_sha256") != file_sha256(archive):
+    expected = metadata.get("output_sha256")
+    if not isinstance(expected, str) or len(expected) != 64 or not expected.isascii() or expected != file_sha256(archive):
         raise ValueError("SHA-256 do backup cifrado inválido.")
     destination = destination.resolve()
     active_source = active_source.resolve()

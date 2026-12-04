@@ -19,18 +19,23 @@ def context(monkeypatch):
     monkeypatch.setattr(limiter, "_now", lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
     with app.app_context():
         yield app
+    limiter._redis_client.cache_clear()
 
 
-@pytest.mark.parametrize("hits,ttl,expected", [(1, 60, 0), (2, 60, 0), (3, 20, 20), (3, -1, 60)])
-def test_redis_limit_and_ttl(context, monkeypatch, hits, ttl, expected):
+@pytest.mark.parametrize("hits,elapsed,expected", [(1, 0, 0), (2, 20, 0), (3, 40, 20), (3, 59, 1)])
+def test_redis_limit_and_ttl(context, monkeypatch, hits, elapsed, expected):
     client = Mock()
-    client.incr.return_value = hits
-    client.ttl.return_value = ttl
+    client.eval.return_value = hits
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=elapsed)
+    monkeypatch.setattr(limiter, "_now", lambda: now)
     connect = Mock(return_value=client)
     monkeypatch.setattr(redis.Redis, "from_url", connect)
     assert limiter.hit_rate_limit("192.0.2.1", "endpoint", 2, 60) == expected
-    assert client.expire.call_count == (1 if hits == 1 else 0)
-    assert "192.0.2.1" not in client.incr.call_args.args[0]
+    assert limiter.hit_rate_limit("192.0.2.1", "endpoint", 2, 60) == expected
+    assert client.eval.call_count == 2
+    assert connect.call_count == 1
+    assert "192.0.2.1" not in client.eval.call_args.args[2]
+    assert client.eval.call_args.args[3] == 62 - elapsed
     assert connect.call_args.kwargs["socket_timeout"] == 1
 
 

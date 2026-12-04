@@ -70,7 +70,8 @@ def send_backup_failure_alert(env_file: Path, unit_name: str, *, test_mode: bool
         client.ehlo()
         if username:
             client.login(username, password)
-        client.send_message(message)
+        if client.send_message(message):
+            raise RuntimeError("O servidor SMTP recusou parte dos destinatários do alerta de backup.")
 
 
 def main() -> int:
@@ -79,7 +80,10 @@ def main() -> int:
     parser.add_argument("--unit", default=os.environ.get("ZOKYO_BACKUP_UNIT", ""))
     parser.add_argument("--test", action="store_true", help="Envie mensagem de teste sem indicar falha real.")
     args = parser.parse_args()
-    send_backup_failure_alert(Path(args.env_file), args.unit, test_mode=args.test)
+    try:
+        send_backup_failure_alert(Path(args.env_file), args.unit, test_mode=args.test)
+    except (OSError, ValueError, RuntimeError) as exc:
+        parser.exit(1, f"Falha ao enviar alerta de backup ({type(exc).__name__}).\n")
     print("Teste do canal de alertas de backup enviado." if args.test else "Alerta de falha de backup enviado.")
     return 0
 

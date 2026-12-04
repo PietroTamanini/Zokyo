@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -230,9 +231,82 @@ def test_configuration_entry_routes_redirect_by_actor(env):
     assert env.platform.get("/configuracoes/notificacoes").location == "/platform"
     assert post(env.platform, "/configuracoes/salvar", data={"nome_empresa": "X"}).location == "/platform"
     tenant = tenant_client(env.app)
-    assert tenant.get("/configuracoes").location == "/app"
+    assert tenant.get("/configuracoes", follow_redirects=True).status_code == 200
     anonymous = env.app.test_client().get("/configuracoes")
     assert anonymous.status_code == 302 and "/login" in anonymous.location
+
+
+def test_company_admin_edits_only_own_profile(env):
+    from app.models import Configuracao
+
+    with env.app.app_context():
+        Configuracao.get(2).nome_empresa = "Outra empresa"
+        viewer_user = Usuario(
+            organization_id=1, nome="Consulta", email="consulta-b2@example.test",
+            nivel="consulta", ativo=True, senha_hash="unused",
+        )
+        db.session.add(viewer_user)
+        db.session.commit()
+        viewer_id = viewer_user.id
+
+    tenant = tenant_client(env.app)
+    assert b"Dados da empresa" in tenant.get("/app").data
+    response = post(tenant, "/configuracoes/salvar", data={
+        "nome_empresa": "Novo nome", "organization_id": 2,
+    })
+    assert response.status_code == 302
+    assert response.location == "/emitente"
+    assert b"Novo nome" in tenant.get(response.location).data
+    assert tenant.get("/platform/companies/2/settings").status_code == 404
+
+    viewer = tenant_client(env.app, user_id=viewer_id, nivel="consulta")
+    assert b"Dados da empresa" not in viewer.get("/app").data
+    assert viewer.get("/emitente").status_code in (302, 403)
+    assert post(viewer, "/configuracoes/salvar", data={"nome_empresa": "Bloqueado"}).status_code in (302, 403)
+    with env.app.app_context():
+        assert Configuracao.get(1).nome_empresa == "Novo nome"
+        assert Configuracao.get(2).nome_empresa == "Outra empresa"
+
+
+def test_company_logo_accepts_image_upload_and_keeps_current_logo_on_other_edits(env):
+    from PIL import Image
+
+    from app.models import Configuracao
+
+    tenant = tenant_client(env.app)
+    form = tenant.get("/emitente").data
+    assert b'enctype="multipart/form-data"' in form
+    assert b'type="file" name="logo"' in form
+    assert b'name="logo_url"' not in form
+    image = io.BytesIO()
+    source = Image.new("RGB", (80, 40), "blue")
+    exif = source.getexif()
+    exif[270] = "private-image-description"
+    source.save(image, format="JPEG", exif=exif)
+    image.seek(0)
+    post(tenant, "/configuracoes/salvar", data={"nome_empresa": "Marca", "logo": (image, "marca.jpg")})
+    with env.app.app_context():
+        url = Configuracao.get(1).logo_url
+        assert url.startswith("/logos-empresa/1/")
+    served = env.app.test_client().get(url)
+    assert served.status_code == 200 and served.mimetype == "image/png"
+    with Image.open(io.BytesIO(served.data)) as logo:
+        assert logo.size == (80, 40)
+        assert not logo.getexif()
+    assert b"private-image-description" not in served.data
+
+    for rejected in (
+        {"logo_url": "https://example.test/marca.png"},
+        {"logo": (io.BytesIO(b"<svg/>"), "marca.png", "image/png")},
+    ):
+        post(tenant, "/configuracoes/salvar", data={"nome_empresa": "Inválido", **rejected})
+        with env.app.app_context():
+            assert Configuracao.get(1).nome_empresa == "Marca"
+            assert Configuracao.get(1).logo_url == url
+    post(tenant, "/configuracoes/salvar", data={"nome_empresa": "Nome atualizado"})
+    with env.app.app_context():
+        assert Configuracao.get(1).nome_empresa == "Nome atualizado"
+        assert Configuracao.get(1).logo_url == url
 
 
 def test_configuration_entry_fails_closed_without_session_guard(env):

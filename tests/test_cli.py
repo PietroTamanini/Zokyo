@@ -45,6 +45,14 @@ def test_production_check_cli_aprova_env_completo():
     assert "Prontidao de producao aprovada." in result.output
 
 
+def test_production_check_reprova_autenticacao_smtp_sem_starttls():
+    app = create_app("development")
+    env = {**_production_check_env(), "SMTP_USERNAME": "monitor", "SMTP_STARTTLS": "false"}
+    result = app.test_cli_runner().invoke(args=["production-check"], env=env)
+    assert result.exit_code != 0
+    assert "SMTP_STARTTLS" in result.output
+
+
 def test_production_check_cli_reprova_env_incompleto():
     app = create_app("development")
     result = app.test_cli_runner().invoke(args=["production-check"], env={"FLASK_ENV": "production"})

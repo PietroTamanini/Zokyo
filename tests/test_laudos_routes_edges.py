@@ -183,8 +183,11 @@ def test_rotas_laudos_cobrem_listagem_templates_crud_fotos_pdf_e_cancelamento(mo
         db.session.commit()
         second_id = second.id
 
-    assert browser.get(f"/laudos/fotos/{foto_id}").status_code == 200
-    assert browser.get(f"/laudos/fotos/{foto_id}?thumbnail=1").status_code == 200
+    original_photo = browser.get(f"/laudos/fotos/{foto_id}")
+    assert original_photo.status_code == 200 and original_photo.mimetype == "image/png"
+    thumbnail = browser.get(f"/laudos/fotos/{foto_id}?thumbnail=1")
+    assert thumbnail.status_code == 200 and thumbnail.mimetype == "image/jpeg"
+    assert thumbnail.cache_control.private and thumbnail.cache_control.no_store
     thumb.unlink()
     assert browser.get(f"/laudos/fotos/{foto_id}?thumbnail=1").status_code == 404
     storage.unlink()
@@ -278,7 +281,27 @@ def test_rotas_laudos_cobrem_listagem_templates_crud_fotos_pdf_e_cancelamento(mo
         laudo.cancelado_em = None
         db.session.commit()
     assert browser.get(f"/laudos/{ids['finalized']}/comprovante-cancelamento.pdf").status_code == 302
-    assert browser.get("/laudos/verificar/verify-token").status_code == 200
+    verified = app.test_client().get("/laudos/verificar/verify-token")
+    assert verified.status_code == 200
+    assert verified.cache_control.private and verified.cache_control.no_store
+    assert verified.headers["Referrer-Policy"] == "no-referrer"
+    assert "noindex" in verified.headers["X-Robots-Tag"]
+    oversized_token = app.test_client().get("/laudos/verificar/" + "a" * 81)
+    assert oversized_token.status_code == 404 and oversized_token.cache_control.no_store
+    with app.app_context():
+        laudo = LaudoTecnico.query.filter_by(verification_token="verify-token").one()
+        laudo.status = "draft"
+        db.session.commit()
+    assert app.test_client().get("/laudos/verificar/verify-token").status_code == 404
+    with app.app_context():
+        laudo = LaudoTecnico.query.filter_by(verification_token="verify-token").one()
+        laudo.status = "cancelled"
+        laudo.motivo_cancelamento = "private-cancellation-reason"
+        db.session.commit()
+    cancelled = app.test_client().get("/laudos/verificar/verify-token")
+    assert cancelled.status_code == 200
+    assert b"Documento cancelado" in cancelled.data
+    assert b"private-cancellation-reason" not in cancelled.data
     app.config["REPORTS_PUBLIC_VERIFICATION"] = False
     assert browser.get("/laudos/verificar/verify-token").status_code == 404
 

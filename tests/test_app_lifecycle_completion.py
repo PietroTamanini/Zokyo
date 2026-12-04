@@ -89,7 +89,21 @@ def test_static_rate_limit_and_cache_contract(env):
     app.config["RATE_LIMIT_ENABLED"] = True
     response = client.get("/static/css/errors.css")
     assert response.status_code == 200
-    assert response.headers["Cache-Control"] == "public, max-age=86400"
+    assert response.headers["Cache-Control"] == "public, no-cache"
+    conditional = client.get("/static/css/errors.css", headers={"If-None-Match": response.headers["ETag"]})
+    assert conditional.status_code == 304
+    assert conditional.headers["Cache-Control"] == "public, no-cache"
+    assert client.get("/static/img/zokyo-logo.svg").headers["Cache-Control"] == "public, max-age=86400"
+
+
+def test_authenticated_files_and_auth_forms_are_not_cacheable(env):
+    app, client, order_id = env
+    document = client.get(f"/os/imprimir/{order_id}")
+    assert document.status_code == 200
+    assert document.cache_control.private and document.cache_control.no_store
+    assert not document.cache_control.public
+    login = app.test_client().get("/login")
+    assert login.cache_control.private and login.cache_control.no_store
 
 
 def test_unmatched_route_guards_and_global_limit_short_circuit(env, monkeypatch):
@@ -113,6 +127,15 @@ def test_audit_cli_clean_and_inconsistent_results(env, monkeypatch, tmp_path):
     assert clean.exit_code == 0 and json.loads(clean.output)["errors"] == []
     checked = runner.invoke(args=["audit-verify", "--anchor-dir", str(tmp_path)])
     assert checked.exit_code == 0
+    assert list(tmp_path.iterdir()) == []
+    missing_directory = runner.invoke(args=["audit-verify", "--publish-anchor"])
+    assert missing_directory.exit_code == 2
+    published = runner.invoke(args=["audit-verify", "--anchor-dir", str(tmp_path), "--publish-anchor"])
+    assert published.exit_code == 0, published.output
+    anchor_file, = tmp_path.glob("*.audit-anchor.json")
+    anchor = json.loads(anchor_file.read_text(encoding="utf-8"))
+    assert anchor["head_hash"] == json.loads(clean.output)["head_hash"]
+    assert json.loads(published.output) == json.loads(clean.output)
     missing_confirmation = runner.invoke(args=["audit-backfill"])
     assert missing_confirmation.exit_code != 0 and "--confirm" in missing_confirmation.output
     assert runner.invoke(args=["audit-backfill", "--confirm"]).exit_code == 0

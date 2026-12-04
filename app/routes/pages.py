@@ -30,6 +30,7 @@ from flask import (
     current_app,
     flash,
     g,
+    has_request_context,
     jsonify,
     make_response,
     redirect,
@@ -44,6 +45,7 @@ from sqlalchemy import case, func, text
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.extensions import db
+from app.models.ordem_servico import parse_warranty_days
 from app.models import (
     LAUDO_STATUS_LABELS,
     LAUDO_TIPOS_LABELS,
@@ -72,7 +74,7 @@ from app.models import (
     registrar,
 )
 from app.models.ordem_servico import STATUS_OS, STATUS_OS_LABELS
-from app.routes.configuracoes import configuration_page_required
+from app.routes.configuracoes import company_profile_required
 from app.services.billing import assert_limit, assert_write_allowed
 from app.services.collection_notifications import queue_collection_event
 from app.services.customer_feedback import feedback_already_received
@@ -81,13 +83,12 @@ from app.services.executive_dashboard import executive_financial_summary, operat
 from app.services.finance import create_installments
 from app.services.financial_analytics import (
     _period_date_range,
-    average_attendance_time,
     most_used_parts_for_period,
     order_financial_snapshot,
-    period_financial_summary,
+    period_transaction_totals,
 )
 from app.services.inventory import record_movement
-from app.services.natural_search import order_search_intent
+from app.services.natural_search import customer_city, operational_module, order_search_intent, search_module
 from app.services.order_assignment import assign_open_orders, auto_assign_open_orders
 from app.services.purchase_requests import (
     create_purchase_request,
@@ -97,8 +98,9 @@ from app.services.purchase_requests import (
 from app.services.stock_location import filter_location, location_values
 from app.services.technician_profiles import resolve_active_technician_id
 from app.utils.auth import nivel_required, page_nivel_required, platform_controlled_page_required
+from app.utils.spreadsheet import safe_spreadsheet_text
 from app.utils.blind_index import blind_index
-from app.utils.permissions import KNOWN_PERMISSIONS, ROLE_PERMISSIONS, has_permission
+from app.utils.permissions import KNOWN_PERMISSIONS, ROLE_PERMISSIONS, has_permission, permission_required
 from app.utils.sanitizers import sanitize_cep, sanitize_cpf_cnpj, sanitize_email, sanitize_phone, sanitize_text
 from app.utils.security import gerar_uuid_filename, validar_upload
 from app.utils.validators import validar_cep, validar_cpf_cnpj, validar_email, validar_telefone, validar_uf
@@ -491,9 +493,22 @@ _FOTO_MIMES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _FOTO_EXTS = {"jpg", "jpeg", "png", "webp", "gif"}
 
 
+@pages_bp.teardown_request
+def _close_normalized_photo_streams(_error):
+    for stream in g.pop("normalized_photo_streams", ()):
+        stream.close()
+
+
 def _validar_fotos(files):
+    from tempfile import SpooledTemporaryFile
+
+    from PIL import Image, ImageOps
+    from werkzeug.datastructures import FileStorage
+    from app.utils.security import MAX_UPLOAD_BYTES
+
     fotos = [f for f in files if f and f.filename]
     erros = []
+    fotos_validas = []
     if not fotos:
         return fotos, ["Adicione pelo menos uma foto da coleta."]
     if len(fotos) > 12:
@@ -505,14 +520,38 @@ def _validar_fotos(files):
         foto.stream.seek(0, 2)
         tamanho = foto.stream.tell()
         foto.stream.seek(0)
-        erros.extend(validar_upload(original, foto.mimetype, tamanho))
+        erros_arquivo = validar_upload(original, foto.mimetype, tamanho)
+        erros.extend(erros_arquivo)
         if ext not in _FOTO_EXTS or foto.mimetype not in _FOTO_MIMES:
             erros.append(f"{original}: apenas fotos JPG, PNG, WEBP ou GIF são aceitas.")
-    return fotos, erros
+            continue
+        if erros_arquivo:
+            continue
+        formato = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "gif": "GIF"}[ext]
+        conteudo = SpooledTemporaryFile(max_size=512 * 1024)
+        try:
+            with Image.open(foto.stream, formats=[formato]) as imagem:
+                if max(imagem.size) > 4096 or Image.MIME.get(imagem.format) != foto.mimetype:
+                    raise ValueError
+                limpa = ImageOps.exif_transpose(imagem).convert("RGB" if formato == "JPEG" else "RGBA")
+                limpa.info.clear()
+                limpa.save(conteudo, format=formato)
+            if conteudo.tell() > MAX_UPLOAD_BYTES:
+                raise ValueError
+            conteudo.seek(0)
+            if has_request_context():
+                g.setdefault("normalized_photo_streams", []).append(conteudo)
+            fotos_validas.append(FileStorage(conteudo, filename=original, content_type=foto.mimetype))
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            conteudo.close()
+            erros.append(f"{original}: imagem inválida, incompatível com a extensão ou acima do limite.")
+    return fotos_validas, erros
 
 
 def _salvar_fotos_os(os_obj, coleta, fotos):
     from app.services.billing import assert_storage_limit
+    from app.services.object_storage import enabled, put
+
     total_incoming = 0
     for foto in fotos:
         foto.stream.seek(0, 2)
@@ -522,6 +561,7 @@ def _salvar_fotos_os(os_obj, coleta, fotos):
     base = Path(current_app.instance_path) / "uploads" / "os_fotos" / f"os_{os_obj.id:04d}"
     base.mkdir(parents=True, exist_ok=True)
     registros = []
+    mirror_to_object_storage = enabled()
     for foto in fotos:
         original = foto.filename or "foto"
         ext = original.rsplit(".", 1)[-1].lower() if "." in original else "jpg"
@@ -529,8 +569,9 @@ def _salvar_fotos_os(os_obj, coleta, fotos):
         destino = base / filename
         foto.save(destino)
         rel = Path("os_fotos") / f"os_{os_obj.id:04d}" / filename
-        from app.services.object_storage import put
-        put(rel.as_posix(), destino.read_bytes(), foto.mimetype or "application/octet-stream")
+        if mirror_to_object_storage:
+            with destino.open("rb") as stream:
+                put(rel.as_posix(), stream, foto.mimetype or "application/octet-stream")
         registros.append(OSFoto(
             os_id=os_obj.id,
             coleta_id=coleta.id if coleta else None,
@@ -755,56 +796,45 @@ def _caixa_expression():
 @login_required
 def dashboard():
     period = request.args.get("period", "this_month")
-    cfg  = Configuracao.get()
+    cfg = Configuracao.get()
+    g.cfg = cfg
     now = datetime.now(timezone.utc)
-    hoje = now.replace(tzinfo=None)
     agora_db = now.replace(tzinfo=None)
-    dia_inicio = agora_db.replace(hour=0, minute=0, second=0, microsecond=0)
-    dia_fim = dia_inicio + timedelta(days=1)
-    start, end = _period_date_range(request.args.get("period", "this_month"), now)
+    start, end = _period_date_range(period, now)
+    user = g.current_user
+    dashboard_finance = has_permission(user, "financeiro.view")
+    dashboard_stock = has_permission(user, "estoque.view")
+    open_order_filter = (OrdemServico.deletado_em.is_(None), OrdemServico.baixada_em.is_(None))
+    pipeline_counts = dict.fromkeys(STATUS_OS, 0)
+    os_abertas = os_atrasadas = 0
+    for status, total, atrasadas in db.session.query(
+        OrdemServico.status,
+        func.count(OrdemServico.id),
+        func.count(case((OrdemServico.data_prev < agora_db, 1))),
+    ).filter(*open_order_filter).group_by(OrdemServico.status):
+        pipeline_counts[status] = total
+        if status is not None and status not in {"entregue", "cancelado"}:
+            os_abertas += total
+            if status != "pronto":
+                os_atrasadas += atrasadas
+    os_prontas = pipeline_counts.get("pronto", 0)
+    os_aprovacao = pipeline_counts.get("aguardando_aprovacao", 0)
 
-    open_order_filter = (
-        OrdemServico.deletado_em.is_(None),
-        OrdemServico.baixada_em.is_(None),
-    )
-    order_counts = db.session.query(
-        func.count(case((~OrdemServico.status.in_(["entregue", "cancelado"]), 1))).label("abertas"),
-        func.count(case((OrdemServico.status == "pronto", 1))).label("prontas"),
-        func.count(case((
-            (OrdemServico.data_prev < agora_db)
-            & ~OrdemServico.status.in_(["entregue", "cancelado", "pronto"]),
-            1,
-        ))).label("atrasadas"),
-        func.count(case((OrdemServico.status == "aguardando_aprovacao", 1))).label("aprovacao"),
-    ).filter(*open_order_filter).one()
-    os_abertas = int(order_counts.abertas or 0)
-    os_prontas = int(order_counts.prontas or 0)
-    os_atrasadas = int(order_counts.atrasadas or 0)
-    os_aprovacao = int(order_counts.aprovacao or 0)
-    finance = period_financial_summary(g.organization_id or 1, start, end)
-    receitas_mes = finance["receitas"]
-    despesas_mes = finance["despesas"]
-    lucro_bruto = finance["lucro_bruto"]
-    margem = finance["margem"]
-    a_receber = finance["a_receber"]
-
-    vendas_dia = float(db.session.query(
-        _coalesce_sum(case((
-            (Transacao.tipo == "receita")
-            & (Transacao.status == "pago")
-            & (Transacao.criado_em >= dia_inicio)
-            & (Transacao.criado_em < dia_fim),
-            Transacao.valor,
-        ), else_=0))
-    ).scalar() or 0)
-
+    finance = period_transaction_totals(g.organization_id or 1, start, end) if dashboard_finance else {}
+    receitas_mes = round(finance.get("receitas", 0), 2)
+    despesas_mes = round(finance.get("despesas", 0), 2)
     caixa = receitas_mes - despesas_mes
+    vendas_dia = 0
+    if dashboard_finance:
+        dia_inicio = agora_db.replace(hour=0, minute=0, second=0, microsecond=0)
+        vendas_dia = float(db.session.query(_coalesce_sum(Transacao.valor)).filter(
+            Transacao.tipo == "receita", Transacao.status == "pago",
+            Transacao.criado_em >= dia_inicio,
+            Transacao.criado_em < dia_inicio + timedelta(days=1),
+        ).scalar() or 0)
 
-    estoque_critico    = _pecas_ativas_query().filter(
-        Peca.quantidade <= Peca.estoque_minimo).count()
     priorities = operational_priorities(g.organization_id, now)
-    os_paradas = priorities["stalled_count"]
-    dashboard_finance = has_permission(db.session.get(Usuario, session.get("usuario_id")), "financeiro.view")
+    estoque_critico = priorities["critical_count"]
     executive = executive_financial_summary(g.organization_id, start, end, now) if dashboard_finance else None
 
     alertas = []
@@ -821,41 +851,18 @@ def dashboard():
         alertas.append({"tipo": "green", "icone": "i-check",
                         "msg": f"{os_prontas} equipamento(s) pronto(s) para retirada"})
 
-    prazo = hoje + timedelta(days=cfg.alerta_vencimento_dias or 5)
-    vencendo = Transacao.query.filter(
-        Transacao.status == "pendente",
-        Transacao.data_vencimento <= prazo.replace(tzinfo=None)
-    ).count()
-    if dashboard_finance and vencendo > 0:
-        alertas.append({"tipo": "amber", "icone": "i-calendar",
-                        "msg": f"{vencendo} transação(ões) vencendo em breve"})
+    if dashboard_finance:
+        prazo = agora_db + timedelta(days=cfg.alerta_vencimento_dias or 5)
+        vencendo = Transacao.query.filter(
+            Transacao.status == "pendente", Transacao.data_vencimento <= prazo,
+        ).count()
+        if vencendo:
+            alertas.append({"tipo": "amber", "icone": "i-calendar",
+                            "msg": f"{vencendo} transa\u00e7\u00e3o(\u00f5es) vencendo em breve"})
 
     pct_meta = 0
-    if cfg.meta_receita_mensal and cfg.meta_receita_mensal > 0:
-        pct_meta = min(100, round(
-            (receitas_mes / cfg.meta_receita_mensal) * 100, 1))
-
-    pipeline_counts = {st: 0 for st in STATUS_OS}
-    pipeline_counts.update({
-        status: int(total or 0)
-        for status, total in db.session.query(OrdemServico.status, func.count(OrdemServico.id))
-        .filter(*open_order_filter)
-        .group_by(OrdemServico.status)
-        .all()
-    })
-
-    time_rows = db.session.query(
-        OrdemServico.status, OrdemServico.data_entrada,
-        OrdemServico.baixada_em, OrdemServico.data_prev,
-    ).filter(
-        *open_order_filter,
-        OrdemServico.status.in_(["entregue", "pronto", "cancelado"]),
-    ).all()
-    tm = average_attendance_time(time_rows, now)
-    dias_medio = tm["dias_medio"]
-    os_com_tempo = tm["total"]
-
-    servicos_top = most_used_parts_for_period(g.organization_id, start, end, limit=5)
+    if dashboard_finance and cfg.meta_receita_mensal and cfg.meta_receita_mensal > 0:
+        pct_meta = min(100, round((receitas_mes / cfg.meta_receita_mensal) * 100, 1))
 
     ultimas_os = (OrdemServico.query
                   .filter(OrdemServico.deletado_em.is_(None))
@@ -864,42 +871,31 @@ def dashboard():
                   .order_by(OrdemServico.data_entrada.desc())
                   .limit(8).all())
 
-    tour_user = db.session.get(
-        Usuario, session.get("usuario_id"), execution_options={"include_all_tenants": True}
-    )
-    return render_template("pages/dashboard.html",
+    return render_template(
+        "pages/dashboard.html",
         active="dashboard",
-        start_product_tour=(request.args.get("tour") == "1" or not tour_user.dashboard_tour_seen or tour_user.dashboard_tour_auto),
+        start_product_tour=(request.args.get("tour") == "1" or not user.dashboard_tour_seen or user.dashboard_tour_auto),
         dashboard_finance=dashboard_finance, executive=executive, priorities=priorities,
-        maintenance_due_count=maintenance_due(g.organization_id).count(),
-        stock_expiry=stock_expiry(g.organization_id, now),
-        hoje=now.strftime("%A, %d de %B de %Y"),
+        maintenance_due_count=maintenance_due(g.organization_id).count() if has_permission(user, "clientes.view") else 0,
+        stock_expiry=stock_expiry(g.organization_id, now) if dashboard_stock else None,
         period=period,
-        periodos_disponiveis=["hoje", "this_month", "last_month", "this_quarter", "last_quarter", "this_year", "last_year"],
         os_abertas=os_abertas, os_prontas=os_prontas,
         os_atrasadas=os_atrasadas, os_aprovacao=os_aprovacao,
-        os_paradas=os_paradas,
+        os_paradas=priorities["stalled_count"],
         coletas_abertas=ColetaAgendada.query.filter(
             ColetaAgendada.status.in_(["agendada", "em_coleta"])
         ).count(),
         receitas_mes=receitas_mes, despesas_mes=despesas_mes,
-        lucro_bruto=lucro_bruto, margem=margem,
-        saldo_mes=receitas_mes - despesas_mes, vendas_dia=vendas_dia,
-        a_receber=a_receber, a_pagar=finance.get("a_pagar", 0), caixa=caixa,
+        saldo_mes=caixa, vendas_dia=vendas_dia,
+        a_receber=round(finance.get("a_receber", 0), 2),
+        a_pagar=round(finance.get("a_pagar", 0), 2), caixa=caixa,
         total_clientes=Cliente.query.filter_by(ativo=True).count(),
-        total_fornecedores=Fornecedor.query.filter_by(ativo=True).count(),
-        total_usuarios=Usuario.query.filter_by(ativo=True).count(),
         total_pecas=_pecas_ativas_query().count(),
         estoque_critico=estoque_critico,
-        valor_estoque=float(db.session.query(
-            _coalesce_sum(Peca.custo * Peca.quantidade)
-        ).filter(Peca.ativo.is_(True), Peca.deletado_em.is_(None)).scalar() or 0),
-        total_transacoes=int(db.session.query(func.count(Transacao.id)).scalar() or 0),
         alertas=alertas, pct_meta=pct_meta,
         pipeline_counts=pipeline_counts,
         ultimas_os=ultimas_os, status_map=STATUS_MAP,
-        dias_medio=dias_medio, os_com_tempo=os_com_tempo,
-        servicos_top=servicos_top,
+        servicos_top=most_used_parts_for_period(g.organization_id, start, end, limit=5) if dashboard_stock else [],
     )
 
 
@@ -960,11 +956,15 @@ def zokyo_verificar_login():
 @login_required
 def zokyo_pesquisar():
     termo = request.args.get("termo") or request.args.get("q") or ""
-    q = sanitize_text(termo, max_length=120).strip()
-    digitos = "".join(ch for ch in q if ch.isdigit())
+    search = sanitize_text(termo, max_length=120).strip()
+    scope, q = search_module(search)
+    city = customer_city(q) if scope is None else None
+    operation = operational_module(q) if scope is None else None
+    scope = "clientes.view" if city else scope or operation
+    digitos = "".join(ch for ch in q if ch.isdecimal())
     rows = []
     usuario = db.session.get(Usuario, session.get("usuario_id"))
-    intent = order_search_intent(q) if q else None
+    intent = order_search_intent(q) if q and scope is None else None
 
     def allowed(permission):
         return has_permission(usuario, permission)
@@ -986,7 +986,7 @@ def zokyo_pesquisar():
             ordens = query.order_by(OrdemServico.data_prev.asc(), OrdemServico.data_entrada.desc()).limit(50).all()
             rows.extend({
                 "tipo": "OS",
-                "codigo": f"OS{item.id:04d}",
+                "codigo": f"OS{item.codigo_os}",
                 "nome": item.cliente.nome if item.cliente else "-",
                 "detalhe": " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part) or "-",
                 "acao": "Abrir",
@@ -994,21 +994,24 @@ def zokyo_pesquisar():
             } for item in ordens)
         elif not intent:
             def add_results(permission, query_factory, serializer):
-                if allowed(permission):
+                if (scope is None or scope == permission) and allowed(permission):
                     rows.extend(serializer(item) for item in query_factory())
 
             cliente_filters = [_ilike(Cliente.nome, q), _ilike(Cliente.telefone, q), _ilike(Cliente.email, q)]
             if digitos:
                 cliente_filters.extend([Cliente.cpf.ilike(f"%{digitos}%"), Cliente.cnpj.ilike(f"%{digitos}%"), Cliente.telefone.ilike(f"%{digitos}%")])
-            add_results("clientes.view", lambda: Cliente.query.filter(db.or_(*cliente_filters)).order_by(Cliente.nome).limit(10).all(), lambda item: {
+            client_filter = Cliente.cidade.ilike(_escape_like(city), escape="\\") if city else db.or_(*cliente_filters)
+            add_results("clientes.view", lambda: Cliente.query.filter(client_filter).order_by(Cliente.nome).limit(10).all(), lambda item: {
                 "tipo": "Cliente", "codigo": f"C{item.id:04d}", "nome": item.nome,
                 "detalhe": item.documento or item.telefone or item.email or "-", "acao": "Abrir",
                 "acao_url": url_for("pages.clientes", q=item.nome),
             })
 
-            add_results("estoque.view", lambda: _pecas_ativas_query().filter(db.or_(
+            part_filter = Peca.quantidade <= Peca.estoque_minimo if operation == "estoque.view" else db.or_(
                 _ilike(Peca.nome, q), _ilike(Peca.codigo, q), _ilike(Peca.categoria, q), _ilike(Peca.localizacao, q),
-            )).order_by(Peca.nome).limit(10).all(), lambda item: {
+            )
+            add_results("estoque.view", lambda: _pecas_ativas_query().filter(part_filter)
+                        .order_by(Peca.nome).limit(10).all(), lambda item: {
                 "tipo": "Produto", "codigo": item.codigo or f"P{item.id:04d}", "nome": item.nome,
                 "detalhe": item.categoria or item.localizacao or "-", "acao": "Abrir",
                 "acao_url": url_for("pages.estoque", q=item.nome),
@@ -1021,11 +1024,20 @@ def zokyo_pesquisar():
                 _ilike(OrdemServico.solucao, q), _ilike(OrdemServico.observacoes, q),
             ]
             if digitos:
-                os_filters.extend([OrdemServico.numero == int(digitos), Cliente.cpf.ilike(f"%{digitos}%"), Cliente.cnpj.ilike(f"%{digitos}%"), Cliente.telefone.ilike(f"%{digitos}%")])
+                numero = int(digitos)
+                if 0 < numero <= 2_147_483_647:
+                    os_filters.append(db.or_(
+                        OrdemServico.numero == numero,
+                        db.and_(
+                            OrdemServico.numero.is_(None) | (OrdemServico.numero == 0),
+                            OrdemServico.id == numero,
+                        ),
+                    ))
+                os_filters.extend([Cliente.cpf.ilike(f"%{digitos}%"), Cliente.cnpj.ilike(f"%{digitos}%"), Cliente.telefone.ilike(f"%{digitos}%")])
             add_results("os.view", lambda: OrdemServico.query.join(Cliente).filter(
                 OrdemServico.deletado_em.is_(None), db.or_(*os_filters),
             ).order_by(OrdemServico.data_entrada.desc()).limit(10).all(), lambda item: {
-                "tipo": "OS", "codigo": f"OS{item.id:04d}", "nome": item.cliente.nome if item.cliente else "-",
+                "tipo": "OS", "codigo": f"OS{item.codigo_os}", "nome": item.cliente.nome if item.cliente else "-",
                 "detalhe": " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part) or "-",
                 "acao": "Abrir", "acao_url": url_for("pages.os_detalhe", id=item.id),
             })
@@ -1063,10 +1075,16 @@ def zokyo_pesquisar():
                 "acao_url": url_for("laudos.detalhe", id=item.id),
             })
 
-            add_results("financeiro.view", lambda: Transacao.query.filter(db.or_(
+            finance_filter = db.and_(
+                Transacao.tipo == "receita",
+                Transacao.status == "pendente",
+                Transacao.data_vencimento < _now_db(),
+            ) if operation == "financeiro.view" else db.or_(
                 _ilike(Transacao.descricao, q), _ilike(Transacao.categoria, q),
                 _ilike(Transacao.forma_pagamento, q), _ilike(Transacao.conciliacao_ref, q),
-            )).order_by(Transacao.criado_em.desc()).limit(8).all(), lambda item: {
+            )
+            add_results("financeiro.view", lambda: Transacao.query.filter(finance_filter)
+                        .order_by(Transacao.criado_em.desc()).limit(8).all(), lambda item: {
                 "tipo": "Financeiro", "codigo": f"L{item.id:04d}", "nome": item.descricao,
                 "detalhe": f"{item.tipo} / {item.status}", "acao": "Abrir",
                 "acao_url": url_for("pages.financeiro", q=item.descricao),
@@ -1079,7 +1097,7 @@ def zokyo_pesquisar():
         breadcrumb="Pesquisa",
         subtitle=(f"Filtro reconhecido: {intent['label']}." if intent else "Busca por texto ou por frase: OS atrasadas, OS prontas para retirada, OS em reparo ou OS aguardando aprovação."),
         empty="Informe um termo para pesquisar." if not q else "Nenhum resultado encontrado.",
-        search=q,
+        search=search,
         search_name="termo",
         search_placeholder="Buscar cliente, OS, serial, peça, serviço, laudo ou lançamento",
         add_label=None,
@@ -1143,7 +1161,7 @@ def zokyo_mine_os():
 @pages_bp.route("/mine/detalhesOs/<int:id>")
 @login_required
 def zokyo_mine_visualizar_os(id):
-    return redirect(request.form.get("next") or url_for("pages.os_detalhe", id=id))
+    return redirect(url_for("pages.os_detalhe", id=id))
 
 
 @pages_bp.route("/os/<int:id>/retorno-garantia", methods=["POST"])
@@ -1247,12 +1265,12 @@ def zokyo_mine_resetar_senha():
 @pages_bp.route("/zokyo/emitente")
 @pages_bp.route("/configurar")
 @pages_bp.route("/emitente")
-@configuration_page_required
+@company_profile_required
 def zokyo_configurar():
     return render_template(
         "pages/zokyo_configuracao.html",
         active="configuracoes",
-        cfg=Configuracao.get(),
+        cfg=Configuracao.get(g.organization_id),
         title="Configurar Sistema" if request.path.endswith("/configurar") else "Emitente",
     )
 
@@ -1263,14 +1281,14 @@ def zokyo_configurar():
 @pages_bp.route("/cadastrarEmitente", methods=["GET", "POST"])
 @pages_bp.route("/editarEmitente", methods=["GET", "POST"])
 @pages_bp.route("/editarLogo", methods=["GET", "POST"])
-@configuration_page_required
+@company_profile_required
 def zokyo_emitente_alias():
     if request.method == "POST":
         return redirect(url_for("configuracoes.salvar"), code=307)
     return render_template(
         "pages/zokyo_configuracao.html",
         active="configuracoes",
-        cfg=Configuracao.get(),
+        cfg=Configuracao.get(g.organization_id),
         title="Emitente",
     )
 
@@ -1448,38 +1466,39 @@ def zokyo_auditoria_clean():
 @login_required
 def zokyo_relatorios_alias():
     tipo = request.path.rsplit("/", 1)[-1].replace("Rapid", "")
+    user = g.current_user
+    if not has_permission(user, "relatorios.export"):
+        abort(403)
+    if tipo in {"vendas", "financeiro", "receitasBrutasMei", "receitasBrutas"} and not has_permission(user, "financeiro.view"):
+        abort(403)
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";")
-
-    def cell(value):
-        text = str(value or "")
-        return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
     if tipo == "clientes":
         writer.writerow(["ID", "Nome", "Telefone", "Email", "Cidade", "UF", "Ativo"])
         for item in Cliente.query.order_by(Cliente.nome).all():
-            writer.writerow([item.id, cell(item.nome), cell(item.telefone), cell(item.email), cell(item.cidade), cell(item.uf), "Sim" if item.ativo else "Não"])
+            writer.writerow([item.id, safe_spreadsheet_text(item.nome), safe_spreadsheet_text(item.telefone), safe_spreadsheet_text(item.email), safe_spreadsheet_text(item.cidade), safe_spreadsheet_text(item.uf), "Sim" if item.ativo else "Não"])
     elif tipo in {"produtos", "sku"}:
         writer.writerow(["ID", "Código", "Produto", "Categoria", "Localização", "Quantidade", "Custo", "Preço venda", "Corredor", "Prateleira", "Posição"])
         for item in _pecas_ativas_query().order_by(Peca.nome).all():
-            writer.writerow([item.id, cell(item.codigo), cell(item.nome), cell(item.categoria), cell(item.localizacao), item.quantidade, f"{float(item.custo or 0):.2f}", f"{item.preco_venda:.2f}", cell(item.corredor), cell(item.prateleira), cell(item.posicao)])
+            writer.writerow([item.id, safe_spreadsheet_text(item.codigo), safe_spreadsheet_text(item.nome), safe_spreadsheet_text(item.categoria), safe_spreadsheet_text(item.localizacao), item.quantidade, f"{float(item.custo or 0):.2f}", f"{item.preco_venda:.2f}", safe_spreadsheet_text(item.corredor), safe_spreadsheet_text(item.prateleira), safe_spreadsheet_text(item.posicao)])
     elif tipo == "servicos":
         writer.writerow(["ID", "Tipo aparelho", "Sintoma", "Causa", "Solucao"])
         for item in _servicos_ativos_query().order_by(DefeitoPadrao.tipo_aparelho, DefeitoPadrao.sintoma).all():
-            writer.writerow([item.id, cell(item.tipo_aparelho), cell(item.sintoma), cell(item.causa), cell(item.solucao)])
+            writer.writerow([item.id, safe_spreadsheet_text(item.tipo_aparelho), safe_spreadsheet_text(item.sintoma), safe_spreadsheet_text(item.causa), safe_spreadsheet_text(item.solucao)])
     elif tipo == "os":
         writer.writerow(["OS", "Cliente", "Equipamento", "Status", "Técnico", "Entrada", "Total"])
         ordens = OrdemServico.query.filter(OrdemServico.deletado_em.is_(None)).options(joinedload(OrdemServico.cliente)).order_by(OrdemServico.data_entrada.desc()).all()
         for item in ordens:
             equipamento = " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part)
-            writer.writerow([item.id, cell(item.cliente.nome if item.cliente else ""), cell(equipamento), cell(STATUS_MAP.get(item.status, item.status)), cell(item.tecnico_nome), item.data_entrada.strftime("%d/%m/%Y") if item.data_entrada else "", f"{item.valor_total:.2f}"])
+            writer.writerow([item.id, safe_spreadsheet_text(item.cliente.nome if item.cliente else ""), safe_spreadsheet_text(equipamento), safe_spreadsheet_text(STATUS_MAP.get(item.status, item.status)), safe_spreadsheet_text(item.tecnico_nome), item.data_entrada.strftime("%d/%m/%Y") if item.data_entrada else "", f"{item.valor_total:.2f}"])
     elif tipo in {"vendas", "financeiro", "receitasBrutasMei"}:
         writer.writerow(["ID", "Tipo", "Categoria", "Descrição", "Status", "Vencimento", "Pagamento", "Valor"])
         query = Transacao.query
         if tipo in {"vendas", "receitasBrutasMei"}:
             query = query.filter(Transacao.tipo == "receita")
         for item in query.order_by(Transacao.criado_em.desc()).all():
-            writer.writerow([item.id, cell(item.tipo), cell(item.categoria), cell(item.descricao), cell(item.status), item.data_vencimento.strftime("%d/%m/%Y") if item.data_vencimento else "", item.data_pagamento.strftime("%d/%m/%Y") if item.data_pagamento else "", f"{float(item.valor or 0):.2f}"])
+            writer.writerow([item.id, safe_spreadsheet_text(item.tipo), safe_spreadsheet_text(item.categoria), safe_spreadsheet_text(item.descricao), safe_spreadsheet_text(item.status), item.data_vencimento.strftime("%d/%m/%Y") if item.data_vencimento else "", item.data_pagamento.strftime("%d/%m/%Y") if item.data_pagamento else "", f"{float(item.valor or 0):.2f}"])
     else:
         return redirect(url_for("relatorios.index"))
 
@@ -2117,9 +2136,8 @@ def coleta_concluir_post(id):
         {item["key"] for item in _configured_attendance_options()},
         "coleta",
     )
-    garantia_dias = 90
     try:
-        garantia_dias = int(data.get("garantia_dias") or 90)
+        garantia_dias = parse_warranty_days(data.get("garantia_dias"), default=90)
     except (ValueError, TypeError):
         erros["garantia_dias"] = "Garantia invalida."
         return _render_coleta_concluir_error(coleta_obj, data, erros)
@@ -2225,7 +2243,7 @@ def os_criar():
         desconto      = float(data.get("desconto") or 0)
         horas_trabalho = float(data.get("horas_trabalho") or 0)
         custo_hora = float(data.get("custo_hora") or 0)
-        garantia_dias = int(data.get("garantia_dias") or 90)
+        garantia_dias = parse_warranty_days(data.get("garantia_dias"), default=90)
     except (ValueError, TypeError):
         flash("Valores numéricos inválidos no formulário.", "error")
         return _render_os_form_error("Erro de validacao na OS.", "geral", data)
@@ -2318,7 +2336,7 @@ def os_editar(id):
 @page_nivel_required("admin", "operacional")
 def os_atualizar(id):
     os_obj = OrdemServico.query.filter_by(id=id).filter(
-        OrdemServico.deletado_em.is_(None)).first_or_404()
+        OrdemServico.deletado_em.is_(None)).with_for_update().populate_existing().first_or_404()
     data = request.form
     ant  = os_obj.status
 
@@ -2344,7 +2362,7 @@ def os_atualizar(id):
         dc = float(data.get("desconto") or 0)
         horas_trabalho = float(data.get("horas_trabalho") or 0)
         custo_hora = float(data.get("custo_hora") or 0)
-        gd = int(data.get("garantia_dias") or 90)
+        gd = parse_warranty_days(data.get("garantia_dias"), default=90)
     except (ValueError, TypeError):
         flash("Valores numéricos inválidos.", "error")
         return _render_os_form_error("Erro de validacao na OS.", "geral", data, os_obj)
@@ -2409,20 +2427,8 @@ def os_atualizar(id):
             status_novo=os_obj.status,
         ))
         if os_obj.status == "cancelado":
-            rows = db.session.execute(
-                text(
-                    "SELECT op.peca_id, op.quantidade FROM os_pecas op "
-                    "JOIN ordens_servico o ON o.id = op.os_id "
-                    "JOIN pecas p ON p.id = op.peca_id "
-                    "WHERE op.os_id=:id AND o.organization_id=:org "
-                    "AND p.organization_id=:org"
-                ),
-                {"id": os_obj.id, "org": g.organization_id},
-            ).fetchall()
-            for row in rows:
-                part = db.session.get(Peca, row.peca_id)
-                if part:
-                    part.quantidade += row.quantidade
+            from app.services.inventory import return_consumed_order_parts
+            return_consumed_order_parts(os_obj)
 
     registrar("edicao", "os", f"OS #{os_obj.id:04d} editada")
     db.session.commit()
@@ -2868,21 +2874,29 @@ def os_restaurar(id):
 
 
 @pages_bp.route("/os/<int:id>/status", methods=["POST"])
+@pages_bp.route("/os/kanban/<int:id>/status", methods=["POST"], endpoint="os_kanban_status")
 @page_nivel_required("admin", "operacional")
 def os_status(id):
     from app.services.message_templates import render_template as render_message_template
     from app.services.notifications import enqueue_email, enqueue_whatsapp, process_notification
     from app.utils.whatsapp import mensagem_os_pronta
     os_obj  = OrdemServico.query.filter_by(id=id).filter(
-        OrdemServico.deletado_em.is_(None)).first_or_404()
+        OrdemServico.deletado_em.is_(None)).with_for_update().populate_existing().first_or_404()
     novo_st = request.form.get("status")
     antigo  = os_obj.status
     loss_risk_confirmed = False
+    kanban_url = url_for("pages.os_kanban")
+    from_kanban = request.endpoint == "pages.os_kanban_status" or request.form.get("next") == kanban_url
+    destination = kanban_url if from_kanban else url_for("pages.os_detalhe", id=id)
+    justificativa = sanitize_text(request.form.get("justificativa", ""))
+    if novo_st and novo_st != antigo and ((from_kanban and not justificativa) or len(justificativa) > 500):
+        flash("Informe uma justificativa de até 500 caracteres para alterar o status.", "error")
+        return redirect(destination)
 
     # Bug #6: rejeitar status inválido
     if novo_st and novo_st not in _configured_status_keys():
         flash(f"Status inválido: '{novo_st}'.", "error")
-        return redirect(request.form.get("next") or url_for("pages.os_detalhe", id=id))
+        return redirect(destination)
 
     if novo_st == "entregue" and antigo != "entregue":
         pagamentos_info = _os_pagamentos_info(os_obj)
@@ -2892,14 +2906,14 @@ def os_status(id):
                 "Registre o pagamento total antes de finalizar.",
                 "error",
             )
-            return redirect(request.form.get("next") or url_for("pages.os_detalhe", id=id))
+            return redirect(destination)
         financial_snapshot = order_financial_snapshot(os_obj)
         if financial_snapshot["profit"] < 0 and request.form.get("confirm_loss_risk") != "yes":
             flash(
                 "Esta OS tem risco de prejuízo. Revise custos e valores ou confirme conscientemente a entrega.",
                 "warning",
             )
-            return redirect(request.form.get("next") or url_for("pages.os_detalhe", id=id))
+            return redirect(destination)
         loss_risk_confirmed = financial_snapshot["profit"] < 0
 
     if novo_st and novo_st != antigo:
@@ -2910,25 +2924,13 @@ def os_status(id):
         db.session.add(OSHistorico(
             os_id=os_obj.id, usuario_id=session["usuario_id"],
             status_anterior=antigo, status_novo=novo_st,
+            justificativa=justificativa or None,
         ))
 
         # Cancelamento: devolve estoque
         if novo_st == "cancelado":
-            from sqlalchemy import text as sqla_text
-            rows = db.session.execute(
-                sqla_text(
-                    "SELECT op.peca_id, op.quantidade FROM os_pecas op "
-                    "JOIN ordens_servico o ON o.id = op.os_id "
-                    "JOIN pecas p ON p.id = op.peca_id "
-                    "WHERE op.os_id=:id AND o.organization_id=:org "
-                    "AND p.organization_id=:org"
-                ),
-                {"id": os_obj.id, "org": g.organization_id},
-            ).fetchall()
-            for row in rows:
-                p = db.session.get(Peca, row.peca_id)
-                if p:
-                    p.quantidade += row.quantidade
+            from app.services.inventory import return_consumed_order_parts
+            return_consumed_order_parts(os_obj)
 
         registrar("status", "os",
                   f"OS #{os_obj.id:04d}: {antigo} → {novo_st}",
@@ -2986,7 +2988,7 @@ def os_status(id):
                 )
                 notification = process_notification(notification.id)
                 resultado = notification.payload.get("last_result", {})
-                if resultado["sucesso"]:
+                if resultado.get("sucesso"):
                     flash("Status atualizado! Mensagem aceita pela Meta; acompanhe a confirmação de entrega no histórico.", "success")
                 elif resultado.get("modo") == "simulacao":
                     flash(
@@ -2994,6 +2996,8 @@ def os_status(id):
                         f'target="_blank">Enviar WhatsApp manualmente →</a>',
                         "success",
                     )
+                elif not resultado.get("link"):
+                    flash("Status atualizado. O WhatsApp não foi enviado.", "warning")
                 else:
                     flash(
                         f'Status atualizado! Falha no WhatsApp: {resultado.get("erro","")}'
@@ -3005,7 +3009,7 @@ def os_status(id):
         else:
             flash(f"Status: {STATUS_MAP.get(novo_st, novo_st)}", "success")
 
-    return redirect(request.form.get("next") or url_for("pages.os_detalhe", id=id))
+    return redirect(destination)
 
 
 @pages_bp.route("/os/<int:id>/notificacoes/<int:notification_id>/reenviar", methods=["POST"])
@@ -3050,7 +3054,7 @@ def os_pdf(id):
         pdf = gerar_pdf_os(os_obj)
     except RuntimeError as e:
         flash(str(e), "error")
-        return redirect(request.form.get("next") or url_for("pages.os_detalhe", id=id))
+        return redirect(url_for("pages.os_detalhe", id=id))
     return send_file(
         io.BytesIO(pdf), mimetype="application/pdf",
         as_attachment=False, download_name=f"OS_{os_obj.codigo_os}.pdf",
@@ -3073,10 +3077,10 @@ def os_print(id):
 @pages_bp.route("/uploads/os-fotos/<int:foto_id>")
 @login_required
 def os_foto(foto_id):
-    foto = db.get_or_404(OSFoto, foto_id)
+    foto = _fotos_de_os_ativas().filter(OSFoto.id == foto_id).first_or_404()
     base = Path(current_app.instance_path) / "uploads"
     target = (base / foto.filename).resolve()
-    if not str(target).startswith(str(base.resolve())):
+    if not target.is_relative_to(base.resolve()) or foto.mime_type not in _FOTO_MIMES:
         abort(404)
     from app.services.object_storage import hydrate
     try:
@@ -3085,36 +3089,35 @@ def os_foto(foto_id):
         abort(404)
     if not target.exists():
         abort(404)
-    return send_from_directory(base, foto.filename)
+    response = send_from_directory(base, foto.filename, mimetype=foto.mime_type)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _fotos_de_os_ativas():
+    return OSFoto.query.join(OSFoto.os).filter(OrdemServico.deletado_em.is_(None))
 
 
 @pages_bp.route("/os/<int:id>/deletar", methods=["POST"])
 @page_nivel_required("admin")
 def os_deletar(id):
+    from app.services.notifications import supersede_pending_order_notifications
+    from app.services.portal import revoke_order_portal_links
+
     os_obj = OrdemServico.query.filter_by(id=id).filter(
-        OrdemServico.deletado_em.is_(None)).first_or_404()
+        OrdemServico.deletado_em.is_(None)).with_for_update().first_or_404()
     if session.get("nivel") != "admin":
         flash("Apenas administradores podem excluir OS.", "error")
         return redirect(url_for("pages.os_detalhe", id=id))
 
-    from sqlalchemy import text as sqla_text
-    rows = db.session.execute(
-        sqla_text(
-            "SELECT op.peca_id, op.quantidade FROM os_pecas op "
-            "JOIN ordens_servico o ON o.id = op.os_id "
-            "JOIN pecas p ON p.id = op.peca_id "
-            "WHERE op.os_id=:id AND o.organization_id=:org "
-            "AND p.organization_id=:org"
-        ),
-        {"id": os_obj.id, "org": g.organization_id},
-    ).fetchall()
-    for row in rows:
-        p = db.session.get(Peca, row.peca_id)
-        if p:
-            p.quantidade += row.quantidade
+    if os_obj.status != "cancelado":
+        from app.services.inventory import return_consumed_order_parts
+        return_consumed_order_parts(os_obj)
 
     registrar("exclusao", "os", f"OS #{os_obj.id:04d} excluída")
     os_obj.deletado_em = _now()
+    supersede_pending_order_notifications(os_obj.organization_id, os_obj.id)
+    revoke_order_portal_links(os_obj.organization_id, os_obj.id)
     db.session.commit()
     flash("OS removida.", "success")
     return redirect(url_for("pages.os_lista"))
@@ -3412,8 +3415,7 @@ def arquivos():
     rows = []
 
     os_fotos = (
-        OSFoto.query
-        .join(OrdemServico)
+        _fotos_de_os_ativas()
         .options(joinedload(OSFoto.os).joinedload(OrdemServico.cliente))
         .order_by(OSFoto.criado_em.desc())
         .limit(80)
@@ -3583,9 +3585,9 @@ def arquivos_adicionar_post():
 @login_required
 def arquivos_visualizar_alias(id):
     foto = (
-        OSFoto.query
+        _fotos_de_os_ativas()
         .options(joinedload(OSFoto.os).joinedload(OrdemServico.cliente))
-        .filter_by(id=id)
+        .filter(OSFoto.id == id)
         .first()
     )
     if not foto:
@@ -3602,7 +3604,7 @@ def arquivos_visualizar_alias(id):
 @pages_bp.route("/arquivos/download/<int:id>")
 @login_required
 def arquivos_alias(id=None):
-    foto = db.session.get(OSFoto, id) if id else None
+    foto = _fotos_de_os_ativas().filter(OSFoto.id == id).first() if id else None
     if foto:
         return redirect(url_for("pages.os_foto", foto_id=foto.id))
     return redirect(url_for("pages.arquivos"))
@@ -4025,9 +4027,9 @@ def financeiro():
     )
 
 
+@pages_bp.route("/cobrancas/adicionar", endpoint="cobrancas_adicionar_alias")
 @pages_bp.route("/financeiro/adicionar")
 @pages_bp.route("/lancamentos/adicionar")
-@pages_bp.route("/cobrancas/adicionar")
 @pages_bp.route("/financeiro/adicionarReceita")
 @pages_bp.route("/financeiro/adicionarDespesa")
 @pages_bp.route("/financeiro/adicionarReceita_parc")
@@ -4041,7 +4043,7 @@ def financeiro_adicionar_alias():
         "pages/zokyo_transacao_form.html",
         active="financeiro",
         transacao=None,
-        action_url=url_for("pages.transacao_criar"),
+        action_url=url_for("pages.cobrancas_criar" if request.endpoint == "pages.cobrancas_adicionar_alias" else "pages.transacao_criar"),
         tipo_padrao=tipo,
         titulo=titulo,
         voltar_url=url_for("pages.cobrancas") if request.path.startswith("/cobrancas") else url_for("pages.financeiro"),
@@ -4259,7 +4261,7 @@ def vendas():
             "acoes": [
                 {"label": "Ver", "title": "Visualizar venda", "url": url_for("pages.vendas_item_alias", id=item.id), "class": "btn-nwe"},
                 {"label": "Editar", "title": "Editar venda", "url": url_for("pages.vendas_editar_alias", id=item.id), "class": "btn-nwe3"},
-                {"label": "Cancelar", "title": "Cancelar venda", "url": url_for("pages.transacao_deletar", id=item.id), "method": "POST", "confirm": "Cancelar esta venda?", "class": "btn-nwe4"},
+                {"label": "Cancelar", "title": "Cancelar venda", "url": url_for("pages.vendas_deletar", id=item.id), "method": "POST", "confirm": "Cancelar esta venda?", "class": "btn-nwe4"},
             ],
         }
         for item in pag.items
@@ -4304,7 +4306,7 @@ def vendas_adicionar_alias():
         "pages/vendas_form.html",
         active="vendas",
         transacao=None,
-        action_url=url_for("pages.transacao_criar"),
+        action_url=url_for("pages.vendas_criar"),
         titulo="Adicionar Venda",
         voltar_url=url_for("pages.vendas"),
     )
@@ -4318,7 +4320,7 @@ def vendas_editar_alias(id):
         "pages/vendas_form.html",
         active="vendas",
         transacao=item,
-        action_url=url_for("pages.transacao_editar", id=id),
+        action_url=url_for("pages.vendas_editar", id=id),
         titulo="Editar Venda",
         voltar_url=url_for("pages.vendas"),
     )
@@ -4338,6 +4340,8 @@ def vendas_item_alias(id):
 
 
 def _venda_pdf_response(item, titulo, filename):
+    from xml.sax.saxutils import escape
+
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
@@ -4376,8 +4380,8 @@ def _venda_pdf_response(item, titulo, filename):
         ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]))
     story = [
-        Paragraph(cfg.nome_empresa or "Zokyo", styles["Title"]),
-        Paragraph(titulo, styles["Heading2"]),
+        Paragraph(escape(cfg.nome_empresa or "Zokyo"), styles["Title"]),
+        Paragraph(escape(titulo), styles["Heading2"]),
         Spacer(1, 7 * mm),
         table,
         Spacer(1, 12 * mm),
@@ -4454,7 +4458,7 @@ def cobrancas():
             "acoes": [
                 {"label": "Ver", "title": "Visualizar Cobrança", "url": url_for("pages.cobrancas_visualizar_alias", id=item.id), "class": "btn-nwe"},
                 {"label": "Marcar pago", "title": "Marcar cobrança como paga", "url": url_for("pages.transacao_pagar", id=item.id), "method": "POST", "confirm": "Marcar esta cobrança como paga?", "class": "btn-nwe3"},
-                {"label": "Cancelar", "title": "Cancelar Cobrança", "url": url_for("pages.transacao_deletar", id=item.id), "method": "POST", "confirm": "Cancelar esta cobrança?", "class": "btn-nwe4"},
+                {"label": "Cancelar", "title": "Cancelar Cobrança", "url": url_for("pages.cobrancas_deletar", id=item.id), "method": "POST", "confirm": "Cancelar esta cobrança?", "class": "btn-nwe4"},
             ],
         }
         for item in pag.items
@@ -4537,6 +4541,8 @@ def garantias():
     query = OrdemServico.query.filter(
         OrdemServico.deletado_em.is_(None),
         OrdemServico.status == "entregue",
+        OrdemServico.data_saida.is_not(None),
+        OrdemServico.garantia_dias > 0,
     ).options(joinedload(OrdemServico.cliente))
     if q:
         qe = _escape_like(q)
@@ -4557,7 +4563,7 @@ def garantias():
             "status": "Em garantia" if item.em_garantia else "Expirada",
             "acoes": [
                 {"label": "Ver", "title": "Visualizar garantia", "url": url_for("pages.garantias_visualizar_alias", id=item.id), "class": "btn-nwe"},
-                {"label": "PDF", "title": "Imprimir garantia", "url": url_for("pages.os_pdf", id=item.id), "class": "btn-nwe6", "target_blank": True},
+                {"label": "PDF", "title": "Imprimir garantia", "url": url_for("pages.garantias_imprimir_alias", id=item.id), "class": "btn-nwe6", "target_blank": True},
                 {"label": "Editar", "title": "Editar garantia", "url": url_for("pages.garantias_editar_alias", id=item.id), "class": "btn-nwe3"},
             ],
         }
@@ -4619,7 +4625,7 @@ def garantias_adicionar_post():
         OrdemServico.query
         .filter_by(id=os_id)
         .filter(OrdemServico.deletado_em.is_(None))
-        .first()
+        .with_for_update().populate_existing().first()
     )
     if not os_obj:
         flash("Selecione uma OS valida.", "error")
@@ -4654,26 +4660,29 @@ def garantias_editar_post(id):
         OrdemServico.query
         .filter_by(id=id)
         .filter(OrdemServico.deletado_em.is_(None))
-        .first_or_404()
+        .with_for_update().populate_existing().first_or_404()
     )
     return _salvar_garantia_os(os_obj, redirect_to="pages.garantias_visualizar_alias")
 
 
 def _salvar_garantia_os(os_obj, redirect_to):
     try:
-        garantia_dias = int(request.form.get("garantia_dias") or os_obj.garantia_dias or 90)
+        garantia_dias = parse_warranty_days(
+            request.form.get("garantia_dias"),
+            default=os_obj.garantia_dias if os_obj.garantia_dias is not None else 90,
+        )
     except (TypeError, ValueError):
         flash("Garantia invalida.", "error")
-        return redirect(url_for("pages.garantias_editar_alias", id=os_obj.id))
-    if garantia_dias < 0:
-        flash("Garantia não pode ser negativa.", "error")
         return redirect(url_for("pages.garantias_editar_alias", id=os_obj.id))
     data_saida = _safe_date(request.form.get("data_saida")) if request.form.get("data_saida") else (os_obj.data_saida or _now())
     if data_saida is None:
         flash("Data de saida invalida.", "error")
         return redirect(url_for("pages.garantias_editar_alias", id=os_obj.id))
 
-    if os_obj.status != "entregue":
+    status_anterior = os_obj.status
+    if status_anterior != "entregue":
+        if not has_permission(g.current_user, "os.manage"):
+            abort(403)
         if _os_pagamentos_info(os_obj)["restante"] > 0.01:
             flash("Registre o pagamento integral da OS antes de iniciar a garantia.", "error")
             return redirect(url_for("pages.garantias_editar_alias", id=os_obj.id))
@@ -4684,6 +4693,14 @@ def _salvar_garantia_os(os_obj, redirect_to):
     os_obj.garantia_dias = garantia_dias
     os_obj.data_saida = data_saida
     os_obj.status = "entregue"
+    if status_anterior != "entregue":
+        db.session.add(OSHistorico(
+            os_id=os_obj.id,
+            usuario_id=session["usuario_id"],
+            status_anterior=status_anterior,
+            status_novo="entregue",
+            justificativa="Entrega registrada na configuração da garantia.",
+        ))
     observacao = sanitize_text(request.form.get("observacoes", ""), max_length=5000)
     if observacao:
         os_obj.observacoes = observacao
@@ -4714,15 +4731,31 @@ def garantias_visualizar_alias(id):
 @pages_bp.route("/garantias/imprimirGarantiaOs/<int:id>")
 @login_required
 def garantias_imprimir_alias(id):
-    return redirect(url_for("pages.os_pdf", id=id))
+    import io
+
+    from flask import send_file
+    from app.utils.pdf_gen import gerar_pdf_garantia
+
+    ordem = OrdemServico.query.filter_by(id=id, status="entregue").filter(
+        OrdemServico.deletado_em.is_(None),
+        OrdemServico.data_saida.is_not(None),
+        OrdemServico.garantia_dias > 0,
+    ).options(joinedload(OrdemServico.cliente).load_only(Cliente.nome)).first_or_404()
+    response = send_file(
+        io.BytesIO(gerar_pdf_garantia(ordem)), mimetype="application/pdf",
+        download_name=f"Garantia_OS_{ordem.codigo_os}.pdf",
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @pages_bp.route("/financeiro/nova", methods=["POST"])
 @pages_bp.route("/financeiro/adicionar", methods=["POST"])
 @pages_bp.route("/lancamentos/adicionar", methods=["POST"])
-@pages_bp.route("/cobrancas/adicionar", methods=["POST"])
-@pages_bp.route("/vendas/adicionar", methods=["POST"])
+@pages_bp.route("/cobrancas/adicionar", methods=["POST"], endpoint="cobrancas_criar")
+@pages_bp.route("/vendas/adicionar", methods=["POST"], endpoint="vendas_criar")
 @page_nivel_required("admin", "financeiro")
+@permission_required("financeiro.manage", api=False)
 def transacao_criar():
     from app.models.transacao import STATUS_TRANSACAO, TIPOS_TRANSACAO
     data = request.form
@@ -4731,8 +4764,8 @@ def transacao_criar():
     except (ValueError, TypeError, KeyError):
         flash("Valor inválido.", "error")
         return redirect(url_for("pages.financeiro"))
-    if valor < 0:
-        flash("Valor não pode ser negativo.", "error")
+    if not math.isfinite(valor) or valor < 0:
+        flash("Informe um valor finito e não negativo.", "error")
         return redirect(url_for("pages.financeiro"))
     if data.get("tipo") not in TIPOS_TRANSACAO:
         flash("Tipo de transação inválido.", "error")
@@ -4779,8 +4812,9 @@ def transacao_criar():
 
 @pages_bp.route("/financeiro/editar/<int:id>", methods=["POST"])
 @pages_bp.route("/lancamentos/editar/<int:id>", methods=["POST"])
-@pages_bp.route("/vendas/editar/<int:id>", methods=["POST"])
+@pages_bp.route("/vendas/editar/<int:id>", methods=["POST"], endpoint="vendas_editar")
 @page_nivel_required("admin", "financeiro")
+@permission_required("financeiro.manage", api=False)
 def transacao_editar(id):
     from app.models.transacao import STATUS_TRANSACAO, TIPOS_TRANSACAO
 
@@ -4791,8 +4825,8 @@ def transacao_editar(id):
     except (ValueError, TypeError, KeyError):
         flash("Valor inválido.", "error")
         return redirect(url_for("pages.transacao_editar_alias", id=id))
-    if valor < 0:
-        flash("Valor não pode ser negativo.", "error")
+    if not math.isfinite(valor) or valor < 0:
+        flash("Informe um valor finito e não negativo.", "error")
         return redirect(url_for("pages.transacao_editar_alias", id=id))
     tipo = data.get("tipo")
     if tipo not in TIPOS_TRANSACAO:
@@ -4809,6 +4843,14 @@ def transacao_editar(id):
         flash("Valor excede o limite maximo permitido.", "error")
         return redirect(url_for("pages.transacao_editar_alias", id=id))
 
+    try:
+        commission = float(data.get("comissao_percentual") or 0)
+    except (TypeError, ValueError):
+        commission = 0
+    if not math.isfinite(commission) or not 0 <= commission <= 100:
+        flash("Comissao deve estar entre 0 e 100%.", "error")
+        return redirect(url_for("pages.transacao_editar_alias", id=id))
+
     t.tipo = tipo
     t.categoria = sanitize_text(data.get("categoria", ""), max_length=100) or None
     t.descricao = descricao_t
@@ -4816,10 +4858,7 @@ def transacao_editar(id):
     t.status = status
     t.data_vencimento = _safe_date(data.get("data_vencimento"))
     t.forma_pagamento = sanitize_text(data.get("forma_pagamento", ""), max_length=50) or None
-    try:
-        t.comissao_percentual = float(data.get("comissao_percentual") or 0)
-    except (TypeError, ValueError):
-        t.comissao_percentual = 0
+    t.comissao_percentual = commission
     if status == "pago" and not t.data_pagamento:
         t.data_pagamento = _now()
     if status != "pago":
@@ -4907,7 +4946,7 @@ def cobrancas_atualizar_alias():
     descricao = sanitize_text(request.form.get("descricao", t.descricao or ""), max_length=300)
     valor = _form_float("valor", default=float(t.valor or 0))
     status = request.form.get("status") or t.status
-    if valor < 0 or status not in {"pendente", "pago", "cancelado"}:
+    if not math.isfinite(valor) or not 0 <= valor <= 9_999_999.99 or status not in {"pendente", "pago", "cancelado"}:
         return _json_or_error("Dados inválidos para atualizar cobrança.")
     t.descricao = descricao or t.descricao
     t.valor = valor
@@ -5028,9 +5067,10 @@ def api_cobranca_pagamento(id):
 @pages_bp.route("/financeiro/<int:id>/deletar", methods=["POST"])
 @pages_bp.route("/financeiro/excluir/<int:id>", methods=["POST"])
 @pages_bp.route("/lancamentos/excluir/<int:id>", methods=["POST"])
-@pages_bp.route("/vendas/excluir/<int:id>", methods=["POST"])
-@pages_bp.route("/cobrancas/excluir/<int:id>", methods=["POST"])
+@pages_bp.route("/vendas/excluir/<int:id>", methods=["POST"], endpoint="vendas_deletar")
+@pages_bp.route("/cobrancas/excluir/<int:id>", methods=["POST"], endpoint="cobrancas_deletar")
 @page_nivel_required("admin", "financeiro")
+@permission_required("financeiro.manage", api=False)
 def transacao_deletar(id):
     t = db.get_or_404(Transacao, id)
     t.status = "cancelado"

@@ -34,8 +34,19 @@ _primeiro_acesso_lock = threading.Lock()
 _tem_usuarios: bool = False
 
 
+class ZokyoFlask(Flask):
+    def log_exception(self, exc_info):
+        # Public links can contain credentials in the request path.
+        self.logger.error(
+            "Exception on endpoint %s [%s]",
+            request.endpoint or "unmatched",
+            request.method,
+            exc_info=exc_info,
+        )
+
+
 def create_app(config_name="default"):
-    app = Flask(__name__)
+    app = ZokyoFlask(__name__)
     cfg_obj = config_map[config_name]
     app.config.from_object(cfg_obj)
 
@@ -110,7 +121,7 @@ def create_app(config_name="default"):
 
         from app.admin.security import can_manage_platform
         from app.models import Configuracao, Usuario
-        from app.utils.permissions import has_permission, permissions_for
+        from app.utils.permissions import permissions_for
         usuario = None
         if "usuario_id" in _s:
             try:
@@ -134,7 +145,7 @@ def create_app(config_name="default"):
         user_permissions = permissions_for(usuario)
 
         def can(permission):
-            return has_permission(usuario, permission)
+            return "*" in user_permissions or permission in user_permissions
 
         return dict(
             current_user=usuario,
@@ -238,6 +249,10 @@ def create_app(config_name="default"):
         """CSRF protection para métodos mutantes."""
         if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
             return
+        if request.endpoint == "client_api.consulta_os_publica":
+            request.max_content_length = 4096
+            if (request.content_length or 0) > request.max_content_length:
+                abort(413)
         payload = request.get_json(silent=True)
         if (request.is_json and request.get_data() and request.endpoint != "whatsapp.webhook"
                 and not isinstance(payload, dict)):
@@ -248,7 +263,8 @@ def create_app(config_name="default"):
             return
         if request.path.startswith("/api/") and "usuario_id" not in session:
             return
-        if request.path.startswith("/api/") and session.get("nivel") == "consulta":
+        if (request.path.startswith("/api/") and session.get("nivel") == "consulta"
+                and request.endpoint != "usuarios.alterar_senha"):
             return _error_response(403, "Acesso negado")
         token = session.get("_csrf_token")
         supplied = (
@@ -341,7 +357,9 @@ def create_app(config_name="default"):
             session.clear()
             return redirect(url_for("auth.login_page"))
 
-
+        host_org = getattr(g, "host_organization_id", None)
+        if host_org is not None and host_org != u.organization_id:
+            return _error_response(403, "Acesso negado")
 
         organization = None
         if u.organization_id:
@@ -478,6 +496,7 @@ def create_app(config_name="default"):
             "auth.two_factor_setup",
             "auth.primeiro_acesso_post",
             "usuarios.aceitar_convite",
+            "usuarios.alterar_senha",
         }:
             return
         user = getattr(g, "current_user", None)
@@ -521,7 +540,10 @@ def create_app(config_name="default"):
         response.headers["X-Frame-Options"] = "SAMEORIGIN" if allow_same_origin_frame else "DENY"
         # Referrer-Policy
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        if (request.path == "/cliente" or request.path.startswith("/cliente/")
+        if endpoint in {"auth.redefinir_senha", "usuarios.aceitar_convite"}:
+            response.headers["Referrer-Policy"] = "no-referrer"
+        if (endpoint in {"portal.publico", "portal.publico_pdf", "client_api.consulta_os_publica", "laudos.verificar"}
+                or request.path == "/cliente" or request.path.startswith("/cliente/")
                 or request.path == "/api/v1/client" or request.path.startswith("/api/v1/client/")):
             response.headers["Cache-Control"] = "no-store, private"
             response.headers["Referrer-Policy"] = "no-referrer"
@@ -536,9 +558,23 @@ def create_app(config_name="default"):
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
         if endpoint == "static":
-            response.headers["Cache-Control"] = "public, max-age=86400"
-        elif session.get("usuario_id") and "Cache-Control" not in response.headers:
-            response.headers["Cache-Control"] = "no-store, private, max-age=0"
+            response.headers["Cache-Control"] = (
+                "public, no-cache" if request.path.endswith(".css") else "public, max-age=86400"
+            )
+        elif (
+            endpoint != "public_site.company_logo"
+            and (
+                session.get("usuario_id")
+                or endpoint.startswith("auth.")
+                or endpoint == "usuarios.aceitar_convite"
+                or request.headers.get("Authorization", "").lower().startswith("bearer ")
+            )
+        ):
+            policy = response.cache_control
+            if not (policy.private and policy.no_store) or policy.public:
+                response.headers["Cache-Control"] = "no-store, private, max-age=0"
+            response.headers.pop("Surrogate-Control", None)
+            response.headers.pop("CDN-Cache-Control", None)
             response.headers["Pragma"] = "no-cache"
             response.headers["Expires"] = "0"
 
@@ -718,7 +754,8 @@ def create_app(config_name="default"):
 
     @app.errorhandler(500)
     def internal_error(exc):
-        app.logger.error("Erro interno: %s", exc, exc_info=True)
+        if exc.original_exception is None:
+            app.logger.error("Erro interno no endpoint %s [%s]", request.endpoint or "unmatched", request.method)
         return _error_response(500, "Erro interno do servidor.")
 
     # ── V-06 FIX: APScheduler — limpeza periódica das tabelas de rate limit ──
@@ -818,15 +855,22 @@ def create_app(config_name="default"):
     @app.cli.command("audit-verify")
     @click.option("--anchor-dir", type=click.Path(path_type=Path), default=None,
                   help="Também compara a cadeia com a última âncora local.")
-    def audit_verify_command(anchor_dir):
+    @click.option("--publish-anchor", is_flag=True, help="Grava uma nova âncora após verificar a cadeia.")
+    def audit_verify_command(anchor_dir, publish_anchor):
         """Verifica a cadeia de integridade dos eventos de auditoria."""
         import json
 
         from app.services.audit_integrity import assert_event_chain, verify_event_chain
+        from scripts.audit_anchor import publish_anchor as write_anchor
+
+        if publish_anchor and anchor_dir is None:
+            raise click.UsageError("--publish-anchor exige --anchor-dir.")
 
         try:
             result = assert_event_chain(anchor_dir=anchor_dir) if anchor_dir else verify_event_chain()
-        except (RuntimeError, ValueError) as exc:
+            if publish_anchor:
+                write_anchor(anchor_dir, result)
+        except (OSError, RuntimeError, ValueError) as exc:
             raise click.ClickException(str(exc)) from exc
         print(json.dumps(result, ensure_ascii=False))
         if result["errors"] or result["legacy"]:
@@ -855,4 +899,4 @@ def _run_with_context(app, job_name, func):
             from app.services.operational_alerts import run_job
             run_job(job_name, func)
         except Exception as exc:
-            app.logger.error("[Scheduler] Erro na tarefa agendada: %s", exc)
+            app.logger.error("[Scheduler] Erro na tarefa %s: %s", job_name, type(exc).__name__)

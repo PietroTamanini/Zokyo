@@ -328,18 +328,17 @@ def dre():
 @transacoes_bp.route("/api/transacoes/contabilidade.csv")
 @nivel_required("admin", "financeiro")
 def contabilidade_csv():
+    from app.utils.spreadsheet import safe_spreadsheet_text
+
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";")
     writer.writerow(["ID", "Tipo", "Categoria", "Descrição", "Valor", "Vencimento", "Pagamento", "Status", "Conciliação"])
     for item in Transacao.query.order_by(Transacao.criado_em).all():
-        description = str(item.descricao or "")
-        if description.startswith(("=", "+", "-", "@", "\t", "\r")):
-            description = "'" + description
         writer.writerow([
-            item.id, item.tipo, item.categoria or "", description, f"{float(item.valor or 0):.2f}",
+            item.id, item.tipo, safe_spreadsheet_text(item.categoria), safe_spreadsheet_text(item.descricao), f"{float(item.valor or 0):.2f}",
             item.data_vencimento.date().isoformat() if item.data_vencimento else "",
             item.data_pagamento.date().isoformat() if item.data_pagamento else "",
-            item.status, item.conciliacao_ref or "",
+            item.status, safe_spreadsheet_text(item.conciliacao_ref),
         ])
     return Response(
         "\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8",

@@ -39,6 +39,21 @@ def test_upload_encrypts_at_rest_and_delete_uses_same_bucket(context):
     assert factory.call_args.kwargs["endpoint_url"] == "https://s3.example.test"
 
 
+def test_upload_passes_open_file_to_s3(context, tmp_path):
+    _, client, _ = context
+    photo = tmp_path / "photo.jpg"
+    photo.write_bytes(b"fixture")
+    with photo.open("rb") as stream:
+        def receive(**request):
+            assert request["Body"] is stream
+            assert request["Body"].read() == b"fixture"
+            assert request["ServerSideEncryption"] == "AES256"
+
+        client.put_object.side_effect = receive
+        storage.put("reports/photo.jpg", stream, "image/jpeg")
+    client.put_object.assert_called_once()
+
+
 @pytest.mark.parametrize("fails", [False, True])
 def test_download_is_atomic_and_removes_partial_files(context, tmp_path, fails):
     _, client, _ = context

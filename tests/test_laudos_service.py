@@ -1,6 +1,8 @@
 import os
 import tempfile
 from io import BytesIO
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -729,6 +731,20 @@ def test_validacao_de_imagem_cobre_ausente_import_formato_e_dimensoes(monkeypatc
             validar_imagem_upload(FileStorage(stream=small, filename="small.png", content_type="image/png"))
 
 
+def test_validacao_limita_foto_normalizada(monkeypatch):
+    from werkzeug.datastructures import FileStorage
+
+    from app.services import laudos
+
+    raw = _image_file().getvalue()
+    upload = FileStorage(stream=BytesIO(raw), filename="foto.png", content_type="image/png")
+    normalized, *_ = validar_imagem_upload(upload)
+    assert len(normalized) > len(raw)
+    monkeypatch.setattr(laudos, "MAX_FOTO_BYTES", len(raw))
+    with pytest.raises(ValueError, match="após o processamento"):
+        validar_imagem_upload(upload)
+
+
 def test_fotos_orfaos_reordenacao_e_pdf_com_imagens(monkeypatch):
     app = make_app()
     with app.app_context():
@@ -828,14 +844,58 @@ def test_guardas_de_foto_pdf_finalizacao_e_cancelamento(monkeypatch):
 
         monkeypatch.setattr("app.services.laudos.gerar_numero_laudo", lambda *_args, **_kwargs: ("LAU-2026-999999", 2026))
 
+        final_pdf = None
+
+        def fail_commit():
+            nonlocal final_pdf
+            final_pdf = safe_file_path(laudo.pdf_path)
+            assert final_pdf.is_file()
+            raise IntegrityError("stmt", "params", "orig")
+
+        with monkeypatch.context() as patch:
+            patch.setattr("app.services.laudos.gerar_pdf_laudo", lambda *_: b"%PDF-test")
+            patch.setattr(db.session, "commit", fail_commit)
+            with pytest.raises(ValueError, match="Falha ao reservar número"):
+                finalizar_laudo(laudo, usuario)
+        assert not final_pdf.exists()
+        assert not final_pdf.parent.exists()
+        assert laudo.status == "draft"
+
+        with monkeypatch.context() as patch:
+            uploaded = Mock()
+            deleted = Mock()
+            patch.setattr("app.services.laudos.gerar_pdf_laudo", lambda *_: b"%PDF-test")
+            patch.setattr("app.services.object_storage.enabled", lambda: True)
+            patch.setattr("app.services.object_storage.put", uploaded)
+            patch.setattr("app.services.object_storage.delete", deleted)
+
+            def fail_remote_commit():
+                key = uploaded.call_args.args[0]
+                assert safe_file_path(key).is_file()
+                raise IntegrityError("stmt", "params", "orig")
+
+            patch.setattr(db.session, "commit", fail_remote_commit)
+            with pytest.raises(ValueError, match="Falha ao reservar número"):
+                finalizar_laudo(laudo, usuario)
+            key = uploaded.call_args.args[0]
+            deleted.assert_called_once_with(key)
+        assert not safe_file_path(key).exists()
+        assert safe_file_path(key) != final_pdf
+
         def move_and_fail(src, dst):
-            safe_file_path(f"1/{laudo.public_uuid}/LAU-2026-999999.pdf").write_bytes(b"%PDF-final")
+            Path(dst).write_bytes(b"%PDF-final")
             raise RuntimeError(f"falha movendo {src} para {dst}")
 
-        monkeypatch.setattr("app.services.laudos.shutil.move", move_and_fail)
+        failed_move = Mock(side_effect=move_and_fail)
+
+        def fail_replace(src, dst):
+            return failed_move(src, dst)
+
+        monkeypatch.setattr(Path, "replace", fail_replace)
         with pytest.raises(RuntimeError, match="falha movendo"):
             finalizar_laudo(laudo, usuario)
-        assert not safe_file_path(f"1/{laudo.public_uuid}/LAU-2026-999999.pdf").exists()
+        assert not Path(failed_move.call_args.args[1]).exists()
+        assert not Path(failed_move.call_args.args[1]).parent.exists()
 
         with pytest.raises(RuntimeError, match="Erro ao gerar PDF"):
             monkeypatch.setattr("app.services.laudos._pdf_via_reportlab", lambda _laudo: (_ for _ in ()).throw(RuntimeError("pdf ruim")))
@@ -849,8 +909,6 @@ def test_guardas_de_foto_pdf_finalizacao_e_cancelamento(monkeypatch):
 
 
 def test_cleanup_failure_logs_without_masking_original_error(monkeypatch, tmp_path):
-    from pathlib import Path
-    from unittest.mock import Mock
 
     app = make_app()
     app.config["REPORTS_UPLOAD_FOLDER"] = str(tmp_path)
