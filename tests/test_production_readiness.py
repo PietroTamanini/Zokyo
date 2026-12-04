@@ -64,7 +64,6 @@ def test_production_readiness_rejeita_enderecos_smtp_invalidos():
             issues = check_production_readiness({**_production_env(), field: address})
             assert any(issue.severity == "error" and issue.code == field for issue in issues)
 
-
 def test_production_readiness_aceita_whatsapp_manual_com_versao_graph_sem_credenciais():
     env = _production_env()
     env.pop("WHATSAPP_CLOUD_API_TOKEN")
