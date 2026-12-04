@@ -259,7 +259,8 @@ def _image_file(fmt="PNG"):
     return data
 
 
-def test_upload_foto_valida_grava_metadados():
+@pytest.mark.parametrize("mirror", [False, True])
+def test_upload_foto_valida_grava_metadados(monkeypatch, mirror):
     app = make_app()
     with app.app_context():
         db.drop_all()
@@ -269,6 +270,13 @@ def test_upload_foto_valida_grava_metadados():
         db.session.commit()
 
         from werkzeug.datastructures import FileStorage
+        sent = {}
+        if mirror:
+            def put(key, body, mime):
+                sent[key] = (body if isinstance(body, bytes) else body.read(), mime)
+
+            monkeypatch.setattr("app.services.object_storage.enabled", lambda: True)
+            monkeypatch.setattr("app.services.object_storage.put", put)
         foto = adicionar_foto(
             laudo,
             FileStorage(stream=_image_file(), filename="frontal.png", content_type="image/png"),
@@ -287,6 +295,21 @@ def test_upload_foto_valida_grava_metadados():
         assert safe_file_path(foto.storage_key).exists()
         assert foto.thumbnail_key
         assert safe_file_path(foto.thumbnail_key).exists()
+        if mirror:
+            assert sent[foto.storage_key][1] == "image/png"
+            assert sent[foto.thumbnail_key][0].startswith(b"\xff\xd8")
+            assert sent[foto.thumbnail_key][1] == "image/jpeg"
+
+
+def test_upload_foto_rejeita_imagem_que_cresce_apos_normalizacao(monkeypatch):
+    from werkzeug.datastructures import FileStorage
+
+    from app.services.laudos import validar_imagem_upload
+
+    image = _image_file()
+    monkeypatch.setattr("app.services.laudos.MAX_FOTO_BYTES", len(image.getvalue()))
+    with pytest.raises(ValueError, match="após o processamento"):
+        validar_imagem_upload(FileStorage(image, filename="foto.png", content_type="image/png"))
 
 
 def test_upload_foto_rejeita_mime_falso():
@@ -863,11 +886,13 @@ def test_guardas_de_foto_pdf_finalizacao_e_cancelamento(monkeypatch):
 
         with monkeypatch.context() as patch:
             uploaded = Mock()
-            deleted = Mock()
+            deleted = Mock(side_effect=OSError("fixture object storage unavailable"))
+            warning = Mock()
             patch.setattr("app.services.laudos.gerar_pdf_laudo", lambda *_: b"%PDF-test")
             patch.setattr("app.services.object_storage.enabled", lambda: True)
             patch.setattr("app.services.object_storage.put", uploaded)
             patch.setattr("app.services.object_storage.delete", deleted)
+            patch.setattr("app.services.laudos.logger.warning", warning)
 
             def fail_remote_commit():
                 key = uploaded.call_args.args[0]
@@ -879,6 +904,7 @@ def test_guardas_de_foto_pdf_finalizacao_e_cancelamento(monkeypatch):
                 finalizar_laudo(laudo, usuario)
             key = uploaded.call_args.args[0]
             deleted.assert_called_once_with(key)
+            assert warning.call_args.args[1] == "OSError"
         assert not safe_file_path(key).exists()
         assert safe_file_path(key) != final_pdf
 

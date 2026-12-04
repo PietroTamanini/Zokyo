@@ -2,7 +2,9 @@
 import importlib.util
 import io
 import urllib.error
+from http.client import HTTPConnection
 from pathlib import Path
+from threading import Thread
 from unittest.mock import MagicMock
 
 import pytest
@@ -106,3 +108,55 @@ def test_oversized_upstream_body_is_not_forwarded(proxy, monkeypatch):
     response.read.assert_called_once_with(proxy.MAX_RESPONSE_BYTES + 1)
     instance.send_error.assert_called_once_with(502)
     assert not instance.wfile.getvalue()
+
+
+def test_http_server_sends_public_files_and_private_api_headers(proxy, capsys):
+    with proxy.ThreadingHTTPServer(("127.0.0.1", 0), proxy.Handler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        try:
+            for method, path, status in (
+                ("GET", "/os/?fixture=private-url-value", 200),
+                ("HEAD", "/assets/js/os-consulta.js", 200),
+                ("GET", "/assets/", 404),
+                ("OPTIONS", "/api/public/os-consulta", 204),
+            ):
+                connection.request(method, path)
+                response = connection.getresponse()
+                assert response.status == status
+                assert response.getheader("X-Content-Type-Options") == "nosniff"
+                if method == "OPTIONS":
+                    assert response.getheader("Cache-Control") == "no-store, private"
+                response.read()
+        finally:
+            connection.close()
+            server.shutdown()
+            worker.join()
+    logs = capsys.readouterr().err
+    assert "method=GET status=200" in logs and "private-url-value" not in logs
+
+
+def test_proxy_handles_read_failure_in_upstream_error(proxy, monkeypatch):
+    stream = MagicMock()
+    stream.closed = False
+    stream.read.side_effect = OSError("fixture read failed")
+    error = urllib.error.HTTPError("http://example.test", 422, "invalid", {}, stream)
+    monkeypatch.setattr(proxy.urllib.request, "urlopen", MagicMock(side_effect=error))
+    instance = handler(proxy, headers={"Content-Length": "2"})
+    instance.do_POST()
+    instance.send_error.assert_called_once_with(502)
+
+
+def test_static_requests_reject_file_outside_root(proxy, monkeypatch, tmp_path):
+    site = tmp_path / "site"
+    assets = site / "assets"
+    assets.mkdir(parents=True)
+    outside = tmp_path / "private.txt"
+    outside.write_text("private fixture", encoding="utf-8")
+    (assets / "outside.txt").symlink_to(outside)
+    monkeypatch.setattr(proxy, "SITE_ROOT", site)
+    instance = handler(proxy, "/assets/outside.txt")
+    instance.directory = str(site)
+    instance.do_HEAD()
+    instance.send_error.assert_called_once_with(404)

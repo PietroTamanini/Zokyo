@@ -899,6 +899,12 @@ class Batch1CoreCoverageTests(unittest.TestCase):
                 authed = auth_utils.authenticate_bearer_session()
                 self.assertEqual(authed.id, 3)
 
+            op_user.must_change_password = True
+            db.session.commit()
+            with self.app.test_request_context("/api/v1/usuarios/alterar-senha", method="POST", headers={"Authorization": f"Bearer {raw_tok}"}):
+                self.assertEqual(auth_utils.authenticate_bearer_session().id, 3)
+            op_user.must_change_password = False
+
             op_user.ativo = False
             db.session.commit()
             with self.app.test_request_context("/api/os", headers={"Authorization": f"Bearer {raw_tok}"}):

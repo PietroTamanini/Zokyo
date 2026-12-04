@@ -1,6 +1,9 @@
 import csv
 from datetime import datetime, timedelta, timezone
 from io import StringIO
+from types import SimpleNamespace
+
+from sqlalchemy.orm import Query
 
 from app import create_app
 from app.extensions import db
@@ -231,6 +234,22 @@ def test_agendador_ignora_empresa_inativa_ate_reativacao():
         company.ativo = True
         db.session.commit()
         assert process_scheduled_reports() == 1
+
+
+def test_agendador_ignora_relatorio_que_deixou_de_ser_elegivel_antes_do_lock(monkeypatch):
+    app, finance_id, _ = make_app()
+    with app.app_context():
+        db.session.add(SavedReport(
+            organization_id=1, user_id=finance_id, name="Resumo", filters={},
+            frequency="daily", recipient="gestor@example.com",
+            next_run_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        ))
+        db.session.commit()
+        monkeypatch.setattr(Query, "with_for_update", lambda self: SimpleNamespace(
+            populate_existing=lambda: SimpleNamespace(first=lambda: None),
+        ))
+        assert process_scheduled_reports() == 0
+        assert Notification.query.filter_by(event_type="scheduled_report").count() == 0
 
 
 def test_filtro_salvo_e_relatorio_agendado_entram_na_fila():

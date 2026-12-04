@@ -160,6 +160,27 @@ def test_upload_de_foto_valida_conteudo_e_remove_metadados():
     assert normalized.closed
 
 
+def test_upload_de_foto_rejeita_limites_antes_e_depois_da_conversao(monkeypatch):
+    from PIL import Image
+    from werkzeug.datastructures import FileStorage
+
+    from app.routes.pages import _validar_fotos
+
+    large = BytesIO()
+    Image.new("RGB", (4097, 1)).save(large, format="PNG")
+    small = BytesIO()
+    Image.new("RGB", (80, 60)).save(small, format="PNG")
+    validas, erros = _validar_fotos([FileStorage(large, filename="grande.png", content_type="image/png")])
+    assert not validas and "imagem inválida" in erros[0]
+    monkeypatch.setattr("app.utils.security.MAX_UPLOAD_BYTES", 1)
+    validas, erros = _validar_fotos([FileStorage(small, filename="foto.png", content_type="image/png")])
+    assert not validas and erros
+    monkeypatch.setattr("app.routes.pages.validar_upload", lambda *_: [])
+    small.seek(0)
+    validas, erros = _validar_fotos([FileStorage(small, filename="foto.png", content_type="image/png")])
+    assert not validas and "imagem inválida" in erros[0]
+
+
 def _make_pages_client(instance_path=None):
     app = create_app("development")
     app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
@@ -278,7 +299,10 @@ def test_os_baixada_some_da_lista_principal_e_pode_restaurar(tmp_path):
 
 
 def test_dashboard_help_menu_and_module_guides_render(tmp_path):
-    _app, client, _order_id = _make_pages_client(tmp_path)
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        db.session.get(OrdemServico, order_id).status = "cancelado"
+        db.session.commit()
     response = client.get("/app")
     assert response.status_code == 200
     html = response.get_data(as_text=True)
@@ -758,6 +782,29 @@ def test_upload_de_arquivo_recusa_os_ausente_e_foto_invalida(tmp_path):
         assert OSFoto.query.count() == 0
 
 
+def test_upload_de_foto_da_os_envia_stream_quando_storage_esta_ativo(tmp_path, monkeypatch):
+    from PIL import Image
+
+    app, client, order_id = _make_pages_client(tmp_path)
+    image = BytesIO()
+    Image.new("RGB", (80, 60), "red").save(image, format="PNG")
+    image.seek(0)
+    uploaded = []
+
+    def mirror(key, stream, content_type):
+        uploaded.append((key, stream.read(), content_type))
+
+    monkeypatch.setattr("app.services.object_storage.enabled", lambda: True)
+    monkeypatch.setattr("app.services.object_storage.put", mirror)
+    response = client.post("/arquivos/adicionar", data={
+        "_csrf_token": "csrf-pages", "os_id": str(order_id), "fotos": (image, "foto.png"),
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        stored = OSFoto.query.one()
+        assert uploaded == [(stored.filename, (tmp_path / "uploads" / stored.filename).read_bytes(), "image/png")]
+
+
 def test_download_de_foto_da_os_bloqueia_traversal_e_falha_de_storage(monkeypatch, tmp_path):
     app, client, order_id = _make_pages_client(tmp_path)
     with app.app_context():
@@ -769,7 +816,7 @@ def test_download_de_foto_da_os_bloqueia_traversal_e_falha_de_storage(monkeypatc
         )
         stored = OSFoto(
             organization_id=1, os_id=order_id, usuario_id=user_id,
-            filename="missing-image.jpg", original_filename="foto.jpg",
+            filename="missing-image.jpg", original_filename="foto.jpg", mime_type="image/jpeg",
         )
         db.session.add_all([traversal, stored])
         db.session.commit()
@@ -780,6 +827,7 @@ def test_download_de_foto_da_os_bloqueia_traversal_e_falha_de_storage(monkeypatc
 
     from app.services import object_storage
 
+    assert client.get(f"/uploads/os-fotos/{stored_id}").status_code == 404
     monkeypatch.setattr(object_storage, "hydrate", lambda *_args: (_ for _ in ()).throw(OSError("offline")))
     failed = client.get(f"/uploads/os-fotos/{stored_id}")
     assert failed.status_code == 404
@@ -2897,6 +2945,9 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
 
     assert _post(client, f"/os/{sem_fone_id}/status", {"status": "pronto"}).status_code == 302
     fake_notification.payload["last_result"] = {"sucesso": False, "erro": "fora", "link": "https://wa.me/1"}
+    assert _post(client, f"/os/{falha_wpp_id}/status", {"status": "pronto"}).status_code == 302
+    fake_notification.payload["last_result"] = {"sucesso": False, "erro": "fora"}
+    assert _post(client, f"/os/{falha_wpp_id}/status", {"status": "em_reparo"}).status_code == 302
     assert _post(client, f"/os/{falha_wpp_id}/status", {"status": "pronto"}).status_code == 302
     assert _post(client, f"/os/{entrega_id}/status", {"status": "entregue"}).status_code == 302
 

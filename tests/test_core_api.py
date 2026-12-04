@@ -520,7 +520,7 @@ def test_convites_revogados_na_alteracao_de_papel_nao_voltam_a_funcionar():
     assert app.test_client().get(f"/convite/{token}").status_code == 410
 
 
-def test_convite_e_uso_unico_com_token_armazenado_por_hash():
+def test_convite_e_uso_unico_com_token_armazenado_por_hash(monkeypatch):
     app, client = make_client()
     app.config["TENANT_BASE_DOMAIN"] = "example.test"
     response = request_json(client, "POST", "/api/usuarios/convites", {
@@ -542,6 +542,12 @@ def test_convite_e_uso_unico_com_token_armazenado_por_hash():
     assert invited.get(f"/convite/{token}", base_url="https://test.example.test").status_code == 200
     with invited.session_transaction() as current:
         current["_csrf_token"] = "invite-csrf"
+    with monkeypatch.context() as patch:
+        patch.setattr("app.routes.usuarios.claim_invite", lambda _invite: False)
+        rejected = invited.post(f"/convite/{token}", data={
+            "nome": "Usuario Convidado", "senha": "Senha!123", "_csrf_token": "invite-csrf",  # pragma: allowlist secret
+        })
+        assert rejected.status_code == 410
     accepted = invited.post(f"/convite/{token}", data={
         "nome": "Usuario Convidado", "senha": "Senha!123", "_csrf_token": "invite-csrf",
     })
@@ -560,6 +566,116 @@ def test_convite_e_uso_unico_com_token_armazenado_por_hash():
         assert "convidado@example.com" not in combined
         assert token not in combined
     assert invited.get(f"/convite/{token}").status_code == 410
+
+
+def test_criacao_de_convite_reverte_quando_link_nao_pode_ser_gerado(monkeypatch):
+    from app.models import UserInvite
+
+    app, client = make_client()
+
+    def invalid_origin(*args):
+        raise ValueError("fixture invalid origin")
+
+    monkeypatch.setattr("app.routes.usuarios.public_token_url", invalid_origin)
+    response = request_json(client, "POST", "/api/usuarios/convites", {
+        "email": "convidado@example.com", "nivel": "operacional",
+    })
+    assert response.status_code == 503
+    with app.app_context():
+        assert UserInvite.query.count() == 0
+
+
+def test_criacao_de_convite_revalida_papel_do_emissor(monkeypatch):
+    from app.models import UserInvite
+
+    app, client = make_client()
+
+    def demote_issuer(_organization_id):
+        Usuario.query.filter_by(email="admin@api.test").update({"nivel": "operacional"})
+
+    monkeypatch.setattr("app.routes.usuarios.assert_write_allowed", demote_issuer)
+    response = request_json(client, "POST", "/api/usuarios/convites", {
+        "email": "convidado@example.com", "nivel": "operacional",
+    })
+    assert response.status_code == 403
+    with app.app_context():
+        assert UserInvite.query.count() == 0
+
+
+def test_troca_de_senha_revalida_conta_apos_limite(monkeypatch):
+    _app, client = make_client()
+
+    def disable_account(*args, **kwargs):
+        Usuario.query.filter_by(email="admin@api.test").update({"ativo": False})
+        return 0
+
+    monkeypatch.setattr("app.routes.usuarios.hit_rate_limit", disable_account)
+    response = request_json(client, "POST", "/api/v1/usuarios/alterar-senha", {
+        "senha_atual": "Senha!123", "nova_senha": "Outra!Senha123",  # pragma: allowlist secret
+    })
+    assert response.status_code == 403
+
+
+def test_convite_revalida_empresa_apos_localizar_token(monkeypatch):
+    from app.services.user_invites import find_valid_invite
+
+    app, client = make_client()
+    response = request_json(client, "POST", "/api/usuarios/convites", {
+        "email": "convidado@example.com", "nivel": "operacional",
+    })
+    assert response.status_code == 201
+    token = response.json["link"].rsplit("/", 1)[-1]
+
+    def disable_organization(raw_token):
+        invite = find_valid_invite(raw_token)
+        db.session.get(Organization, invite.organization_id).ativo = False
+        db.session.flush()
+        return invite
+
+    monkeypatch.setattr("app.routes.usuarios.find_valid_invite", disable_organization)
+    assert app.test_client().get(f"/convite/{token}").status_code == 410
+
+
+@pytest.mark.parametrize("concurrent_registration", [False, True])
+def test_aceitar_convite_trata_colisao_de_email_no_flush(monkeypatch, concurrent_registration):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services.user_invites import claim_invite
+
+    app, client = make_client()
+    email = "convidado@example.com"
+    response = request_json(client, "POST", "/api/usuarios/convites", {"email": email, "nivel": "operacional"})
+    assert response.status_code == 201
+    token = response.json["link"].rsplit("/", 1)[-1]
+    public = app.test_client()
+    with public.session_transaction() as state:
+        state["_csrf_token"] = "invite-csrf"
+
+    flush, rollback = db.session.flush, db.session.rollback
+
+    def flush_conflict():
+        monkeypatch.setattr(db.session, "flush", flush)
+        raise IntegrityError("fixture", {}, RuntimeError("fixture insert rejected"))
+
+    def rollback_with_concurrent_account():
+        rollback()
+        monkeypatch.setattr(db.session, "rollback", rollback)
+        if concurrent_registration:
+            db.session.add(Usuario(organization_id=1, email=email, nome="Existing user", nivel="consulta", senha_hash="fixture"))
+            db.session.commit()
+
+    def claim_then_conflict(invite):
+        claimed = claim_invite(invite)
+        monkeypatch.setattr(db.session, "flush", flush_conflict)
+        monkeypatch.setattr(db.session, "rollback", rollback_with_concurrent_account)
+        return claimed
+
+    monkeypatch.setattr("app.routes.usuarios.claim_invite", claim_then_conflict)
+    app.config["PROPAGATE_EXCEPTIONS"] = False
+    result = public.post(f"/convite/{token}", data={
+        "nome": "Usuario Convidado", "senha": "Senha!123", "_csrf_token": "invite-csrf",  # pragma: allowlist secret
+    })
+    assert result.status_code == (409 if concurrent_registration else 500)
 
 
 def test_branding_por_organizacao_valida_cores():

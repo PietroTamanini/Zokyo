@@ -15,6 +15,20 @@ def make_app():
     return app
 
 
+def test_explicit_http_500_keeps_generic_response():
+    from flask import abort
+
+    app = make_app()
+    app.add_url_rule("/explicit-error", "explicit_error", lambda: abort(500))
+    with app.app_context():
+        db.create_all()
+    client = app.test_client()
+    _seed_admin_and_login(app, client)
+    response = client.get("/explicit-error", headers={"Accept": "application/json"})
+    assert response.status_code == 500
+    assert response.json["erro"] == "Erro interno do servidor."
+
+
 def test_unhandled_error_logs_endpoint_without_url_token(monkeypatch, caplog, capsys):
     app = make_app()
     app.config["PROPAGATE_EXCEPTIONS"] = False

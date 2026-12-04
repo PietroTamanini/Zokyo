@@ -231,6 +231,7 @@ def test_configuration_entry_routes_redirect_by_actor(env):
     assert env.platform.get("/configuracoes/notificacoes").location == "/platform"
     assert post(env.platform, "/configuracoes/salvar", data={"nome_empresa": "X"}).location == "/platform"
     tenant = tenant_client(env.app)
+    assert tenant.get("/configuracoes").location == "/emitente"
     assert tenant.get("/configuracoes", follow_redirects=True).status_code == 200
     anonymous = env.app.test_client().get("/configuracoes")
     assert anonymous.status_code == 302 and "/login" in anonymous.location
@@ -268,7 +269,7 @@ def test_company_admin_edits_only_own_profile(env):
         assert Configuracao.get(2).nome_empresa == "Outra empresa"
 
 
-def test_company_logo_accepts_image_upload_and_keeps_current_logo_on_other_edits(env):
+def test_company_logo_accepts_image_upload_and_keeps_current_logo_on_other_edits(env, monkeypatch):
     from PIL import Image
 
     from app.models import Configuracao
@@ -294,6 +295,19 @@ def test_company_logo_accepts_image_upload_and_keeps_current_logo_on_other_edits
         assert logo.size == (80, 40)
         assert not logo.getexif()
     assert b"private-image-description" not in served.data
+    assert env.app.test_client().get("/logos-empresa/1/" + "a" * 64 + ".png").status_code == 404
+
+    def disk_failure(*args):
+        raise OSError("fixture storage failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.routes.configuracoes.save_company_logo", disk_failure)
+        failed = post(tenant, "/configuracoes/salvar", data={
+            "nome_empresa": "Não gravar", "logo": (io.BytesIO(b"fixture"), "marca.jpg"),
+        })
+        assert failed.status_code == 302
+    with env.app.app_context():
+        assert Configuracao.get(1).nome_empresa == "Marca"
 
     for rejected in (
         {"logo_url": "https://example.test/marca.png"},

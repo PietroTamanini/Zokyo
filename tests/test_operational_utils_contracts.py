@@ -495,6 +495,17 @@ def test_operational_metrics_network_e_coleta(monkeypatch, tmp_path):
         monkeypatch.setattr(operational_metrics.os, "getloadavg", lambda: (1.0, 2.0, 3.0), raising=False)
         monkeypatch.setattr(operational_metrics, "_network_totals", lambda: (1, 2))
         operational_metrics.collect_operational_metrics()
+        execute = db.session.execute
+
+        def with_aware_heartbeat(statement, *args, **kwargs):
+            if list(statement.selected_columns.keys()) == ["job_name", "last_success_at"]:
+                return types.SimpleNamespace(all=lambda: [("aware-job", datetime.now(timezone.utc))])
+            return execute(statement, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(db.session, "execute", with_aware_heartbeat)
+            operational_metrics.collect_operational_metrics()
+            assert operational_metrics.HEARTBEAT_AGE.samples["aware-job"] >= 0
         monkeypatch.setattr(
             operational_metrics.os,
             "getloadavg",

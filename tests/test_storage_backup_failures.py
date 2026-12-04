@@ -42,10 +42,13 @@ def test_metadata_tampering_prevents_restore(tmp_path, backup, changes, message)
     assert (source / "report.pdf").read_bytes() == b"synthetic private report"
 
 
-def test_create_guards_and_distinct_backup(tmp_path, backup):
+def test_create_guards_and_distinct_backup(tmp_path, backup, monkeypatch):
     source, archive = backup
     second = storage.create_encrypted_storage_backup(source, archive.parent, KEY)
     assert second != archive and archive.is_file()
+    monkeypatch.setattr(storage, "uuid4", lambda: SimpleNamespace(hex=archive.name.rsplit("_", 1)[1].split(".")[0]))
+    with pytest.raises(FileExistsError):
+        storage.create_encrypted_storage_backup(source, archive.parent, KEY)
     with pytest.raises(ValueError, match="fora"):
         storage.create_encrypted_storage_backup(source, source / "backups", KEY)
     with pytest.raises(ValueError, match="existente"):
@@ -58,7 +61,7 @@ def test_create_guards_and_distinct_backup(tmp_path, backup):
         storage.restore_encrypted_storage_backup(tmp_path / "missing", tmp_path / "restore", KEY)
 
 
-@pytest.mark.parametrize("failure", ["roundtrip", "manifest", "metadata_publish"])
+@pytest.mark.parametrize("failure", ["roundtrip", "manifest", "metadata_publish", "archive_publish"])
 def test_create_failure_publishes_no_partial_backup(tmp_path, monkeypatch, failure):
     source = tmp_path / "uploads"
     source.mkdir()
@@ -73,11 +76,12 @@ def test_create_failure_publishes_no_partial_backup(tmp_path, monkeypatch, failu
         monkeypatch.setattr(storage.backup_storage, "restore_backup", lambda *_args, **_kwargs: {})
     else:
         original = Path.replace
-        def reject_metadata(path, target):
-            if path.name.endswith(".json"):
-                raise OSError("metadata publication failed")
+        def reject_publication(path, target):
+            suffix = ".json" if failure == "metadata_publish" else ".enc"
+            if Path(target).parent == tmp_path / "backups" and path.name.endswith(suffix):
+                raise OSError("backup publication failed")
             return original(path, target)
-        monkeypatch.setattr(Path, "replace", reject_metadata)
+        monkeypatch.setattr(Path, "replace", reject_publication)
     output = tmp_path / "backups"
     with pytest.raises((RuntimeError, OSError)):
         storage.create_encrypted_storage_backup(source, output, KEY)

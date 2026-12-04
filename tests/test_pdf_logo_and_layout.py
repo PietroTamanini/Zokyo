@@ -113,6 +113,26 @@ def test_local_logo_is_limited_to_allowed_roots(setup, monkeypatch, kind):
     request.assert_not_called()
 
 
+def test_warranty_and_order_pdf_use_uploaded_company_logo(setup):
+    app, cfg, order, _, images, root = setup
+    cfg.logo_url = "/logos-empresa/1/" + "a" * 64 + ".png"
+    logo = root / "instance/uploads/logos/1" / ("a" * 64 + ".png")
+    logo.parent.mkdir(parents=True)
+    logo.write_bytes(png())
+    order.organization_id = 1
+    order.codigo_os = "0001"
+    order.data_saida = None
+    order.garantia_dias = 0
+    assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
+    assert images
+    assert pdf_gen.gerar_pdf_garantia(order).startswith(b"%PDF")
+    logo.unlink()
+    images.clear()
+    assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
+    assert not images
+    assert app.instance_path == str(root / "instance")
+
+
 @pytest.mark.parametrize("url", [
     "https://images.example.test/logo.png",
     "https://127.0.0.1/logo.png",

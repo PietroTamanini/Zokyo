@@ -1,3 +1,4 @@
+import builtins
 import hashlib
 import json
 import os
@@ -174,3 +175,31 @@ def test_freshness_cli_reports_failure_without_traceback(monkeypatch, tmp_path, 
     captured = capsys.readouterr()
     assert "database-backup" in captured.err
     assert str(tmp_path) not in captured.err
+
+
+def test_freshness_cli_hides_paths_from_os_errors(monkeypatch, tmp_path, capsys):
+    from scripts import check_backup_freshness as watchdog
+
+    def unreadable(*args):
+        raise OSError("private-path-fixture")
+
+    monkeypatch.setattr(watchdog, "check_backup_freshness", unreadable)
+    monkeypatch.setattr(sys, "argv", ["check_backup_freshness.py", "--directory", str(tmp_path)])
+    with pytest.raises(SystemExit) as exc:
+        watchdog.main()
+    assert exc.value.code == 1
+    assert "ao acessar os arquivos" in capsys.readouterr().err
+
+
+def test_freshness_supports_execution_from_scripts_directory(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path("scripts").resolve()))
+    original_import = builtins.__import__
+
+    def import_without_package(name, *args, **kwargs):
+        if name == "scripts.backup_secure":
+            raise ModuleNotFoundError(name)
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_package)
+    script = runpy.run_path("scripts/check_backup_freshness.py")
+    assert callable(script["file_sha256"])

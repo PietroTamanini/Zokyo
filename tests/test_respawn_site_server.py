@@ -50,6 +50,44 @@ def test_static_site_allowlist_and_api_method_guard():
         assert request(port, "GET", "/api/public/os-consulta")[0] == 405
         assert request(port, "GET", "/server.py")[0] == 404
         assert request(port, "GET", "/css/")[0] == 404
+        assert request(port, "HEAD", "/assets/js/os-consulta.js")[0] == 200
+
+
+def test_static_site_rejects_directory_listing_and_external_symlink(tmp_path, monkeypatch):
+    root = tmp_path / "site"
+    assets = root / "assets"
+    assets.mkdir(parents=True)
+    outside = tmp_path / "private.txt"
+    outside.write_text("private fixture", encoding="utf-8")
+    (assets / "outside.txt").symlink_to(outside)
+    monkeypatch.setattr(server_module, "ROOT", root)
+    with running_site_server() as port:
+        assert request(port, "GET", "/")[0] == 404
+        assert request(port, "HEAD", "/assets/outside.txt")[0] == 404
+
+
+def test_incomplete_request_is_rejected_before_forwarding(monkeypatch):
+    handler = object.__new__(server_module.Handler)
+    handler.path = server_module.ENDPOINT
+    handler.headers = {"Content-Length": "3"}
+    handler.rfile = io.BytesIO(b"{}")
+    handler._json = Mock()
+    upstream = Mock()
+    monkeypatch.setattr(server_module, "urlopen", upstream)
+    handler.do_POST()
+    assert handler._json.call_args.args[0] == 400
+    upstream.assert_not_called()
+
+
+def test_oversized_upstream_response_returns_502(monkeypatch):
+    upstream = Mock()
+    upstream.__enter__ = Mock(return_value=upstream)
+    upstream.__exit__ = Mock(return_value=False)
+    upstream.read.return_value = b"x" * (server_module.MAX_RESPONSE_BYTES + 1)
+    monkeypatch.setattr(server_module, "urlopen", Mock(return_value=upstream))
+    body = b'{"numero":"12","documento":"52998224725"}'
+    with running_site_server() as port:
+        assert request(port, "POST", server_module.ENDPOINT, body=body)[0] == 502
 
 
 @pytest.mark.parametrize(

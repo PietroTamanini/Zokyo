@@ -100,12 +100,45 @@ def test_upload_validates_suffix_and_missing_file(setup):
     url = "/api/importacao/bancos/upload"
     headers = {"X-CSRFToken": "import-api-csrf"}
     assert client.post(url, data={"organization_id": "1"}, headers=headers).status_code == 400
+    assert client.post(url, data={"organization_id": "1", "file": (io.BytesIO(), "empty.csv")}, headers=headers).status_code == 400
     assert client.post(url, data={"organization_id": "1", "file": (io.BytesIO(b"no"), "bad.exe")}, headers=headers).status_code == 400
     for name in ("bad.zip", "bad.xlsx", "bad.sqlite"):
         assert client.post(url, data={"organization_id": "1", "file": (io.BytesIO(b"no"), name)}, headers=headers).status_code == 400
     response = client.post(url, data={"organization_id": "1", "file": (io.BytesIO(b"id,nome\n1,Name"), "clients.csv")}, headers=headers)
     assert response.status_code == 200
     assert response.json["filename"] == "clients.csv"
+    fallback = client.post(url, data={"organization_id": "1", "file": (io.BytesIO(b"header"), "漢.csv")}, headers=headers)
+    assert fallback.status_code == 200 and fallback.json["filename"] == "import.csv"
+
+
+@pytest.mark.parametrize("created", [False, True])
+def test_upload_cleans_failed_write(setup, monkeypatch, created):
+    from pathlib import Path
+
+    from werkzeug.datastructures import FileStorage
+
+    from app.routes import importacao
+
+    app, client, _ = setup
+
+    def disk_failure(*args, **kwargs):
+        raise OSError("fixture disk failure")
+
+    if created:
+        monkeypatch.setattr(FileStorage, "save", disk_failure)
+    else:
+        from types import SimpleNamespace
+
+        monkeypatch.setattr(importacao, "os", SimpleNamespace(
+            O_WRONLY=0, O_CREAT=0, O_EXCL=0, open=disk_failure,
+        ))
+    response = client.post(
+        "/api/importacao/bancos/upload",
+        data={"organization_id": "1", "file": (io.BytesIO(b"header"), "clients.csv")},
+        headers={"X-CSRFToken": "import-api-csrf"},
+    )
+    assert response.status_code == 500
+    assert not list((Path(app.instance_path) / "import_uploads").iterdir())
 
 
 @pytest.mark.parametrize("change", [{"charset": "nonexistent-encoding"}, {"delimiter": "||"}, {"delimiter": "\n"}, {"delimiter": "\u0000"}])

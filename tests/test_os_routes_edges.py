@@ -322,6 +322,7 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     assert entregue.get_json()["status"] == "entregue"
     notes = f"/api/v1/os/{warranty_id}/anotacoes"
     assert _json(browser, "POST", notes, {"anotacao": ["texto"]}).status_code == 400
+    assert _json(browser, "POST", notes, {"anotacao": "  "}).status_code == 400
     for note in ("Cliente avisado.", "Equipamento retirado."):
         assert _json(browser, "POST", notes, {"anotacao": note}).status_code == 200
     details = browser.get(notes).get_json()

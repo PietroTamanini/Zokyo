@@ -178,7 +178,7 @@ def test_token_ja_consumido_nao_altera_senha_com_objeto_antigo():
         assert user.check_senha("Primeira!Senha123")
 
 
-def test_token_redefine_senha_uma_unica_vez():
+def test_token_redefine_senha_uma_unica_vez(monkeypatch):
     app = make_app()
     with app.app_context():
         db.create_all()
@@ -198,6 +198,14 @@ def test_token_redefine_senha_uma_unica_vez():
         stored = PasswordResetToken.query.one()
         assert raw_token not in stored.token_hash
         assert stored.usado_em is None
+
+    def no_longer_available(*args):
+        raise ValueError("fixture token no longer available")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.routes.auth.consumir_token", no_longer_available)
+        rejected = post_csrf(client, path, {"senha": "Nova!Senha123", "confirmar_senha": "Nova!Senha123"})
+        assert rejected.status_code == 302 and rejected.location.endswith("/recuperar-senha")
 
     response = post_csrf(client, path, {"senha": "Nova!Senha123", "confirmar_senha": "Nova!Senha123"})
     assert response.status_code == 302

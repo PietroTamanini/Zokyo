@@ -84,6 +84,39 @@ def test_decisao_rele_o_token_revogado_antes_de_gravar():
         assert order.orcamento_status is None
 
 
+def test_decisao_rejeita_token_removido_apos_leitura():
+    app = make_app()
+    user_id, order_id = seed(app)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        raw = criar_link_portal(order, db.session.get(Usuario, user_id), "budget")
+        db.session.commit()
+        token = buscar_token_portal(raw)
+        PortalToken.query.filter_by(id=token.id).delete(synchronize_session=False)
+        with pytest.raises(ValueError, match="não foi encontrado"):
+            decidir_orcamento(token, "approved")
+        assert order.orcamento_status is None
+
+
+def test_portal_retorna_404_se_token_some_durante_decisao(monkeypatch):
+    app = make_app()
+    user_id, order_id = seed(app)
+    with app.app_context():
+        raw = criar_link_portal(db.session.get(OrdemServico, order_id), db.session.get(Usuario, user_id), "budget")
+        db.session.commit()
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_csrf_token"] = "portal-csrf"
+
+    def withdraw(token, *_args, **_kwargs):
+        monkeypatch.setattr("app.routes.portal.buscar_token_portal", lambda *_: None)
+        raise ValueError("fixture token became unavailable")
+
+    monkeypatch.setattr("app.routes.portal.decidir_orcamento", withdraw)
+    response = client.post(f"/portal/os/{raw}", data={"decisao": "approved", "_csrf_token": "portal-csrf"})
+    assert response.status_code == 404
+
+
 def test_link_publico_nao_exibe_os_excluida():
     app = make_app()
     user_id, order_id = seed(app)
