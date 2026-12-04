@@ -358,7 +358,7 @@ class Batch1CoreCoverageTests(unittest.TestCase):
             self.assertEqual(order_notifications.queue_order_event(os_sem_cliente, "os_criada", "idem-1"), [])
 
             with self.assertRaises(ValueError):
-                portal.decidir_orcamento(MagicMock(id=99999, purpose="budget"), "approved")
+                portal.decidir_orcamento(MagicMock(id=99999, os_id=99999, organization_id=1, purpose="budget"), "approved")
 
             with patch(
                 "app.services.privacy_encryption_audit.decrypt_value",

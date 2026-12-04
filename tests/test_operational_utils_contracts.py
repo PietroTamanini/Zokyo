@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from flask import Flask
-import pytest
 
 from app import create_app
 from app.extensions import db

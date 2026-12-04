@@ -82,6 +82,7 @@ def configure_logging(app):
     # Remove handlers padrão do Flask
     app.logger.handlers.clear()
     app.logger.propagate = False
+    app.logger.disabled = False
 
     fmt_simple = "[%(asctime)s] %(levelname)s %(name)s request_id=%(request_id)s: %(message)s"
     formatter = JsonFormatter() if is_prod else SafeTextFormatter(fmt_simple, datefmt="%Y-%m-%dT%H:%M:%S")

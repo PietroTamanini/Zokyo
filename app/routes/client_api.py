@@ -145,7 +145,9 @@ def _public_origin_allowed(origin):
 
 
 def _public_json(payload, status=200):
-    return make_response(jsonify(payload), status)
+    response = make_response(jsonify(payload), status)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @client_api_bp.after_request
