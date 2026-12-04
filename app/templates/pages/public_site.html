@@ -35,7 +35,7 @@
 }
   </script>
   {% endif %}
-  <style>
+  <style nonce="{{ csp_nonce }}">
     :root { --p: {{ content.colors.primary }}; --s: {{ content.colors.secondary }}; --a: {{ content.colors.accent }}; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #1f2937; background: #ffffff; }
@@ -77,7 +77,11 @@
     .hero-inner > *:nth-child(2) { animation-delay: 0.08s; }
     .hero-inner > *:nth-child(3) { animation-delay: 0.16s; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-    .skip-link { position: absolute; left: -9999px; top: 0; background: #fff; padding: 0.5rem 1rem; z-index: 99; }
+    .skip-link { position: absolute; left: -9999px; top: 0; background: #fff; color: #111827; padding: 0.5rem 1rem; z-index: 99; border: 2px solid var(--p); border-radius: 8px; font-weight: 700; text-decoration: none; }
+    .skip-link:focus { left: 1rem; top: 1rem; }
+    .footer-socials { margin-top: 0.5rem; display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap; }
+    .footer-socials a { color: #374151; font-weight: 600; text-decoration: underline; }
+    .footer-socials a:hover { color: var(--p); }
   </style>
 </head>
 <body>
@@ -101,7 +105,7 @@
   </header>
 
   <main id="conteudo">
-    <section class="hero" style="--p: {{ content.colors.primary }};">
+    <section class="hero">
       <div class="hero-bg">
         {% if content.seo.image or site.cover_image %}<img src="{{ content.seo.image or site.cover_image }}" alt="{{ content.name }} - {{ content.tagline }}" loading="eager" fetchpriority="high">{% endif %}
       </div>
@@ -202,11 +206,11 @@
     <div class="container">
       <p>{{ content.name }} © 2026. Todos os direitos reservados.</p>
       {% if content.socials %}
-      <p style="margin-top: 0.5rem">
-        {% if content.socials.instagram %}<a href="{{ content.socials.instagram }}">Instagram</a>{% endif %}
-        {% if content.socials.facebook %}<a href="{{ content.socials.facebook }}">Facebook</a>{% endif %}
-        {% if content.socials.youtube %}<a href="{{ content.socials.youtube }}">YouTube</a>{% endif %}
-        {% if content.socials.site %}<a href="{{ content.socials.site }}">Site</a>{% endif %}
+      <p class="footer-socials">
+        {% if content.socials.instagram %}<a href="{{ content.socials.instagram }}" target="_blank" rel="noopener noreferrer">Instagram</a>{% endif %}
+        {% if content.socials.facebook %}<a href="{{ content.socials.facebook }}" target="_blank" rel="noopener noreferrer">Facebook</a>{% endif %}
+        {% if content.socials.youtube %}<a href="{{ content.socials.youtube }}" target="_blank" rel="noopener noreferrer">YouTube</a>{% endif %}
+        {% if content.socials.site %}<a href="{{ content.socials.site }}" target="_blank" rel="noopener noreferrer">Site</a>{% endif %}
       </p>
       {% endif %}
     </div>

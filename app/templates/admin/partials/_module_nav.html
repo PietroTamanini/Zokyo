@@ -1,37 +1,54 @@
-<section class="nav-module" data-nav-module="plataforma">
+<section class="nav-module" data-nav-module="plataforma" data-tour-description="Administre as assistências, a operação da plataforma e os processos de privacidade.">
   <button class="nav-group-toggle" type="button" data-action="toggle-nav-module" aria-expanded="true" aria-controls="nav-plataforma">
     <span>Admin global</span><span class="nav-chevron" aria-hidden="true">v</span>
   </button>
   <div class="nav-module-links" id="nav-plataforma">
     {% set current_platform_view = admin_view|default('', true) %}
-    {% for view, label, icon in [('overview', 'Visão geral', 'home'), ('organizations', 'Empresas', 'users'), ('plans', 'Planos', 'dollar'), ('domains', 'Domínios', 'settings')] %}
+    <div class="nav-sublabel">Plataforma</div>
+    {% set tour_descriptions = {'overview': 'Acompanhe os principais indicadores da plataforma e identifique as áreas que exigem atenção administrativa.', 'organizations': 'Consulte as assistências cadastradas. Abra uma empresa para gerenciar configurações, site, notificações, importação e assinatura no contexto dela.', 'plans': 'Gerencie os planos comerciais, os recursos e os limites disponíveis. Confira as condições antes de aplicar alterações a uma assinatura.', 'domains': 'Acompanhe subdomínios e domínios personalizados. Confira a validação do endereço e o status do DNS antes de publicar.'} %}
+    {% for view, label, icon in [('overview', 'Visão geral', 'home'), ('organizations', 'Empresas', 'users'), ('plans', 'Planos', 'dollar'), ('domains', 'Domínios', 'globe')] %}
       {% set selected = platform_workspace and (current_platform_view == view or (view == 'organizations' and current_platform_view in ['company', 'new-company'])) %}
-      <a class="nav-item {{ 'active' if selected }}" href="{{ url_for('platform.index', view=view) }}" {% if selected %}aria-current="page"{% endif %}>
+      <a class="nav-item {{ 'active' if selected }}" href="{{ url_for('platform.index', view=view) }}" data-tour-description="{{ tour_descriptions[view] }}" {% if selected %}aria-current="page"{% endif %}>
         <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-{{ icon }}"></use></svg></span>
-        {{ label }}
+        <span>{{ label }}</span>
       </a>
     {% endfor %}
     {% set operations_selected = platform_workspace and nav_endpoint|default(request.endpoint, true) == 'platform.operations' %}
-    <a class="nav-item {{ 'active' if operations_selected }}" href="{{ url_for('platform.operations') }}" {% if operations_selected %}aria-current="page"{% endif %}>
-      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-chart"></use></svg></span>Operação e gargalos
+    <a class="nav-item {{ 'active' if operations_selected }}" href="{{ url_for('platform.operations') }}" data-tour-description="Use a visão de operação para identificar gargalos, acompanhar atendimentos pendentes e priorizar a investigação dos casos exibidos." {% if operations_selected %}aria-current="page"{% endif %}>
+      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-activity"></use></svg></span>
+      <span>Operação e gargalos</span>
     </a>
     {% set audit_selected = platform_workspace and nav_endpoint|default(request.endpoint, true) == 'platform.audit' %}
-    <a class="nav-item {{ 'active' if audit_selected }}" href="{{ url_for('platform.audit') }}" {% if audit_selected %}aria-current="page"{% endif %}>
-      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-clipboard"></use></svg></span>Auditoria global
+    <a class="nav-item {{ 'active' if audit_selected }}" href="{{ url_for('platform.audit') }}" data-tour-description="Filtre os eventos para descobrir qual conta executou uma ação e quando. Use os registros para investigar alterações e conferir atividades administrativas." {% if audit_selected %}aria-current="page"{% endif %}>
+      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-clipboard"></use></svg></span>
+      <span>Auditoria global</span>
     </a>
+
+    <div class="nav-sublabel">Privacidade e LGPD</div>
     {% set privacy_requests_selected = request.endpoint in ['privacy.subject_requests', 'privacy.subject_request_update'] %}
-    <a class="nav-item {{ 'active' if privacy_requests_selected }}" href="{{ url_for('privacy.subject_requests') }}" {% if privacy_requests_selected %}aria-current="page"{% endif %}>
-      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-shield"></use></svg></span>Solicitações LGPD
+    <a class="nav-item {{ 'active' if privacy_requests_selected }}" href="{{ url_for('privacy.subject_requests') }}" data-tour-description="Acompanhe pedidos de titulares. Registre a análise, mantenha o status atualizado e confira os prazos de resposta." {% if privacy_requests_selected %}aria-current="page"{% endif %}>
+      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-shield"></use></svg></span>
+      <span>Solicitações LGPD</span>
     </a>
     {% set incidents_selected = request.endpoint in ['privacy.incidents'] %}
-    <a class="nav-item {{ 'active' if incidents_selected }}" href="{{ url_for('privacy.incidents') }}" {% if incidents_selected %}aria-current="page"{% endif %}>
-      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-alert"></use></svg></span>Incidentes de privacidade
+    <a class="nav-item {{ 'active' if incidents_selected }}" href="{{ url_for('privacy.incidents') }}" data-tour-description="Registre e acompanhe incidentes de privacidade, incluindo responsáveis, avaliação e providências tomadas." {% if incidents_selected %}aria-current="page"{% endif %}>
+      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-alert"></use></svg></span>
+      <span>Incidentes de privacidade</span>
     </a>
     {% set privacy_settings_selected = request.endpoint == 'privacy.privacy_settings' %}
-    <a class="nav-item {{ 'active' if privacy_settings_selected }}" href="{{ url_for('privacy.privacy_settings') }}" {% if privacy_settings_selected %}aria-current="page"{% endif %}>
-      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-settings"></use></svg></span>Governança de privacidade
+    <a class="nav-item {{ 'active' if privacy_settings_selected }}" href="{{ url_for('privacy.privacy_settings') }}" data-tour-description="Defina as políticas de governança e os contatos usados nos fluxos de privacidade. Revise as regras aplicáveis à operação." {% if privacy_settings_selected %}aria-current="page"{% endif %}>
+      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-settings"></use></svg></span>
+      <span>Governança de privacidade</span>
     </a>
-    <a class="nav-item {{ 'active' if request.endpoint in ['auth.two_factor_setup', 'auth.two_factor_disable'] }}" href="{{ url_for('auth.two_factor_setup') }}"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-shield"></use></svg></span>Segurança da conta</a>
-    <a class="nav-item {{ 'active' if request.endpoint == 'auth.sessions_page' }}" href="{{ url_for('auth.sessions_page') }}"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-lock"></use></svg></span>Sessões da conta</a>
+
+    <div class="nav-sublabel">Conta</div>
+    <a class="nav-item {{ 'active' if request.endpoint in ['auth.two_factor_setup', 'auth.two_factor_disable'] }}" href="{{ url_for('auth.two_factor_setup') }}" data-tour-description="Ative a autenticação de dois fatores para proteger a conta. Guarde os códigos de recuperação em local seguro." {% if request.endpoint in ['auth.two_factor_setup', 'auth.two_factor_disable'] %}aria-current="page"{% endif %}>
+      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-shield"></use></svg></span>
+      <span>Segurança da conta</span>
+    </a>
+    <a class="nav-item {{ 'active' if request.endpoint == 'auth.sessions_page' }}" href="{{ url_for('auth.sessions_page') }}" data-tour-description="Confira onde a conta está conectada e encerre sessões antigas ou desconhecidas." {% if request.endpoint == 'auth.sessions_page' %}aria-current="page"{% endif %}>
+      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-lock"></use></svg></span>
+      <span>Sessões da conta</span>
+    </a>
   </div>
 </section>

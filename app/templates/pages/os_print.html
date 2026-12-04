@@ -23,13 +23,13 @@
 const frame = document.getElementById('os-pdf-frame');
 function printOs() {
   try {
-    frame.contentWindow.focus();
-    frame.contentWindow.print();
+    frame?.contentWindow?.focus();
+    frame?.contentWindow?.print();
   } catch {
-    window.open({{ pdf_url|tojson }}, '_blank', 'noopener');
+    window.open({{ pdf_url|tojson }}, '_blank', 'noopener,noreferrer');
   }
 }
-frame.addEventListener('load', () => setTimeout(printOs, 700));
+frame?.addEventListener('load', () => setTimeout(printOs, 700));
 document.addEventListener('click', (event) => {
   if (event.target.closest('[data-action="print-os"]')) printOs();
 });

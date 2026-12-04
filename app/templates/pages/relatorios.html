@@ -2,17 +2,35 @@
 {% block title %}Relatórios — Zokyo{% endblock %}
 {% block breadcrumb %}Relatórios{% endblock %}
 {% block content %}
-<div class="page-header">
-  <div><div class="page-title">Relatórios gerenciais</div><div class="page-sub">Período máximo de 366 dias</div></div>
-  <div class="flex-gap">
+<div class="workspace-overview reports-overview">
+<header class="page-header">
+  <div><h1 class="page-title">Relatórios gerenciais</h1><p class="page-sub">Compare resultados da oficina e acompanhe ordens, receitas e despesas.</p></div>
+  <nav class="workspace-actions" aria-label="Outros relatórios">
     <a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.supplier_prices') }}">Preços por fornecedor</a>
     <a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.service_profitability', inicio=dados.inicio, fim=dados.fim) }}">Rentabilidade de serviços</a>
-    <a class="btn btn-outline btn-sm" href="{{ url_for('relatorios.ordens_csv', inicio=dados.inicio, fim=dados.fim) }}">CSV</a>
-    <a class="btn btn-outline btn-sm" href="{{ url_for('relatorios.gerencial_xlsx', inicio=dados.inicio, fim=dados.fim) }}">Excel</a>
-    <a class="btn btn-ghost btn-sm" href="{{ url_for('relatorios.gerencial_pdf', inicio=dados.inicio, fim=dados.fim) }}">PDF</a>
-  </div>
-</div>
+  </nav>
+</header>
 
+<section class="card mb20" aria-labelledby="report-period-heading">
+  <div class="card-header"><h2 class="card-title" id="report-period-heading">Período do relatório</h2></div>
+  <div class="card-body report-tools">
+    <form method="get" class="workspace-filter" aria-label="Selecionar período">
+      <div class="form-group"><label for="report-start">Início</label><input id="report-start" type="date" name="inicio" value="{{ dados.inicio }}"></div>
+      <div class="form-group"><label for="report-end">Fim</label><input id="report-end" type="date" name="fim" value="{{ dados.fim }}"></div>
+      <button class="btn btn-primary" type="submit">Aplicar período</button>
+    </form>
+    <nav class="report-exports" aria-label="Exportar relatório">
+      <span>Exportar período</span>
+      <div class="workspace-actions">
+        <a class="btn btn-outline btn-sm" href="{{ url_for('relatorios.ordens_csv', inicio=dados.inicio, fim=dados.fim) }}">CSV</a>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('relatorios.gerencial_xlsx', inicio=dados.inicio, fim=dados.fim) }}">Excel</a>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('relatorios.gerencial_pdf', inicio=dados.inicio, fim=dados.fim) }}">PDF</a>
+      </div>
+    </nav>
+  </div>
+</section>
+
+<h2 class="workspace-section-title">Indicadores das ordens</h2>
 <div class="stats-grid">
   <div class="stat-card c-green"><div class="stat-label">Lucro projetado das OS</div><div class="stat-value stat-money">{{ dados.margem_estimada|moeda }}</div></div>
   <div class="stat-card c-blue"><div class="stat-label">Tempo médio de reparo</div><div class="stat-value">{{ '%.1f'|format(dados.tempo_medio_horas) }} h</div></div>
@@ -20,12 +38,13 @@
   <div class="stat-card c-red"><div class="stat-label">OS em garantia</div><div class="stat-value">{{ dados.os_em_garantia }}</div></div>
 </div>
 
-<section class="card mb20"><div class="card-body">
+<details class="card report-method mb20"><summary>Como os indicadores são calculados</summary><div class="card-body">
 <p>Projeção das OS com entrada no período, sem canceladas ou excluídas: valores após descontos, menos custo histórico de peças (custo atual quando ausente), mão de obra registrada e comissões dos recebimentos pagos. Não é lucro líquido contábil e não deduz despesas gerais.</p>
 <p>Faturamento projetado: {{ dados.faturamento_projetado|moeda }} · Peças: {{ dados.custos_pecas|moeda }} · Mão de obra: {{ dados.custos_mao_obra|moeda }} · Comissões pagas: {{ dados.comissoes_pagas|moeda }} · Margem: {{ '%.2f'|format(dados.margem_percentual) }}%</p>
 <p>Tempo entre entrada e saída de {{ dados.concluidas_com_tempo }} OS entregues com datas válidas. Inclui esperas; datas ausentes ou invertidas são desconsideradas.</p>
-</div></section>
+</div></details>
 
+<h2 class="workspace-section-title">Clientes e satisfação</h2>
 <div class="stats-grid">
   <div class="stat-card c-blue"><div class="stat-label">Clientes recorrentes</div><div class="stat-value">{{ dados.clientes_recorrentes }}</div></div>
   <div class="stat-card c-amber"><div class="stat-label">Clientes inativos (90 dias)</div><div class="stat-value">{{ dados.clientes_inativos }}</div></div>
@@ -34,13 +53,7 @@
 </div>
 <p class="muted-sm">{% if dados.satisfacao.suppressed %}Respostas recebidas nos últimos 12 meses; médias ocultas até atingir 5 avaliações, para reduzir risco de identificação.{% else %}{{ dados.satisfacao.responses }} avaliações anônimas recebidas nos últimos 12 meses. Recomendação: {{ '%.1f'|format(dados.satisfacao.recommend_percent) ~ '%' if dados.satisfacao.recommend_percent is not none else 'sem respostas' }}.{% endif %} Solicite o link de avaliação na OS após a entrega.</p>
 
-<form method="GET" class="card filter-card">
-  <div class="card-body form-row fr3">
-    <div class="form-group"><label>Início</label><input type="date" name="inicio" value="{{ dados.inicio }}"></div>
-    <div class="form-group"><label>Fim</label><input type="date" name="fim" value="{{ dados.fim }}"></div>
-    <div class="form-group form-end"><button class="btn btn-primary" type="submit">Aplicar período</button></div>
-  </div>
-</form>
+
 
 <section class="card mb20"><div class="card-header"><h2 class="card-title">Comparativo entre períodos</h2></div><div class="card-body">
 <p>Receitas e despesas lançadas, pagas ou pendentes, sem cancelamentos. Saldo é a diferença entre esses lançamentos, não o saldo bancário.</p>
@@ -53,6 +66,7 @@
   {% if saved_reports %}<div class="table-wrap mt16"><table><thead><tr><th>Nome</th><th>Período</th><th>Frequência</th><th>Próxima execução</th><th></th></tr></thead><tbody>{% for item in saved_reports %}<tr class="tr-static"><td class="td-strong">{{ item.name }}</td><td>{{ item.filters.inicio }} a {{ item.filters.fim }}</td><td>{{ item.frequency or 'manual' }}</td><td>{{ item.next_run_at|fmtdata if item.next_run_at else '-' }}</td><td><form method="POST" action="{{ url_for('relatorios.delete_saved_report', report_id=item.id) }}" data-confirm="Remover este filtro?"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger btn-xs" type="submit">Remover</button></form></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 </div></div>
 
+<h2 class="workspace-section-title">Movimentação no período</h2>
 <div class="stats-grid">
   <div class="stat-card c-blue"><div class="stat-label">Ordens</div><div class="stat-value">{{ dados.ordens|length }}</div></div>
   <div class="stat-card c-green"><div class="stat-label">Receitas</div><div class="stat-value stat-money">{{ dados.receitas|moeda }}</div></div>
@@ -66,5 +80,6 @@
     <thead><tr><th>OS</th><th class="th-hide-sm">Entrada</th><th>Cliente</th><th class="th-hide-sm">Equipamento</th><th>Status</th><th>Total</th></tr></thead>
     <tbody>{% for os in dados.ordens %}<tr data-href="{{ url_for('pages.os_detalhe', id=os.id) }}"><td class="td-mono">#{{ '%04d' % os.id }}</td><td class="td-hide-sm">{{ os.data_entrada|fmtdata }}</td><td class="td-strong">{{ os.cliente.nome if os.cliente else '-' }}</td><td class="td-hide-sm">{{ os.tipo_aparelho }} {{ os.marca }} {{ os.modelo }}</td><td>{{ status_labels.get(os.status, os.status) }}</td><td class="td-mono">{{ os.valor_total|moeda }}</td></tr>{% else %}<tr><td colspan="6" class="td-empty">Nenhuma OS no período.</td></tr>{% endfor %}</tbody>
   </table></div>
+</div>
 </div>
 {% endblock %}

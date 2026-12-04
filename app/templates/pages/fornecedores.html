@@ -12,7 +12,7 @@
   {% if nivel_usuario in ('admin', 'operacional') %}<a class="btn btn-primary" href="{{ url_for('pages.fornecedores_adicionar_alias') }}">Cadastrar fornecedor</a>{% endif %}
 </div>
 
-<div class="flow-guide mb20" aria-label="Como usar esta tela">
+<div class="flow-guide mb20" role="note" aria-label="Como usar esta tela">
   <div><strong>Use fornecedores para manter compras organizadas.</strong> Cadastre quem vende peças, acessórios ou serviços terceirizados.</div>
 </div>
 
@@ -81,5 +81,5 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/fornecedores.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/fornecedores.js', v='20261129-1') }}"></script>
 {% endblock %}

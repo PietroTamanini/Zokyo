@@ -1,8 +1,6 @@
-const CACHE_NAME = 'zokyo-assets-v10';
+const CACHE_NAME = 'zokyo-assets-v19';
 const PRECACHE_ASSETS = [
   '/static/manifest.webmanifest',
-  '/static/css/zokyo.css',
-  '/static/css/components/pwa-install.css',
   '/static/js/masks.js',
   '/static/js/validators.js',
   '/static/js/viacep.js',
@@ -74,6 +72,11 @@ self.addEventListener('fetch', (event) => {
   const isManifest = url.pathname === '/static/manifest.webmanifest';
   if (!isStatic && !isManifest) return;
 
+  if (isStatic && url.pathname.endsWith('.css')) {
+    // CSS imports must revalidate with the entry stylesheet after deployment.
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then(cached => {
       const network = fetch(req).then(response => {
@@ -82,7 +85,7 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
         }
         return response;
-      });
+      }).catch(() => cached);
       return cached || network;
     })
   );

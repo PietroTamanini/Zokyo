@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0b1220">
   <title>{{ APP_NAME }} - {{ 'Administração global' if login_area == 'platform' else 'Acesso' }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/zokyo-favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/zokyo.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/zokyo.css', v='20261129-15') }}">
 </head>
 <body class="auth-page">
   <a class="skip-link" href="#login-form">Ir para o formulário de acesso</a>
@@ -19,7 +19,7 @@
         <h2>{{ APP_NAME }}</h2>
         <p>{{ 'Gerencie empresas, assinaturas e a operação do Zokyo.' if login_area == 'platform' else (APP_LOGIN_SUBTITLE or 'Ambiente seguro para sua equipe.') }}</p>
       </div>
-      <div class="login-feature-list" aria-label="Recursos principais">
+      <div class="login-feature-list" role="group" aria-label="Recursos principais">
         <div>
           <strong>OS</strong>
           <span>Fluxo técnico centralizado</span>
@@ -60,6 +60,6 @@
       <div class="login-form-meta"><a href="{{ url_for('auth.recuperar_senha') }}">Esqueci minha senha</a><span>{{ '/platform' if login_area == 'platform' else APP_DOMAIN }}</span></div>
     </section>
   </main>
-  <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/login.js') }}"></script>
+  <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/login.js', v='20261129-1') }}"></script>
 </body>
 </html>

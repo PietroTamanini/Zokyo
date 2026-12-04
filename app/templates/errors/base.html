@@ -6,10 +6,11 @@
   <meta name="color-scheme" content="light dark">
   <title>{% block title %}Erro | Zokyo{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/zokyo-favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/errors.css', v='20261106-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/errors.css', v='20261129-1') }}">
   <script nonce="{{ csp_nonce }}">
     (() => {
-      const stored = localStorage.getItem('theme');
+      let stored = null;
+      try { stored = localStorage.getItem('theme'); } catch (_) {}
       const theme = stored === 'dark' || stored === 'light'
         ? stored
         : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -44,7 +45,7 @@
       button.addEventListener('click', () => {
         const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
         document.documentElement.dataset.theme = next;
-        localStorage.setItem('theme', next);
+        try { localStorage.setItem('theme', next); } catch (_) {}
       });
     })();
   </script>

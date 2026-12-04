@@ -101,9 +101,11 @@ function aplicarMascara(el) {
   }
 
   // Reposiciona cursor (mantém posição ao editar no meio do campo)
-  const diff = el.value.length - prevLen;
-  const newPos = Math.max(0, cursorPos + diff);
-  try { el.setSelectionRange(newPos, newPos); } catch (_) {}
+  if (typeof cursorPos === 'number') {
+    const diff = el.value.length - prevLen;
+    const newPos = Math.max(0, cursorPos + diff);
+    try { el.setSelectionRange(newPos, newPos); } catch (_) {}
+  }
 }
 
 /* ── Event delegation ─────────────────────────────────────────────── */

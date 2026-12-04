@@ -37,6 +37,20 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
+test('tour do Admin global explica os módulos e abre seus destinos', async ({ page }) => {
+  await page.goto('/platform');
+  await page.getByRole('button', { name: 'Tour guiado' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Tour da plataforma' })).toBeVisible();
+  const index = dialog.getByLabel('Ir para etapa');
+  const topics = await index.locator('option').allTextContents();
+  const plans = topics.find(topic => topic.endsWith('. Planos'));
+  await index.selectOption({ label: plans });
+  await expect(dialog.getByRole('heading', { name: 'Planos' })).toBeVisible();
+  await dialog.getByRole('link', { name: 'Abrir Planos' }).click();
+  await expect(page).toHaveURL(/view=plans/);
+});
+
 for (const [name, url, heading] of [
   ['overview', '/platform', 'Visão geral'],
   ['organizations', '/platform?view=organizations', 'Empresas'],

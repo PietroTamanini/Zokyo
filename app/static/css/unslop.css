@@ -147,7 +147,7 @@ th {
 }
 
 .btn-nwe5 {
-  color: var(--green);
+  color: var(--green-text);
   background: var(--green-g);
   border: 1px solid color-mix(in srgb, var(--green) 28%, var(--border));
 }
@@ -168,7 +168,7 @@ th {
 }
 
 .btn-nwe5:hover {
-  color: var(--green);
+  color: var(--green-text);
   background: color-mix(in srgb, var(--green) 18%, var(--surface));
   border-color: color-mix(in srgb, var(--green) 45%, var(--border));
   filter: none;
@@ -193,7 +193,7 @@ th {
 }
 
 .auth-brand {
-  color: var(--blue);
+  color: var(--blue-text);
   -webkit-background-clip: initial;
   -webkit-text-fill-color: currentColor;
 }
@@ -360,9 +360,16 @@ table th {
 table td {
   height: 48px;
   padding: 10px 16px;
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
-tbody tr:hover td {
+tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--surface2) 45%, var(--surface));
+}
+
+tbody tr:hover td,
+tbody tr:focus-within td {
   background: var(--blue-glow);
 }
 

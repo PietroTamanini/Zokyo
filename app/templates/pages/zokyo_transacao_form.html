@@ -8,37 +8,37 @@
 <style nonce="{{ csp_nonce }}">
   .sale-form-page { max-width: 1180px; margin: 0 auto; }
   .sale-form-header { display:flex; justify-content:space-between; gap:24px; align-items:flex-start; margin-bottom:24px; }
-  .sale-kicker { display:flex; align-items:center; gap:8px; color:var(--muted,#64748b); font-size:12px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; margin-bottom:8px; }
-  .sale-kicker .ui-icon { width:16px; height:16px; color:var(--blue); }
-  .sale-form-header h1 { margin:0; color:var(--ink,#172033); font-size:clamp(26px,3vw,36px); letter-spacing:-.04em; }
-  .sale-form-header p { max-width:650px; margin:8px 0 0; color:var(--muted,#64748b); line-height:1.55; }
+  .sale-kicker { display:flex; align-items:center; gap:8px; color:var(--blue-text); font-size:12px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; margin-bottom:8px; }
+  .sale-kicker .ui-icon { width:16px; height:16px; color:var(--blue-text); }
+  .sale-form-header h1 { margin:0; color:var(--text); font-size:clamp(26px,3vw,36px); letter-spacing:-.04em; }
+  .sale-form-header p { max-width:650px; margin:8px 0 0; color:var(--text-2); line-height:1.55; }
   .sale-form-layout { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:20px; align-items:start; }
-  .sale-card { background:var(--surface,#fff); border:1px solid var(--line,#dbe3ee); border-radius:16px; box-shadow:0 10px 30px rgba(23,32,51,.06); }
-  .sale-card-head { padding:20px 24px 16px; border-bottom:1px solid var(--line,#dbe3ee); }
-  .sale-card-head h2 { margin:0; font-size:16px; letter-spacing:-.01em; }
-  .sale-card-head p { margin:5px 0 0; color:var(--muted,#64748b); font-size:13px; }
+  .sale-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; box-shadow:var(--shadow-sm); }
+  .sale-card-head { padding:20px 24px 16px; border-bottom:1px solid var(--border); }
+  .sale-card-head h2 { margin:0; color:var(--text); font-size:16px; letter-spacing:-.01em; }
+  .sale-card-head p { margin:5px 0 0; color:var(--text-2); font-size:13px; }
   .sale-card-body { padding:24px; }
   .sale-form .form-group { margin-bottom:18px; }
-  .sale-form label { display:flex; align-items:center; gap:6px; margin-bottom:7px; color:var(--ink,#172033); font-size:13px; font-weight:700; }
-  .sale-form .field-hint { color:var(--muted,#64748b); font-size:12px; font-weight:400; }
+  .sale-form label { display:flex; align-items:center; gap:6px; margin-bottom:7px; color:var(--text); font-size:13px; font-weight:700; }
+  .sale-form .field-hint { color:var(--text-3); font-size:12px; font-weight:400; }
   .sale-form input, .sale-form select { min-height:44px; }
   .sale-form .form-row { display:grid; gap:16px; }
   .sale-form .fr2 { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .sale-section-label { display:flex; align-items:center; gap:10px; margin:26px 0 16px; color:var(--ink,#172033); font-size:13px; font-weight:800; }
-  .sale-section-label:after { content:""; height:1px; flex:1; background:var(--line,#dbe3ee); }
+  .sale-section-label { display:flex; align-items:center; gap:10px; margin:26px 0 16px; color:var(--text); font-size:13px; font-weight:800; }
+  .sale-section-label:after { content:""; height:1px; flex:1; background:var(--border); }
   .sale-actions { display:flex; justify-content:flex-end; align-items:center; gap:10px; padding-top:8px; }
   .sale-actions .btn-primary { min-width:140px; }
   .sale-summary { position:sticky; top:20px; overflow:hidden; }
-  .sale-summary .summary-amount { padding:22px 20px; background:#f5f8fc; border-bottom:1px solid var(--line,#dbe3ee); }
-  .summary-label { color:var(--muted,#64748b); font-size:12px; font-weight:700; }
-  .summary-total { display:block; margin-top:5px; color:var(--ink,#172033); font-size:30px; font-weight:800; letter-spacing:-.05em; }
+  .sale-summary .summary-amount { padding:22px 20px; background:var(--surface2); border-bottom:1px solid var(--border); }
+  .summary-label { color:var(--text-2); font-size:12px; font-weight:700; }
+  .summary-total { display:block; margin-top:5px; color:var(--text); font-size:30px; font-weight:800; letter-spacing:-.05em; }
   .summary-lines { padding:18px 20px 20px; }
-  .summary-line { display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--line,#e7edf5); font-size:13px; }
+  .summary-line { display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--border); font-size:13px; }
   .summary-line:last-of-type { border-bottom:0; }
-  .summary-line span:first-child { color:var(--muted,#64748b); }
-  .summary-line strong { color:var(--ink,#172033); text-align:right; }
-  .sale-tip { display:flex; gap:10px; margin-top:16px; padding:13px 14px; border:1px solid #cfe0f8; border-radius:10px; background:#f5f9ff; color:#315679; font-size:12px; line-height:1.5; }
-  .sale-tip .ui-icon { flex:0 0 16px; margin-top:1px; color:var(--blue); }
+  .summary-line span:first-child { color:var(--text-2); }
+  .summary-line strong { color:var(--text); text-align:right; }
+  .sale-tip { display:flex; gap:10px; margin-top:16px; padding:13px 14px; border:1px solid var(--border2); border-radius:10px; background:var(--blue-glow); color:var(--text-2); font-size:12px; line-height:1.5; }
+  .sale-tip .ui-icon { flex:0 0 16px; margin-top:1px; color:var(--blue-text); }
   @media (max-width:900px) { .sale-form-layout { grid-template-columns:1fr; } .sale-summary { position:static; order:-1; } }
   @media (max-width:620px) { .sale-form-header { display:block; } .sale-form .fr2 { grid-template-columns:1fr; } .sale-card-body, .sale-card-head { padding:18px; } .sale-actions { flex-direction:column-reverse; align-items:stretch; } .sale-actions .btn { width:100%; } }
 </style>
@@ -114,7 +114,10 @@
       if (statusSummary) statusSummary.textContent = status?.selectedOptions[0]?.text || 'Pendente';
       if (installmentsSummary) installmentsSummary.textContent = `${installments?.value || 1}x`;
     };
-    [value, type, status, installments].forEach((field) => field?.addEventListener('input', refresh));
+    [value, type, status, installments].forEach((field) => {
+      field?.addEventListener('input', refresh);
+      field?.addEventListener('change', refresh);
+    });
     refresh();
   })();
 </script>

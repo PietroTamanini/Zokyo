@@ -60,3 +60,64 @@ test('sugestões de defeito usam ortografia portuguesa e rótulo acessível acen
   assert.match(suggestions, /'Bateria descarrega rápido'/);
   assert.match(template, /aria-label="Sugestões rápidas de defeito"/);
 });
+
+test('os_form.js trata falha de rede em fetchJson, recalcula total e reabilita botão de cliente rápido', async () => {
+  const saveBtn = { disabled: false };
+  const nomeInput = {
+    value: 'Ana',
+    focused: 0,
+    focus() { this.focused += 1; },
+    classList: { add() {}, remove() {} },
+    parentElement: {
+      _hint: null,
+      querySelector() { return this._hint; },
+      appendChild(node) { this._hint = node; },
+    },
+  };
+  const quickForm = {
+    elements: { nome: nomeInput },
+    querySelector: (sel) => (sel.includes('quick-client-save') ? saveBtn : null),
+    querySelectorAll: () => [],
+  };
+  const totalDisplay = { textContent: '' };
+  const fields = {
+    'f-mo': { value: '150.5' },
+    'f-vp': { value: '49.5' },
+    'f-dc': { value: '20' },
+    'total-display': totalDisplay,
+    'quick-client-form': quickForm,
+  };
+  const context = vm.createContext({
+    PECAS_DATA: [],
+    CLIENTES_DATA: [],
+    CHECKLISTS_DATA: [],
+    URLSearchParams,
+    fetch: async () => { throw new Error('offline'); },
+    setInterval: () => 1,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    window: { DJValidators: { validate: () => true } },
+    document: {
+      getElementById: (id) => fields[id] || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ className: '', textContent: '', classList: { remove() {} } }),
+      addEventListener() {},
+    },
+    apiCall: async () => ({ ok: false, status: 400, data: { field: 'nome', message: 'Nome já existe.' } }),
+    showToast() {},
+    closeModal() {},
+  });
+
+  vm.runInContext(source, context, { filename: 'os_form.js' });
+  const fallback = await context.fetchJson('/api/clientes?q=ana');
+  assert.deepEqual(Array.from(fallback), []);
+
+  context.calcTotal();
+  assert.equal(totalDisplay.textContent, 'R$ 180,00');
+
+  await context.salvarClienteRapido();
+  assert.equal(saveBtn.disabled, false);
+  assert.equal(nomeInput.focused, 1);
+  assert.equal(nomeInput.parentElement._hint.textContent, 'Nome já existe.');
+});

@@ -1,4 +1,4 @@
-﻿<aside id="sidebar" aria-label="Menu lateral">
+<aside id="sidebar" aria-label="Menu lateral">
   {% set nav_active = active|default(request.endpoint, true) %}
   {% set nav_endpoint = request.endpoint or '' %}
   {% set nav_path = request.path or '' %}
@@ -9,7 +9,7 @@
       <div class="logo-brand" title="{{ brand_name }}">{{ brand_name }}</div>
       <div class="logo-tag">{{ 'Administração global' if platform_workspace else 'Assistência técnica' }}</div>
     </div>
-    <button type="button" class="sidebar-close" data-action="close-sidebar" aria-label="Fechar menu">x</button>
+    <button type="button" class="sidebar-close" data-action="close-sidebar" aria-label="Fechar menu">×</button>
   </div>
 
   <nav aria-label="Navegação principal">
@@ -25,185 +25,313 @@
       <input type="search" name="termo" placeholder="Buscar cliente, OS ou produto" autocomplete="off">
     </form>
 
-    {% if can_permission('dashboard.view') or can_permission('clientes.view') or can_permission('coletas.view') or can_permission('os.view') or can_permission('agenda.view') or can_permission('garantias.view') %}
-    <section class="nav-module" data-nav-module="atendimento">
+    {% if can_permission('dashboard.view') %}
+    {% set is_home = nav_active in ['dashboard', 'pages.dashboard'] or nav_endpoint == 'pages.dashboard' or nav_path in ['/', '/zokyo', '/home'] %}
+    <div class="nav-home-group">
+      <a class="nav-item nav-item-home {{ 'active' if is_home }}" href="{{ url_for('pages.dashboard') }}" {% if is_home %}aria-current="page"{% endif %}>
+        <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-home"></use></svg></span>
+        <span>Início</span>
+      </a>
+    </div>
+    {% endif %}
+
+    {% if can_permission('os.view') or can_permission('clientes.view') or can_permission('garantias.view') %}
+    <section class="nav-module" data-nav-module="atendimento" data-tour-description="Da entrada do cliente ao fechamento da ordem e ao atendimento em garantia.">
       <button class="nav-group-toggle" type="button" data-action="toggle-nav-module" aria-expanded="true" aria-controls="nav-atendimento">
         <span>Atendimento</span><span class="nav-chevron" aria-hidden="true">v</span>
       </button>
       <div class="nav-module-links" id="nav-atendimento">
-        {% if can_permission('dashboard.view') %}<a class="nav-item {{ 'active' if nav_active in ['dashboard', 'pages.dashboard'] or nav_endpoint == 'pages.dashboard' or nav_path in ['/', '/zokyo', '/home'] }}" href="{{ url_for('pages.dashboard') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-home"></use></svg></span>
-          Início
-        </a>{% endif %}
-        {% if can_permission('clientes.view') %}<a class="nav-item {{ 'active' if (nav_active and 'clientes' in nav_active) or nav_path.startswith('/clientes') }}" href="{{ url_for('pages.clientes') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-users"></use></svg></span>
-          Clientes
-        </a>{% endif %}
-        {% if can_permission('clientes.view') %}<a class="nav-item {{ 'active' if nav_endpoint.startswith('equipment.') }}" href="{{ url_for('equipment.index') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-wrench"></use></svg></span>Equipamentos
-        </a>{% endif %}
-        {% if can_permission('coletas.view') %}<a class="nav-item {{ 'active' if nav_path == '/coleta' or (nav_path.startswith('/coletas/') and not nav_path.startswith('/coletas/rota')) }}" href="{{ url_for('pages.coleta') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cart"></use></svg></span>
-          Coletas
-        </a>{% endif %}
-        {% if can_permission('coletas.view') %}<a class="nav-item {{ 'active' if nav_endpoint == 'pages.coleta_rota' or nav_path.startswith('/coletas/rota') }}" href="{{ url_for('pages.coleta_rota') }}">
+        {% if can_permission('os.view') or can_permission('garantias.view') %}
+        <div class="nav-sublabel">Ordens de serviço</div>
+        {% if can_permission('os.view') %}
+        {% set is_os = nav_endpoint != 'pages.os_baixadas' and nav_endpoint != 'pages.os_kanban' and (nav_active in ['os', 'os_lista', 'pages.os_lista', 'pages.os_nova', 'pages.os_detalhe', 'pages.os_editar'] or nav_endpoint.startswith('pages.os') or (nav_path.startswith('/os') and not nav_path.startswith('/os/baixadas') and not nav_path.startswith('/os/kanban'))) %}
+        <a class="nav-item {{ 'active' if is_os }}" href="{{ url_for('pages.os_lista') }}" data-tour-description="Pesquise ordens por número, cliente, situação ou prioridade. Abra uma OS para ver o equipamento, registrar diagnóstico, preparar orçamento, lançar peças e serviços e acompanhar a aprovação até a entrega." {% if is_os %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-clipboard"></use></svg></span>
-          Rota de coleta
-        </a>{% endif %}
-        {% if can_permission('os.view') %}<a class="nav-item {{ 'active' if nav_endpoint != 'pages.os_baixadas' and (nav_active in ['os', 'os_lista', 'pages.os_lista', 'pages.os_nova', 'pages.os_detalhe', 'pages.os_editar'] or nav_endpoint.startswith('pages.os') or (nav_path.startswith('/os') and not nav_path.startswith('/os/baixadas'))) }}" href="{{ url_for('pages.os_lista') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-clipboard"></use></svg></span>
-          Ordens de Serviço
-        </a>{% endif %}
-        {% if can_permission('os.view') %}<a class="nav-item {{ 'active' if nav_endpoint == 'pages.os_kanban' }}" href="{{ url_for('pages.os_kanban') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-chart"></use></svg></span>
-          Kanban de OS
-        </a>{% endif %}
-        {% if can_permission('agenda.view') %}<a class="nav-item {{ 'active' if nav_endpoint == 'pages.agenda_tecnica' }}" href="{{ url_for('pages.agenda_tecnica') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-clipboard"></use></svg></span>
-          Agenda técnica
-        </a>{% endif %}
-        {% if can_permission('os.view') %}<a class="nav-item {{ 'active' if nav_endpoint == 'pages.os_baixadas' or nav_path.startswith('/os/baixadas') }}" href="{{ url_for('pages.os_baixadas') }}">
+          <span>Ordens de Serviço</span>
+        </a>
+        {% set is_kanban = nav_endpoint == 'pages.os_kanban' or nav_path.startswith('/os/kanban') %}
+        <a class="nav-item {{ 'active' if is_kanban }}" href="{{ url_for('pages.os_kanban') }}" data-tour-description="Veja as ordens em colunas por etapa. Use os filtros para encontrar a fila certa, abra o cartão para conferir a OS e mude o status quando o atendimento avançar." {% if is_kanban %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-kanban"></use></svg></span>
+          <span>Kanban de OS</span>
+        </a>
+        {% set is_baixadas = nav_endpoint == 'pages.os_baixadas' or nav_path.startswith('/os/baixadas') %}
+        <a class="nav-item {{ 'active' if is_baixadas }}" href="{{ url_for('pages.os_baixadas') }}" data-tour-description="Consulte o histórico das ordens já baixadas. Use a busca para recuperar registros de atendimentos encerrados e conferir o que foi executado." {% if is_baixadas %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-archive"></use></svg></span>
-          OS baixadas
-        </a>{% endif %}
-        {% if can_permission('garantias.view') %}<a class="nav-item {{ 'active' if nav_active == 'garantias' or nav_path.startswith('/garantias') }}" href="{{ url_for('pages.garantias') }}">
+          <span>OS baixadas</span>
+        </a>
+        {% endif %}
+        {% if can_permission('garantias.view') %}
+        {% set is_garantias = nav_active == 'garantias' or nav_path.startswith('/garantias') %}
+        <a class="nav-item {{ 'active' if is_garantias }}" href="{{ url_for('pages.garantias') }}" data-tour-description="Consulte ou registre uma garantia vinculada ao atendimento. Confira o prazo e a cobertura antes de tratar um retorno do cliente." {% if is_garantias %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-shield"></use></svg></span>
-          Garantias
-        </a>{% endif %}
+          <span>Garantias</span>
+        </a>
+        {% endif %}
+        {% endif %}
+
+        {% if can_permission('clientes.view') %}
+        <div class="nav-sublabel">Cadastros</div>
+        {% set is_clientes = (nav_active and 'clientes' in nav_active) or nav_path.startswith('/clientes') %}
+        <a class="nav-item {{ 'active' if is_clientes }}" href="{{ url_for('pages.clientes') }}" data-tour-description="Busque por nome, documento ou telefone antes de cadastrar, para evitar duplicatas. Abra a ficha para atualizar contato e endereço e consultar o histórico de ordens." {% if is_clientes %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-users"></use></svg></span>
+          <span>Clientes</span>
+        </a>
+        {% set is_equip = nav_endpoint.startswith('equipment.') %}
+        <a class="nav-item {{ 'active' if is_equip }}" href="{{ url_for('equipment.index') }}" data-tour-description="Cadastre ou localize o equipamento do cliente. Use a ficha para conferir identificação, histórico de reparos e registros relacionados ao aparelho." {% if is_equip %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"></use></svg></span>
+          <span>Equipamentos</span>
+        </a>
+        {% endif %}
       </div>
     </section>
     {% endif %}
 
-    {% if can_permission('estoque.view') or can_permission('servicos.view') or can_permission('bancada.view') or can_permission('checklists.view') %}
-    <section class="nav-module" data-nav-module="oficina">
+    {% if can_permission('agenda.view') or can_permission('coletas.view') %}
+    <section class="nav-module" data-nav-module="agenda" data-tour-description="Organize compromissos técnicos, coletas e deslocamentos.">
+      <button class="nav-group-toggle" type="button" data-action="toggle-nav-module" aria-expanded="true" aria-controls="nav-agenda">
+        <span>Campo e Agenda</span><span class="nav-chevron" aria-hidden="true">v</span>
+      </button>
+      <div class="nav-module-links" id="nav-agenda">
+        {% if can_permission('agenda.view') %}
+        <div class="nav-sublabel">Agendamento</div>
+        {% set is_agenda = nav_endpoint == 'pages.agenda_tecnica' %}
+        <a class="nav-item {{ 'active' if is_agenda }}" href="{{ url_for('pages.agenda_tecnica') }}" data-tour-description="Consulte os compromissos por período e técnico. Abra a OS associada para conferir o atendimento antes da visita e acompanhe os agendamentos que pedem ação." {% if is_agenda %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-calendar"></use></svg></span>
+          <span>Agenda técnica</span>
+        </a>
+        {% endif %}
+        {% if can_permission('coletas.view') %}
+        <div class="nav-sublabel">Logística</div>
+        {% set is_coleta = nav_path == '/coleta' or (nav_path.startswith('/coletas/') and not nav_path.startswith('/coletas/rota')) %}
+        <a class="nav-item {{ 'active' if is_coleta }}" href="{{ url_for('pages.coleta') }}" data-tour-description="Registre a solicitação, os dados de contato e o endereço da retirada. Acompanhe as coletas em aberto e confira a ordem vinculada quando houver atendimento na oficina." {% if is_coleta %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-truck"></use></svg></span>
+          <span>Coletas</span>
+        </a>
+        {% set is_rota = nav_endpoint == 'pages.coleta_rota' or nav_path.startswith('/coletas/rota') %}
+        <a class="nav-item {{ 'active' if is_rota }}" href="{{ url_for('pages.coleta_rota') }}" data-tour-description="Selecione as coletas que farão parte do trajeto e confira os endereços antes de abrir a rota. Inclua uma parada extra quando precisar passar por outro local." {% if is_rota %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-map-pin"></use></svg></span>
+          <span>Rota de coleta</span>
+        </a>
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if can_permission('bancada.view') or can_permission('checklists.view') or can_permission('servicos.view') or can_permission('estoque.view') or can_permission('compras_pecas.view') or can_permission('fornecedores.view') %}
+    <section class="nav-module" data-nav-module="oficina" data-tour-description="Coordene a execução dos reparos e a reposição de peças.">
       <button class="nav-group-toggle" type="button" data-action="toggle-nav-module" aria-expanded="true" aria-controls="nav-oficina">
-        <span>Oficina</span><span class="nav-chevron" aria-hidden="true">v</span>
+        <span>Oficina e Estoque</span><span class="nav-chevron" aria-hidden="true">v</span>
       </button>
       <div class="nav-module-links" id="nav-oficina">
-        {% if can_permission('estoque.view') %}<a class="nav-item {{ 'active' if (nav_active and 'estoque' in nav_active) or nav_path.startswith('/produtos') }}" href="{{ url_for('pages.estoque') }}">
+        {% if can_permission('bancada.view') or can_permission('checklists.view') or can_permission('servicos.view') %}
+        <div class="nav-sublabel">Execução técnica</div>
+        {% if can_permission('bancada.view') %}
+        {% set is_bancada = nav_endpoint == 'pages.bancada' %}
+        <a class="nav-item {{ 'active' if is_bancada }}" href="{{ url_for('pages.bancada') }}" data-tour-description="Use a fila para decidir o próximo reparo por prioridade e situação. Abra a OS para atualizar o diagnóstico e registrar o andamento conforme a execução." {% if is_bancada %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-wrench"></use></svg></span>
+          <span>Bancada</span>
+        </a>
+        {% endif %}
+        {% if can_permission('checklists.view') %}
+        {% set is_checklists = nav_endpoint == 'pages.checklists_tecnicos' %}
+        <a class="nav-item {{ 'active' if is_checklists }}" href="{{ url_for('pages.checklists_tecnicos') }}" data-tour-description="Organize os itens de conferência técnica por tipo de equipamento. Use o checklist aplicável durante a entrada e a avaliação para registrar o estado do aparelho." {% if is_checklists %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-check-square"></use></svg></span>
+          <span>Checklists</span>
+        </a>
+        {% endif %}
+        {% if can_permission('servicos.view') %}
+        {% set is_servicos = nav_active == 'servicos' or nav_path.startswith('/servicos') %}
+        <a class="nav-item {{ 'active' if is_servicos }}" href="{{ url_for('pages.servicos') }}" data-tour-description="Cadastre os serviços que a assistência oferece e seus valores de referência. Use o catálogo ao montar orçamentos e lançar mão de obra em uma OS." {% if is_servicos %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-tag"></use></svg></span>
+          <span>Serviços</span>
+        </a>
+        {% endif %}
+        {% endif %}
+
+        {% if can_permission('estoque.view') or can_permission('compras_pecas.view') or can_permission('fornecedores.view') %}
+        <div class="nav-sublabel">Peças e suprimentos</div>
+        {% if can_permission('estoque.view') %}
+        {% set is_estoque = (nav_active and 'estoque' in nav_active) or nav_path.startswith('/produtos') %}
+        <a class="nav-item {{ 'active' if is_estoque }}" href="{{ url_for('pages.estoque') }}" data-tour-description="Cadastre e localize peças por código, descrição ou posição física. Confira saldo, estoque mínimo, lotes e histórico antes de disponibilizar ou repor uma peça." {% if is_estoque %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-box"></use></svg></span>
-          Produtos
-        </a>{% endif %}
-        {% if can_permission('servicos.view') %}<a class="nav-item {{ 'active' if nav_active == 'servicos' or nav_path.startswith('/servicos') }}" href="{{ url_for('pages.servicos') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-wrench"></use></svg></span>
-          Serviços
-        </a>{% endif %}
-        {% if can_permission('bancada.view') %}<a class="nav-item {{ 'active' if nav_endpoint == 'pages.bancada' }}" href="{{ url_for('pages.bancada') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-wrench"></use></svg></span>
-          Bancada
-        </a>{% endif %}
-        {% if can_permission('checklists.view') %}<a class="nav-item {{ 'active' if nav_endpoint == 'pages.checklists_tecnicos' }}" href="{{ url_for('pages.checklists_tecnicos') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-clipboard"></use></svg></span>
-          Checklists
-        </a>{% endif %}
-      </div>
-    </section>
-    {% endif %}
-
-    {% if can_permission('vendas.view') or can_permission('fornecedores.view') or can_permission('compras_pecas.view') %}
-    <section class="nav-module" data-nav-module="comercial">
-      <button class="nav-group-toggle" type="button" data-action="toggle-nav-module" aria-expanded="true" aria-controls="nav-comercial">
-        <span>Comercial</span><span class="nav-chevron" aria-hidden="true">v</span>
-      </button>
-      <div class="nav-module-links" id="nav-comercial">
-        {% if can_permission('vendas.view') %}<a class="nav-item {{ 'active' if nav_active == 'vendas' or nav_path.startswith('/vendas') }}" href="{{ url_for('pages.vendas') }}">
+          <span>Produtos</span>
+        </a>
+        {% endif %}
+        {% if can_permission('compras_pecas.view') %}
+        {% set is_compras = nav_endpoint == 'pages.compras_pecas' %}
+        <a class="nav-item {{ 'active' if is_compras }}" href="{{ url_for('pages.compras_pecas') }}" data-tour-description="Consulte peças em falta e solicitações de compra. Acompanhe aprovação, recusa e recebimento e confirme a entrada no estoque quando o pedido chegar." {% if is_compras %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cart"></use></svg></span>
-          Vendas
-        </a>{% endif %}
-        {% if can_permission('fornecedores.view') %}<a class="nav-item {{ 'active' if nav_active == 'fornecedores' or nav_path.startswith('/fornecedores') }}" href="{{ url_for('pages.fornecedores') }}">
+          <span>Compras de peças</span>
+        </a>
+        {% endif %}
+        {% if can_permission('fornecedores.view') %}
+        {% set is_fornecedores = nav_active == 'fornecedores' or nav_path.startswith('/fornecedores') %}
+        <a class="nav-item {{ 'active' if is_fornecedores }}" href="{{ url_for('pages.fornecedores') }}" data-tour-description="Mantenha os contatos e dados comerciais dos fornecedores. Consulte o cadastro ao cotar peças e registrar compras ou lotes." {% if is_fornecedores %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-users"></use></svg></span>
-          Fornecedores
-        </a>{% endif %}
-        {% if can_permission('compras_pecas.view') %}<a class="nav-item {{ 'active' if nav_endpoint == 'pages.compras_pecas' }}" href="{{ url_for('pages.compras_pecas') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cart"></use></svg></span>
-          Compras de peças
-        </a>{% endif %}
+          <span>Fornecedores</span>
+        </a>
+        {% endif %}
+        {% endif %}
       </div>
     </section>
     {% endif %}
 
-    {% if can_permission('financeiro.view') or can_permission('cobrancas.view') %}
-    <section class="nav-module" data-nav-module="financeiro">
+    {% if can_permission('financeiro.view') or can_permission('vendas.view') or can_permission('cobrancas.view') %}
+    <section class="nav-module" data-nav-module="financeiro" data-tour-description="Controle vendas, caixa e recebimentos da assistência.">
       <button class="nav-group-toggle" type="button" data-action="toggle-nav-module" aria-expanded="true" aria-controls="nav-financeiro">
-        <span>Financeiro</span><span class="nav-chevron" aria-hidden="true">v</span>
+        <span>Financeiro e Vendas</span><span class="nav-chevron" aria-hidden="true">v</span>
       </button>
       <div class="nav-module-links" id="nav-financeiro">
-        {% if can_permission('financeiro.view') %}<a class="nav-item {{ 'active' if (nav_active and 'financeiro' in nav_active) or nav_path.startswith('/financeiro') or nav_path.startswith('/lancamentos') }}" href="{{ url_for('pages.financeiro') }}">
+        {% if can_permission('financeiro.view') or can_permission('vendas.view') %}
+        <div class="nav-sublabel">Movimentação</div>
+        {% if can_permission('financeiro.view') %}
+        {% set is_financeiro = (nav_active and 'financeiro' in nav_active) or nav_path.startswith('/financeiro') or nav_path.startswith('/lancamentos') %}
+        <a class="nav-item {{ 'active' if is_financeiro }}" href="{{ url_for('pages.financeiro') }}" data-tour-description="Registre e consulte receitas, despesas e movimentações. Use os filtros de período para conferir o caixa e identificar os lançamentos que precisam de conciliação." {% if is_financeiro %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-dollar"></use></svg></span>
-          Financeiro
-        </a>{% endif %}
-        {% if can_permission('cobrancas.view') %}<a class="nav-item {{ 'active' if nav_active == 'cobrancas' or nav_path.startswith('/cobrancas') }}" href="{{ url_for('pages.cobrancas') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-dollar"></use></svg></span>
-          Cobranças
-        </a>{% endif %}
+          <span>Financeiro</span>
+        </a>
+        {% endif %}
+        {% if can_permission('vendas.view') %}
+        {% set is_vendas = nav_active == 'vendas' or nav_path.startswith('/vendas') %}
+        <a class="nav-item {{ 'active' if is_vendas }}" href="{{ url_for('pages.vendas') }}" data-tour-description="Registre vendas de balcão com os produtos e as condições de pagamento. Confira quantidades, descontos e parcelas antes de confirmar." {% if is_vendas %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cart"></use></svg></span>
+          <span>Vendas</span>
+        </a>
+        {% endif %}
+        {% endif %}
+
+        {% if can_permission('cobrancas.view') %}
+        <div class="nav-sublabel">Recebíveis</div>
+        {% set is_cobrancas = nav_active == 'cobrancas' or nav_path.startswith('/cobrancas') %}
+        <a class="nav-item {{ 'active' if is_cobrancas }}" href="{{ url_for('pages.cobrancas') }}" data-tour-description="Acompanhe os valores em aberto e os vencimentos. Localize o cliente ou a OS, confira o saldo e registre o recebimento total ou parcial quando houver pagamento." {% if is_cobrancas %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-receipt"></use></svg></span>
+          <span>Cobranças</span>
+        </a>
+        {% endif %}
       </div>
     </section>
     {% endif %}
 
     {% if can_permission('laudos.view') or can_permission('arquivos.view') or can_permission('relatorios.view') or can_permission('produtividade.view') %}
-    <section class="nav-module" data-nav-module="documentos">
+    <section class="nav-module" data-nav-module="documentos" data-tour-description="Emita documentos e acompanhe os resultados da operação.">
       <button class="nav-group-toggle" type="button" data-action="toggle-nav-module" aria-expanded="true" aria-controls="nav-documentos">
-        <span>Documentos</span><span class="nav-chevron" aria-hidden="true">v</span>
+        <span>Documentos e Análises</span><span class="nav-chevron" aria-hidden="true">v</span>
       </button>
       <div class="nav-module-links" id="nav-documentos">
-        {% if can_permission('laudos.view') %}<a class="nav-item {{ 'active' if nav_active == 'laudos' or nav_path.startswith('/laudos') }}" href="{{ url_for('laudos.index') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-clipboard"></use></svg></span>
-          Laudos
-        </a>{% endif %}
-        {% if can_permission('arquivos.view') %}<a class="nav-item {{ 'active' if nav_active == 'arquivos' or nav_path.startswith('/arquivos') }}" href="{{ url_for('pages.arquivos') }}">
+        {% if can_permission('laudos.view') or can_permission('arquivos.view') %}
+        <div class="nav-sublabel">Documentação</div>
+        {% if can_permission('laudos.view') %}
+        {% set is_laudos = nav_active == 'laudos' or nav_path.startswith('/laudos') %}
+        <a class="nav-item {{ 'active' if is_laudos }}" href="{{ url_for('laudos.index') }}" data-tour-description="Crie um laudo a partir da OS ou consulte os já emitidos. Preencha identificação, avaliação, diagnóstico e conclusão, anexe as fotos exigidas e finalize para gerar o PDF verificável." {% if is_laudos %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-file-text"></use></svg></span>
+          <span>Laudos</span>
+        </a>
+        {% endif %}
+        {% if can_permission('arquivos.view') %}
+        {% set is_arquivos = nav_active == 'arquivos' or nav_path.startswith('/arquivos') %}
+        <a class="nav-item {{ 'active' if is_arquivos }}" href="{{ url_for('pages.arquivos') }}" data-tour-description="Localize os documentos e anexos disponíveis dos atendimentos. Abra o item ou a OS vinculada para conferir a origem antes de baixar." {% if is_arquivos %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-folder"></use></svg></span>
-          Arquivos
-        </a>{% endif %}
-        {% if can_permission('relatorios.view') %}<a class="nav-item {{ 'active' if active == 'relatorios' }}" href="{{ url_for('relatorios.index') }}">
+          <span>Arquivos</span>
+        </a>
+        {% endif %}
+        {% endif %}
+
+        {% if can_permission('relatorios.view') or can_permission('produtividade.view') %}
+        <div class="nav-sublabel">Gestão e desempenho</div>
+        {% if can_permission('relatorios.view') %}
+        {% set is_relatorios = active == 'relatorios' or nav_path.startswith('/relatorios') %}
+        <a class="nav-item {{ 'active' if is_relatorios }}" href="{{ url_for('relatorios.index') }}" data-tour-description="Escolha o relatório e o período para analisar a operação. Use os filtros para conferir os totais e exporte os dados nos formatos oferecidos por cada relatório." {% if is_relatorios %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-chart"></use></svg></span>
-          Relatórios
-        </a>{% endif %}
-        {% if can_permission('produtividade.view') %}<a class="nav-item {{ 'active' if nav_endpoint == 'pages.produtividade' }}" href="{{ url_for('pages.produtividade') }}">
-          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-chart"></use></svg></span>
-          Produtividade
-        </a>{% endif %}
+          <span>Relatórios</span>
+        </a>
+        {% endif %}
+        {% if can_permission('produtividade.view') %}
+        {% set is_prod = nav_endpoint == 'pages.produtividade' %}
+        <a class="nav-item {{ 'active' if is_prod }}" href="{{ url_for('pages.produtividade') }}" data-tour-description="Compare volume de atendimentos e tempos por período e profissional. Use os indicadores para localizar gargalos e conferir a distribuição da fila." {% if is_prod %}aria-current="page"{% endif %}>
+          <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-activity"></use></svg></span>
+          <span>Produtividade</span>
+        </a>
+        {% endif %}
+        {% endif %}
       </div>
     </section>
     {% endif %}
 
-    {% if can_permission('usuarios.manage') or (can_permission('configuracoes.manage') and not (current_user and current_user.organization_id)) or (can_permission('mensagens.manage') and not (current_user and current_user.organization_id)) or (can_permission('logs.view') and not (current_user and current_user.organization_id)) or (can_permission('privacidade.manage') and not (current_user and current_user.organization_id)) or (can_permission('importacao.manage') and not (current_user and current_user.organization_id)) %}
-    <section class="nav-module" data-nav-module="administracao">
+    {% set show_admin_team = can_permission('usuarios.manage') %}
+    {% set show_company_profile = can_permission('configuracoes.manage') and not platform_workspace %}
+    {% set show_admin_company = show_company_profile or (can_permission('mensagens.manage') and not (current_user and current_user.organization_id)) %}
+    {% set show_admin_sec = (can_permission('logs.view') and not (current_user and current_user.organization_id)) or (can_permission('privacidade.manage') and not (current_user and current_user.organization_id)) or (can_permission('importacao.manage') and not (current_user and current_user.organization_id)) %}
+    {% if show_admin_team or show_admin_company or show_admin_sec %}
+    <section class="nav-module" data-nav-module="administracao" data-tour-description="Gerencie equipe, dados da assistência e os recursos administrativos do seu perfil.">
       <button class="nav-group-toggle" type="button" data-action="toggle-nav-module" aria-expanded="true" aria-controls="nav-administracao">
         <span>Administração</span><span class="nav-chevron" aria-hidden="true">v</span>
       </button>
       <div class="nav-module-links" id="nav-administracao">
-        {% if can_permission('usuarios.manage') %}<a class="nav-item {{ 'active' if active and 'usuarios' in active }}" href="{{ url_for('usuarios.usuarios_page') }}">
+        {% if show_admin_team %}
+        <div class="nav-sublabel">Equipe e acesso</div>
+        {% set is_usuarios = active and 'usuarios' in active %}
+        <a class="nav-item {{ 'active' if is_usuarios }}" href="{{ url_for('usuarios.usuarios_page') }}" data-tour-description="Gerencie a equipe da assistência. Convide usuários com o perfil adequado e revise quais contas devem continuar ativas." {% if is_usuarios %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-user"></use></svg></span>
-          Usuários
-        </a>{% endif %}
-        {% if can_permission('usuarios.manage') and not (current_user and current_user.organization_id) %}<a class="nav-item {{ 'active' if active == 'permissoes' or nav_path.startswith('/permissoes') }}" href="{{ url_for('pages.zokyo_permissoes') }}">
+          <span>Usuários</span>
+        </a>
+        {% if not (current_user and current_user.organization_id) %}
+        {% set is_perm = active == 'permissoes' or nav_path.startswith('/permissoes') %}
+        <a class="nav-item {{ 'active' if is_perm }}" href="{{ url_for('pages.zokyo_permissoes') }}" data-tour-description="Revise as permissões atribuídas aos usuários e os acessos adicionais ou negados. Conceda apenas as ações necessárias para cada função." {% if is_perm %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-lock"></use></svg></span>
-          Permissões
-        </a>{% endif %}
-        {% if can_permission('configuracoes.manage') and not platform_workspace and not (current_user and current_user.organization_id) %}<a class="nav-item {{ 'active' if active and 'configuracoes' in active }}" href="{{ url_for('configuracoes.index') }}">
+          <span>Permissões</span>
+        </a>
+        {% endif %}
+        {% endif %}
+
+        {% if show_admin_company %}
+        <div class="nav-sublabel">Empresa e canais</div>
+        {% if show_company_profile %}
+        {% set is_cfg = active and 'configuracoes' in active %}
+        <a class="nav-item {{ 'active' if is_cfg }}" href="{{ url_for('configuracoes.index') }}" data-tour-description="Atualize nome, CNPJ, contatos, endereço, identidade visual e dados de pagamento da própria empresa. Para trocar a logo, envie o arquivo de imagem e salve o formulário." {% if is_cfg %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-settings"></use></svg></span>
-          Dados da empresa
-        </a>{% endif %}
-        {% if can_permission('configuracoes.manage') and not platform_workspace and not (current_user and current_user.organization_id) %}<a class="nav-item {{ 'active' if nav_endpoint == 'site_config.index' or nav_endpoint == 'site_config.salvar' or nav_endpoint == 'site_config.toggle' or nav_endpoint == 'site_config.subdomain' or nav_endpoint == 'site_config.preview' }}" href="{{ url_for('site_config.index') }}">
+          <span>Dados da empresa</span>
+        </a>
+        {% endif %}
+        {% if show_company_profile and not (current_user and current_user.organization_id) %}
+        {% set is_site = nav_endpoint in ['site_config.index', 'site_config.salvar', 'site_config.toggle', 'site_config.subdomain', 'site_config.preview'] %}
+        <a class="nav-item {{ 'active' if is_site }}" href="{{ url_for('site_config.index') }}" data-tour-description="Configure o site público da empresa, publique a versão desejada e confira a prévia. Valide as informações e o domínio antes de divulgar o endereço." {% if is_site %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-globe"></use></svg></span>
-          Meu Site
-        </a>{% endif %}
-        {% if can_permission('mensagens.manage') and not (current_user and current_user.organization_id) %}<a class="nav-item {{ 'active' if active == 'notificacoes' }}" href="{{ url_for('configuracoes.notificacoes') }}">
+          <span>Meu Site</span>
+        </a>
+        {% endif %}
+        {% if can_permission('mensagens.manage') and not (current_user and current_user.organization_id) %}
+        {% set is_msg = active == 'notificacoes' %}
+        <a class="nav-item {{ 'active' if is_msg }}" href="{{ url_for('configuracoes.notificacoes') }}" data-tour-description="Confira a fila de mensagens e filtre pelo status. Abra os casos que exigem atenção e reenvie quando a opção estiver disponível." {% if is_msg %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-mail"></use></svg></span>
-          Mensagens
-        </a>{% endif %}
-        {% if can_permission('logs.view') and not (current_user and current_user.organization_id) %}<a class="nav-item {{ 'active' if active == 'auditoria' or nav_path.startswith('/platform/audit') or active and 'logs' in active }}" href="{{ url_for('platform.audit') }}">
+          <span>Mensagens</span>
+        </a>
+        {% endif %}
+        {% endif %}
+
+        {% if show_admin_sec %}
+        <div class="nav-sublabel">Segurança e dados</div>
+        {% if can_permission('logs.view') and not (current_user and current_user.organization_id) %}
+        {% set is_audit = active == 'auditoria' or nav_path.startswith('/platform/audit') or (active and 'logs' in active) %}
+        <a class="nav-item {{ 'active' if is_audit }}" href="{{ url_for('platform.audit') }}" data-tour-description="Filtre os eventos para descobrir qual conta executou uma ação e quando. Use os registros para investigar alterações e conferir atividades administrativas." {% if is_audit %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-clipboard"></use></svg></span>
-          Auditoria
-        </a>{% endif %}
-        {% if can_permission('privacidade.manage') and not (current_user and current_user.organization_id) %}<a class="nav-item {{ 'active' if active == 'retencao' }}" href="{{ url_for('privacy.retention') }}">
+          <span>Auditoria</span>
+        </a>
+        {% endif %}
+        {% if can_permission('privacidade.manage') and not (current_user and current_user.organization_id) %}
+        {% set is_priv = active == 'retencao' %}
+        <a class="nav-item {{ 'active' if is_priv }}" href="{{ url_for('privacy.retention') }}" data-tour-description="Consulte as regras de retenção e o tratamento de dados pessoais. Use a política aplicável antes de executar ações de limpeza previstas no sistema." {% if is_priv %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-database"></use></svg></span>
-          Privacidade
-        </a>{% endif %}
-        {% if can_permission('importacao.manage') and not (current_user and current_user.organization_id) %}<a class="nav-item {{ 'active' if active and 'importacao' in active }}" href="{{ url_for('importacao.bancos_page') }}">
+          <span>Privacidade</span>
+        </a>
+        {% endif %}
+        {% if can_permission('importacao.manage') and not (current_user and current_user.organization_id) %}
+        {% set is_imp = active and 'importacao' in active %}
+        <a class="nav-item {{ 'active' if is_imp }}" href="{{ url_for('importacao.bancos_page') }}" data-tour-description="Selecione a fonte e analise a prévia antes de confirmar uma importação. Revise os vínculos, os avisos e as inconsistências para evitar registros duplicados." {% if is_imp %}aria-current="page"{% endif %}>
           <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-upload"></use></svg></span>
-          Importar dados
-        </a>{% endif %}
+          <span>Importar dados</span>
+        </a>
+        {% endif %}
+        {% endif %}
       </div>
     </section>
     {% endif %}
@@ -215,21 +343,25 @@
 
   <div class="sidebar-bottom">
     {% if not platform_workspace %}
-    <a class="nav-item {{ 'active' if active == 'ajuda' }}" href="{{ url_for('pages.ajuda') }}">
+    <a class="nav-item {{ 'active' if active == 'ajuda' }}" href="{{ url_for('pages.ajuda') }}" {% if active == 'ajuda' %}aria-current="page"{% endif %}>
       <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-help"></use></svg></span>
-      Ajuda
+      <span>Ajuda</span>
+    </a>
+    <a class="nav-item" href="{{ url_for('pages.dashboard', tour=1) }}" {% if nav_endpoint == 'pages.dashboard' %}data-action="start-product-tour"{% endif %}>
+      <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-compass"></use></svg></span>
+      <span>Tour guiado</span>
     </a>
     {% elif current_user.organization_id %}
     <a class="nav-item" href="{{ url_for('pages.dashboard') }}">
       <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-home"></use></svg></span>
-      Minha empresa
+      <span>Minha empresa</span>
     </a>
     {% endif %}
     <form method="POST" action="{{ url_for('auth.logout') }}" class="sidebar-logout-form">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-      <button class="nav-item" type="submit">
+      <button class="nav-item nav-item-logout" type="submit">
         <span class="nav-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-log-out"></use></svg></span>
-        Sair
+        <span>Sair</span>
       </button>
     </form>
   </div>

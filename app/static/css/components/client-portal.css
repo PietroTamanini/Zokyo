@@ -27,7 +27,28 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
   .client-details dd { margin-bottom: 12px; }
 }
 @media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; --public-bg: #111827; --public-surface: #1f2937; --public-text: #f3f4f6; --public-muted: #cbd5e1; --public-border: #4b5563; --public-blue: #93c5fd; }
-  .public-button { background: #1d4ed8; border-color: #93c5fd; color: #fff; }
-  .public-status { background: #172554; color: #bfdbfe; }
+  :root {
+    color-scheme: dark;
+    --public-bg: #111827;
+    --public-surface: #1f2937;
+    --public-text: #f3f4f6;
+    --public-muted: #cbd5e1;
+    --public-border: #4b5563;
+    --public-blue: #93c5fd;
+    --public-red: #fca5a5;
+    --public-on-primary: #ffffff;
+    --public-button-bg: #1d4ed8;
+    --public-button-border: #93c5fd;
+    --public-reject-bg: #1f2937;
+    --public-status-bg: #172554;
+    --public-status-text: #bfdbfe;
+    --public-notice-bg: #3b2f10;
+    --public-notice-border: #785a14;
+    --public-notice-text: #fde68a;
+    --public-error-bg: #3f181a;
+    --public-error-border: #7f1d1d;
+    --public-error-text: #fecaca;
+    --public-focus-ring: rgba(147, 197, 253, 0.35);
+    --public-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+  }
 }

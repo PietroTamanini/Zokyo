@@ -112,7 +112,10 @@
       if (statusSummary) statusSummary.textContent = status?.selectedOptions[0]?.text || 'A receber';
       if (installmentSummary) installmentSummary.textContent = `${installments?.value || 1}x`;
     };
-    [value, category, status, installments].forEach((field) => field?.addEventListener('input', refresh));
+    [value, category, status, installments].forEach((field) => {
+      field?.addEventListener('input', refresh);
+      field?.addEventListener('change', refresh);
+    });
     refresh();
   })();
 </script>

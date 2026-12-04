@@ -49,11 +49,11 @@
 
 <div class="field-group">
   <label>CEP <span class="required">*</span></label>
-  <input type="text" name="cep" value="{{ current_step_data.cep or '' }}" placeholder="00000-000" required>
+  <input type="text" name="cep" class="mask-cep" data-viacep data-fill-logradouro="[name=endereco]" data-fill-cidade="[name=cidade]" data-fill-uf="[name=uf]" value="{{ current_step_data.cep or '' }}" placeholder="00000-000" required>
 </div>
 
 <fieldset>
-  <legend>Horário de Funcionamento</fieldset>
+  <legend>Horário de Funcionamento</legend>
   <label>Horário de Atendimento <span class="required">*</span></label>
-  <input type="text" name="horario_atendimento" value="{{ current_step_data.horario_atendimento or '' }}" placeholder="Ex: 08:00 às 18:00">
-</div>
+  <input type="text" name="horario_atendimento" value="{{ current_step_data.horario_atendimento or '' }}" placeholder="Ex.: 08:00 às 18:00">
+</fieldset>

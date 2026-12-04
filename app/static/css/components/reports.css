@@ -1,3 +1,63 @@
+.laudo-stepbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.laudo-step-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color .15s, background-color .15s, color .15s;
+}
+
+.laudo-step-link:hover,
+.laudo-step-link:focus-visible {
+  border-color: var(--blue);
+  background: var(--blue-glow);
+  color: var(--blue-text);
+  outline: none;
+}
+
+.laudo-step-link:focus-visible {
+  box-shadow: 0 0 0 3px var(--blue-ring);
+}
+
+.laudo-step-link.is-done {
+  border-color: var(--green-border);
+  background: var(--green-g);
+  color: var(--green-text);
+}
+
+.laudo-section {
+  scroll-margin-top: 88px;
+}
+
+.laudo-section + .laudo-section {
+  border-top: 1px solid var(--border);
+}
+
+.laudo-section-sub {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .laudo-editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
@@ -16,10 +76,7 @@
   gap: 16px;
 }
 
-.laudo-text-field:nth-child(1),
-.laudo-text-field:nth-child(6),
-.laudo-text-field:nth-child(10),
-.laudo-text-field:nth-child(14) {
+.laudo-text-field-wide {
   grid-column: 1 / -1;
 }
 
@@ -66,16 +123,28 @@
 }
 
 .a4-preview {
+  --doc-paper: var(--paper-bg, #ffffff);
+  --doc-subtle: #f8fafc;
+  --doc-ink: #172033;
+  --doc-ink-strong: #020617;
+  --doc-muted: #5d6978;
+  --doc-muted-strong: #475569;
+  --doc-border: #aeb8c6;
+  --doc-border-subtle: #cfd6df;
+  --doc-border-strong: #8b98aa;
+  --doc-border-footer: #9aa8b7;
+  --doc-accent: #155e75;
+  --doc-accent-strong: #0f4354;
   aspect-ratio: 210 / 297;
   width: 100%;
   max-height: calc(100vh - 120px);
   overflow: hidden;
-  background: #fff;
-  color: #172033;
-  border: 1.5px solid #8b98aa;
+  background: var(--doc-paper);
+  color: var(--doc-ink);
+  border: 1.5px solid var(--doc-border-strong);
   border-radius: 8px;
   padding: 12px;
-  box-shadow: 0 18px 40px rgba(0,0,0,.18);
+  box-shadow: var(--shadow);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -87,9 +156,9 @@
   align-items: center;
   min-height: 70px;
   padding: 9px;
-  border: 1px solid #cfd6df;
+  border: 1px solid var(--doc-border-subtle);
   border-radius: 6px;
-  background: #f8fafc;
+  background: var(--doc-subtle);
 }
 
 .laudo-doc-logo {
@@ -99,9 +168,9 @@
   height: 52px;
   border: 0;
   border-radius: 4px;
-  color: #155e75;
+  color: var(--doc-accent);
   font-weight: 900;
-  background: #fff;
+  background: var(--doc-paper);
   overflow: hidden;
 }
 
@@ -114,7 +183,7 @@
 
 .preview-company {
   min-width: 0;
-  color: #0f4354;
+  color: var(--doc-accent-strong);
   font-size: 16px;
   font-weight: 900;
   line-height: 1.15;
@@ -123,7 +192,7 @@
 
 .laudo-doc-meta {
   margin-top: 4px;
-  color: #5d6978;
+  color: var(--doc-muted);
   font-size: 10px;
   overflow-wrap: anywhere;
 }
@@ -135,7 +204,7 @@
 
 .laudo-doc-number small {
   display: block;
-  color: #5d6978;
+  color: var(--doc-muted);
   font-size: 8px;
   font-weight: 900;
   text-transform: uppercase;
@@ -144,7 +213,7 @@
 .laudo-doc-number strong {
   display: block;
   margin-top: 3px;
-  color: #020617;
+  color: var(--doc-ink-strong);
   font-size: 18px;
   line-height: 1;
 }
@@ -156,8 +225,8 @@
   margin-top: 5px;
   padding: 2px 12px;
   border-radius: 999px;
-  background: #020617;
-  color: #fff;
+  background: var(--doc-ink-strong);
+  color: var(--doc-paper);
   font-size: 8px;
   font-weight: 900;
   text-transform: uppercase;
@@ -166,10 +235,10 @@
 .laudo-doc-title {
   margin-top: 8px;
   padding: 5px 8px;
-  border: 1px solid #cfd6df;
+  border: 1px solid var(--doc-border-subtle);
   border-radius: 6px;
-  background: #f8fafc;
-  color: #020617;
+  background: var(--doc-subtle);
+  color: var(--doc-ink-strong);
   font-size: 12px;
   font-weight: 900;
   text-transform: uppercase;
@@ -178,8 +247,8 @@
 .laudo-preview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 1px solid #aeb8c6;
-  border-left: 1px solid #aeb8c6;
+  border-top: 1px solid var(--doc-border);
+  border-left: 1px solid var(--doc-border);
   margin-top: 8px;
 }
 
@@ -187,13 +256,13 @@
   min-width: 0;
   min-height: 38px;
   padding: 6px;
-  border-right: 1px solid #aeb8c6;
-  border-bottom: 1px solid #aeb8c6;
+  border-right: 1px solid var(--doc-border);
+  border-bottom: 1px solid var(--doc-border);
 }
 
 .laudo-preview-grid strong {
   display: block;
-  color: #5d6978;
+  color: var(--doc-muted);
   font-size: 8px;
   text-transform: uppercase;
 }
@@ -201,14 +270,14 @@
 .laudo-preview-grid span {
   display: block;
   margin-top: 2px;
-  color: #172033;
+  color: var(--doc-ink);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
 
 .a4-preview section {
   margin-top: 12px;
-  border: 1px solid #aeb8c6;
+  border: 1px solid var(--doc-border);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -219,9 +288,9 @@
   gap: 6px;
   margin: 0;
   padding: 5px 7px;
-  border-bottom: 1px solid #aeb8c6;
-  background: #f8fafc;
-  color: #020617;
+  border-bottom: 1px solid var(--doc-border);
+  background: var(--doc-subtle);
+  color: var(--doc-ink-strong);
   font-size: 10px;
   text-transform: uppercase;
 }
@@ -231,7 +300,7 @@
   width: 4px;
   height: 16px;
   border-radius: 3px;
-  background: #020617;
+  background: var(--doc-ink-strong);
 }
 
 .a4-preview p {
@@ -251,9 +320,9 @@
 
 .signature-row {
   padding-top: 8px;
-  border-top: 1px solid #9aa8b7;
+  border-top: 1px solid var(--doc-border-footer);
   text-align: center;
-  color: #475569;
+  color: var(--doc-muted-strong);
   font-size: 10px;
 }
 

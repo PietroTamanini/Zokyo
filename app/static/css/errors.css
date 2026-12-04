@@ -6,9 +6,11 @@
   --error-muted: #657080;
   --error-subtle: #eef2f7;
   --error-blue: #1d4ed8;
+  --error-blue-hover: #1e40af;
+  --error-on-primary: #ffffff;
   --error-blue-soft: #e8efff;
   --error-danger: #c53333;
-  --error-warning: #a76600;
+  --error-warning: #92400e;
 }
 
 [data-theme="dark"] {
@@ -19,6 +21,8 @@
   --error-muted: #aab3c0;
   --error-subtle: #1c232c;
   --error-blue: #7fa7ff;
+  --error-blue-hover: #9bbbff;
+  --error-on-primary: #0b0d10;
   --error-blue-soft: #1a2b4d;
   --error-danger: #ff8d8d;
   --error-warning: #f2bd67;
@@ -67,8 +71,8 @@ body.zk-error-page {
 .zk-error-note { max-width: 54ch; margin: 12px 0 0; color: var(--error-muted); font-size: 13px; line-height: 1.6; }
 .zk-error-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
 .zk-error-button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 10px 16px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color .16s ease, border-color .16s ease, color .16s ease; }
-.zk-error-button-primary { border: 1px solid var(--error-blue); background: var(--error-blue); color: #fff; }
-.zk-error-button-primary:hover { background: color-mix(in srgb, var(--error-blue) 88%, #000); }
+.zk-error-button-primary { border: 1px solid var(--error-blue); background: var(--error-blue); color: var(--error-on-primary); }
+.zk-error-button-primary:hover { border-color: var(--error-blue-hover); background: var(--error-blue-hover); }
 .zk-error-button-secondary { border: 1px solid var(--error-border); background: transparent; color: var(--error-text); }
 .zk-error-button-secondary:hover { border-color: var(--error-blue); color: var(--error-blue); }
 .zk-error-footer { color: var(--error-muted); font-size: 12px; }

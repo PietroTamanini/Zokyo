@@ -18,7 +18,7 @@
   {% if obj %}
   <div class="flex-gap">
     <a class="btn btn-ghost btn-sm" href="{{ url_for('laudos.detalhe', id=obj.id) }}">Visualizar</a>
-    <form method="POST" action="{{ url_for('laudos.finalizar', id=obj.id) }}" data-confirm="Finalizar e gerar PDF?Depois disso o conteúdo fica imutável.">
+    <form method="POST" action="{{ url_for('laudos.finalizar', id=obj.id) }}" data-confirm="Finalizar e gerar PDF? Depois disso o conteúdo fica imutável.">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-primary btn-sm" type="submit">Finalizar e gerar PDF</button>
     </form>
@@ -26,12 +26,23 @@
   {% endif %}
 </div>
 
+<nav class="laudo-stepbar" aria-label="Etapas do laudo técnico">
+  <a class="laudo-step-link" href="#laudo-etapa-identificacao" data-laudo-step="identificacao">1. Identificação</a>
+  <a class="laudo-step-link" href="#laudo-etapa-avaliacao" data-laudo-step="avaliacao">2. Avaliação inicial</a>
+  <a class="laudo-step-link" href="#laudo-etapa-diagnostico" data-laudo-step="diagnostico">3. Diagnóstico e execução</a>
+  <a class="laudo-step-link" href="#laudo-etapa-conclusao" data-laudo-step="conclusao">4. Conclusão e garantia</a>
+  {% if obj %}
+  <a class="laudo-step-link{% if not fotos_pendentes %} is-done{% endif %}" href="#laudo-etapa-fotos" data-laudo-step="fotos">5. Fotografias{% if fotos_pendentes %} ({{ fotos_pendentes|length }} pendente{{ '' if fotos_pendentes|length == 1 else 's' }}){% endif %}</a>
+  {% endif %}
+</nav>
+
 <div class="laudo-editor">
   <div>
     <form id="laudo-form" method="POST" action="{{ form_action }}" class="card laudo-form-panel">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 
-      <div class="card-header"><div class="card-title">Identificação</div></div>
+      <section id="laudo-etapa-identificacao" class="laudo-section" data-laudo-section="identificacao">
+      <div class="card-header"><div class="card-title">1. Identificação</div><span class="laudo-section-sub">OS, modelo e estado final</span></div>
       <div class="card-body">
         <div class="form-row fr2">
           <div class="form-group">
@@ -83,36 +94,48 @@
           <div class="form-group"><label>Estado final *</label><input type="text" name="estado_final" value="{{ obj.estado_final if obj else '' }}" maxlength="120" data-live-field></div>
         </div>
       </div>
+      </section>
 
-      <div class="card-header"><div class="card-title">Conteúdo técnico</div></div>
-      <div class="card-body laudo-fields">
-        {% for field, label, required in [
-          ('defeito_relatado','Defeito relatado pelo cliente', True),
-          ('inspecao_visual','Inspeção visual', True),
-          ('testes_realizados','Testes realizados', True),
-          ('instrumentos_metodos','Instrumentos e métodos', False),
-          ('medicoes','Medições', False),
-          ('diagnostico_tecnico','Diagnóstico técnico', True),
-          ('causa_provavel','Causa provável', False),
-          ('servicos_realizados','Serviços realizados', False),
-          ('pecas_utilizadas','Peças utilizadas', False),
-          ('conclusao_tecnica','Conclusão técnica', True),
-          ('recomendacoes','Recomendações', False),
-          ('riscos_limitacoes','Riscos e limitações', False),
-          ('garantia','Garantia', False),
-          ('observacoes','Observações', False)
-        ] %}
-        <div class="form-group laudo-text-field">
-          <label>{{ label }}{% if required %} *{% endif %}</label>
-          {% if field == 'garantia' %}
-          <input type="text" name="{{ field }}" value="{{ obj|attr(field) if obj else '' }}" maxlength="200" data-live-field>
-          {% else %}
-          <textarea name="{{ field }}" rows="{{ 5 if field in ['diagnostico_tecnico','conclusao_tecnica'] else 4 }}" maxlength="12000" data-live-field {% if required %}required{% endif %}>{{ obj|attr(field) if obj else '' }}</textarea>
-          <div class="field-hint"><span data-count-for="{{ field }}">0</span>/12000</div>
-          {% endif %}
+      {% set laudo_grupos = [
+        ('avaliacao', '2. Avaliação inicial', 'Defeito relatado, inspeção e testes', [
+          ('defeito_relatado', 'Defeito relatado pelo cliente', True, True),
+          ('inspecao_visual', 'Inspeção visual', True, False),
+          ('testes_realizados', 'Testes realizados', True, False),
+          ('instrumentos_metodos', 'Instrumentos e métodos', False, False),
+          ('medicoes', 'Medições', False, False)
+        ]),
+        ('diagnostico', '3. Diagnóstico e execução', 'Causa identificada, serviços e peças', [
+          ('diagnostico_tecnico', 'Diagnóstico técnico', True, True),
+          ('causa_provavel', 'Causa provável', False, False),
+          ('servicos_realizados', 'Serviços realizados', False, False),
+          ('pecas_utilizadas', 'Peças utilizadas', False, False)
+        ]),
+        ('conclusao', '4. Conclusão e garantia', 'Parecer final, orientações e observações', [
+          ('conclusao_tecnica', 'Conclusão técnica', True, True),
+          ('recomendacoes', 'Recomendações', False, False),
+          ('riscos_limitacoes', 'Riscos e limitações', False, False),
+          ('garantia', 'Garantia', False, False),
+          ('observacoes', 'Observações', False, True)
+        ])
+      ] %}
+      {% for section_key, section_title, section_sub, section_fields in laudo_grupos %}
+      <section id="laudo-etapa-{{ section_key }}" class="laudo-section" data-laudo-section="{{ section_key }}">
+        <div class="card-header"><div class="card-title">{{ section_title }}</div><span class="laudo-section-sub">{{ section_sub }}</span></div>
+        <div class="card-body laudo-fields">
+          {% for field, label, required, wide in section_fields %}
+          <div class="form-group laudo-text-field{% if wide %} laudo-text-field-wide{% endif %}">
+            <label>{{ label }}{% if required %} *{% endif %}</label>
+            {% if field == 'garantia' %}
+            <input type="text" name="{{ field }}" value="{{ obj|attr(field) if obj else '' }}" maxlength="200" data-live-field>
+            {% else %}
+            <textarea name="{{ field }}" rows="{{ 5 if field in ['diagnostico_tecnico','conclusao_tecnica'] else 4 }}" maxlength="12000" data-live-field {% if required %}required{% endif %}>{{ obj|attr(field) if obj else '' }}</textarea>
+            <div class="field-hint"><span data-count-for="{{ field }}">0</span>/12000</div>
+            {% endif %}
+          </div>
+          {% endfor %}
         </div>
-        {% endfor %}
-      </div>
+      </section>
+      {% endfor %}
 
       <div class="card-body form-actions sticky-actions">
         <button class="btn btn-primary" type="submit">{{ 'Criar rascunho' if modo == 'novo' else 'Salvar rascunho' }}</button>
@@ -121,8 +144,8 @@
     </form>
 
     {% if obj %}
-    <div class="card mt20 laudo-photo-panel">
-      <div class="card-header"><div class="card-title">Fotografias</div></div>
+    <section id="laudo-etapa-fotos" class="card mt20 laudo-photo-panel laudo-section">
+      <div class="card-header"><div class="card-title">5. Fotografias</div><span class="laudo-section-sub">{{ fotos_obrigatorias|length }} obrigatória{{ '' if fotos_obrigatorias|length == 1 else 's' }}</span></div>
       <div class="card-body">
         <p>Fotografias obrigatórias para este modelo: {{ fotos_obrigatorias|length }}. Pendentes: {{ fotos_pendentes|length }}. A finalização fica bloqueada enquanto houver pendências.</p>
         <div class="laudo-photo-requirements">
@@ -161,14 +184,14 @@
             </form>
           </div>
           {% else %}
-          <div class="empty-state">Adicione as cinco fotos obrigatórias antes de finalizar.</div>
+          <div class="empty-state">Adicione {{ 'a fotografia obrigatória' if fotos_obrigatorias|length == 1 else 'as ' ~ (fotos_obrigatorias|length) ~ ' fotografias obrigatórias' }} antes de finalizar.</div>
           {% endfor %}
         </div>
         <form id="photo-order-form" method="POST" action="{{ url_for('laudos.reordenar_fotos_rota', id=obj.id) }}" hidden>
           <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         </form>
       </div>
-    </div>
+    </section>
     {% endif %}
   </div>
 
@@ -231,11 +254,40 @@
       preview.textContent = field.value || '-';
     });
   };
+  const updateStepStates = () => {
+    form.querySelectorAll('[data-laudo-section]').forEach((section) => {
+      const key = section.getAttribute('data-laudo-section');
+      const link = document.querySelector(`[data-laudo-step="${key}"]`);
+      if (!link) return;
+      const requiredFields = [...section.querySelectorAll('input[required], select[required], textarea[required]')];
+      const complete = requiredFields.length > 0 && requiredFields.every((el) => String(el.value || '').trim().length > 0);
+      link.classList.toggle('is-done', complete);
+    });
+  };
   form.querySelectorAll('[data-live-field]').forEach((field) => {
     syncField(field);
     field.addEventListener('input', () => {
       dirty = true;
       syncField(field);
+      updateStepStates();
+    });
+  });
+  form.querySelectorAll('select[required], input[required]').forEach((field) => {
+    field.addEventListener('change', updateStepStates);
+    field.addEventListener('input', updateStepStates);
+  });
+  updateStepStates();
+  document.querySelectorAll('[data-laudo-step]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      const target = document.querySelector(link.getAttribute('href') || '');
+      if (!target) return;
+      event.preventDefault();
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      const firstField = target.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])');
+      if (firstField && typeof firstField.focus === 'function') {
+        firstField.focus({ preventScroll: true });
+      }
     });
   });
   form.addEventListener('submit', () => { dirty = false; });

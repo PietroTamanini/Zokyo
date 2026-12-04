@@ -1,4 +1,4 @@
-﻿.stats-grid {
+.stats-grid {
   display: grid; grid-template-columns: repeat(4,1fr);
   gap: 16px; margin-bottom: 24px;
 }
@@ -22,10 +22,10 @@
 .stat-card.c-red .stat-icon { background: var(--red-g); }
 .stat-card.c-amber .stat-icon { background: var(--amber-g); }
 .stat-label { font-size: 11px; font-weight: 700; color: var(--text-3); text-transform: uppercase; margin-bottom: 6px; }
-.stat-value { font-size: 34px; font-weight: 800; color: var(--blue); line-height: 1; }
-.stat-card.c-green .stat-value { color: var(--green); }
-.stat-card.c-red .stat-value { color: var(--red); }
-.stat-card.c-amber .stat-value { color: var(--amber); }
+.stat-value { font-size: 34px; font-weight: 800; color: var(--blue-text); line-height: 1; }
+.stat-card.c-green .stat-value { color: var(--green-text); }
+.stat-card.c-red .stat-value { color: var(--red-text); }
+.stat-card.c-amber .stat-value { color: var(--amber-text); }
 .stat-meta { font-size: 12px; color: var(--text-3); margin-top: 5px; }
 
 .stat-card-static {
@@ -40,8 +40,11 @@
   font-size: 32px;
 }
 
-.stat-value-money {
-  font-size: 20px;
+.stat-value-money,
+.stat-money {
+  font-size: clamp(19px, 2vw, 24px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
 }
 
 .stats-grid-2 {

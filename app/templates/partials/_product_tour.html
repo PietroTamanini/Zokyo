@@ -1,0 +1,64 @@
+{% set company_review = can_manage_platform and current_user and not current_user.organization_id and not platform_tour %}
+<div class="tour-spotlight" id="tour-spotlight" aria-hidden="true" hidden>
+  <svg class="tour-spotlight-svg" width="100%" height="100%" aria-hidden="true" focusable="false">
+    <defs>
+      <mask id="tour-spotlight-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+        <rect x="0" y="0" width="100%" height="100%" fill="white"></rect>
+        <rect id="tour-spotlight-hole" x="0" y="0" width="0" height="0" rx="12" ry="12" fill="black"></rect>
+      </mask>
+    </defs>
+    <rect class="tour-spotlight-dim" x="0" y="0" width="100%" height="100%" mask="url(#tour-spotlight-mask)"></rect>
+    <rect class="tour-spotlight-ring" id="tour-spotlight-ring" x="0" y="0" width="0" height="0" rx="12" ry="12"></rect>
+  </svg>
+</div>
+<dialog class="zokyo-tour" id="zokyo-product-tour" tabindex="-1" aria-labelledby="tour-title" aria-describedby="tour-copy"
+  data-mode="{{ 'platform' if platform_tour else 'assistance' }}"
+  {% if company_review %}data-company-review="1"{% endif %}
+  data-start="{{ '1' if (request.args.get('tour') == '1' if platform_tour else start_product_tour) else '0' }}"
+  data-help-url="{{ url_for('platform.index', view='organizations') if platform_tour else (url_for('platform.company_settings', organization_id=g.organization_id) if company_review else url_for('pages.ajuda')) }}"
+  {% if not platform_tour and not company_review and can_permission('os.view') %}data-os-url="{{ url_for('pages.os_lista') }}"{% endif %}
+  {% if not platform_tour and not company_review and can_permission('os.manage') %}data-os-nova-url="{{ url_for('pages.os_nova') }}"{% endif %}>
+  <form id="tour-preference-form" {% if platform_tour %}method="dialog"{% else %}method="post" action="{{ url_for('platform.tour_preference' if company_review else 'pages.salvar_preferencia_tour') }}"{% endif %}>
+    {% if not platform_tour %}
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="return_to" value="{{ 'platform_tour' if company_review else 'dashboard' }}">
+    {% if company_review %}<input type="hidden" name="organization_id" value="{{ g.organization_id }}">{% endif %}
+    {% endif %}
+    <div class="tour-topline">
+      <span class="tour-kicker"><span class="tour-kicker-dot" aria-hidden="true"></span><span id="tour-badge">APRESENTAÇÃO</span></span>
+      <div class="tour-top-right">
+        <p class="tour-count" id="tour-count" aria-live="polite"></p>
+        <button class="tour-close" type="submit" aria-label="Fechar tour">×</button>
+      </div>
+    </div>
+    <progress class="tour-progress-bar" id="tour-progress-bar" value="1" max="100" aria-hidden="true"></progress>
+    <div class="tour-body">
+      <div class="tour-header-row">
+        <h2 id="tour-title"></h2>
+        <div class="tour-index">
+          <label class="sr-only" for="tour-jump">Ir para etapa</label>
+          <select id="tour-jump" aria-label="Ir para etapa"></select>
+        </div>
+      </div>
+      <p class="tour-copy" id="tour-copy"></p>
+      <div class="tour-submodules" id="tour-submodules" hidden></div>
+      <ul class="tour-highlights" id="tour-highlights" hidden></ul>
+      <div class="tour-screen-detail" id="tour-screen-detail" hidden>
+        <div class="tour-screen-detail-head">
+          <h3 class="tour-screen-heading" id="tour-screen-title"></h3>
+          <a class="tour-link" id="tour-screen-link" href="#" hidden><span id="tour-screen-link-label">Abrir tela</span> <span aria-hidden="true">→</span></a>
+        </div>
+        <p id="tour-screen-summary"></p>
+        <ol class="tour-howto" id="tour-howto" hidden></ol>
+      </div>
+      <a class="tour-link tour-step-link" id="tour-link" href="#" hidden><span id="tour-link-label">Ir para esta área</span> <span aria-hidden="true">→</span></a>
+      <p class="tour-tip" id="tour-tip" hidden></p>
+    </div>
+    <div class="tour-footer">
+      {% if not platform_tour %}
+      <label class="tour-repeat"><input type="checkbox" name="dashboard_tour_auto" value="1" {% if current_user.dashboard_tour_auto %}checked{% endif %}><span>Mostrar automaticamente ao abrir Início</span></label>
+      {% endif %}
+      <div class="tour-actions"><button type="button" class="btn btn-ghost" id="tour-back">Voltar</button><button type="submit" class="btn btn-ghost tour-skip" name="tour_skip" value="1">Pular tour</button><button type="button" class="btn btn-primary" id="tour-next">Próximo</button><button type="submit" class="btn btn-primary" id="tour-finish" hidden>Concluir</button></div>
+    </div>
+  </form>
+</dialog>

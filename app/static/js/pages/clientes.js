@@ -143,7 +143,7 @@ function showFieldError(form, field, message) {
   const name = field === 'documento' || field === 'cpf' || field === 'cnpj' ?'cpf_cnpj' : field;
   const input = form.elements[name] || form.elements.nome;
   if (!input) {
-    showToast(message || 'Erro no formulario.', 'red');
+    showToast(message || 'Erro no formulário.', 'red');
     return;
   }
   input.classList.add('input-error');
@@ -162,17 +162,23 @@ async function salvarCliente(id = null) {
   const form = document.getElementById('cliente-form');
   if (!form) return;
   clearFieldErrors(form);
-  if (window.DJValidators && !DJValidators.validate(form)) return;
+  if (window.DJValidators && !window.DJValidators.validate(form)) return;
 
-  const payload = formPayload(form);
-  const result = await apiCall(id ?'PUT' : 'POST', id ?`/api/clientes/${id}` : '/api/clientes', payload);
-  if (result.ok && result.data?.success !== false) {
-    showToast(id ?'Cliente atualizado.' : 'Cliente salvo.', 'green');
-    window.location.reload();
-    return;
+  const saveBtn = form.querySelector('[data-action="cliente-salvar"]');
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const payload = formPayload(form);
+    const result = await apiCall(id ? 'PUT' : 'POST', id ? `/api/clientes/${id}` : '/api/clientes', payload);
+    if (result.ok && result.data?.success !== false) {
+      showToast(id ? 'Cliente atualizado.' : 'Cliente salvo.', 'green');
+      window.location.reload();
+      return;
+    }
+    const data = result.data || {};
+    showFieldError(form, data.field || 'geral', data.message || data.erro || 'Não foi possível salvar o cliente.');
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
   }
-  const data = result.data || {};
-  showFieldError(form, data.field || 'geral', data.message || data.erro || 'Não foi possível salvar o cliente.');
 }
 
 document.addEventListener('click', (e) => {

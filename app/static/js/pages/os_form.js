@@ -17,6 +17,8 @@ const pecaCache = new Map();
 const pecaById = new Map((PECAS_DATA || []).map(item => [String(item.id), item]));
 let clienteTimer = null;
 let pecaTimer = null;
+let clienteReqSeq = 0;
+let pecaReqSeq = 0;
 let openingStartedAt = null;
 let fastbarInterval = null;
 
@@ -69,9 +71,14 @@ function selecionarPeca(p) {
 }
 
 async function fetchJson(url) {
-  const response = await fetch(url, { headers: { 'Accept': 'application/json' } });
-  if (!response.ok) return [];
-  return await response.json();
+  try {
+    const response = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data) ? data : [];
+  } catch (_) {
+    return [];
+  }
 }
 
 async function buscarClientes(q, qDigits) {
@@ -251,6 +258,7 @@ if (input) {
     const q = this.value.trim().toLowerCase();
     const qDigits = _soDigitos(q);
     clearTimeout(clienteTimer);
+    const reqId = ++clienteReqSeq;
     if (q.length < 2 && qDigits.length < 2) {
       dropdown.classList.remove('show');
       return;
@@ -258,7 +266,8 @@ if (input) {
 
     clienteTimer = setTimeout(async () => {
       const remote = await buscarClientes(q, qDigits);
-      const base = remote.length ?remote : (CLIENTES_DATA || []);
+      if (reqId !== clienteReqSeq) return;
+      const base = remote.length ? remote : (CLIENTES_DATA || []);
       const matches = base.filter(c => clienteMatches(c, q, qDigits));
       if (!matches.length) {
         dropdown.classList.remove('show');
@@ -294,6 +303,7 @@ if (partInput && partDropdown) {
   partInput.addEventListener('input', function () {
     const q = this.value.trim().toLowerCase();
     clearTimeout(pecaTimer);
+    const reqId = ++pecaReqSeq;
     if (partHiddenId) partHiddenId.value = '';
     if (q.length < 2) {
       partDropdown.classList.remove('show');
@@ -302,10 +312,11 @@ if (partInput && partDropdown) {
 
     pecaTimer = setTimeout(async () => {
       const remote = await buscarPecas(q);
-      const base = remote.length ?remote : (PECAS_DATA || []);
+      if (reqId !== pecaReqSeq) return;
+      const base = remote.length ? remote : (PECAS_DATA || []);
       const matches = base.filter(p => pecaMatches(p, q));
       if (!matches.length) {
-        partDropdown.innerHTML = '<div class="dropdown-result dropdown-empty">Nenhuma peca encontrada</div>';
+        partDropdown.innerHTML = '<div class="dropdown-result dropdown-empty">Nenhuma peça encontrada</div>';
         partDropdown.classList.add('show');
         return;
       }
@@ -425,20 +436,30 @@ async function salvarClienteRapido() {
   if (!form) return;
   form.querySelectorAll('.field-error').forEach(e => e.remove());
   form.querySelectorAll('.input-error').forEach(e => e.classList.remove('input-error'));
-  if (window.DJValidators && !DJValidators.validate(form)) return;
+  if (window.DJValidators && !window.DJValidators.validate(form)) return;
 
-  const r = await apiCall('POST', '/api/clientes/quick-create', quickPayload(form));
-  if (!r.ok || r.data?.success === false) {
-    const data = r.data || {};
-    quickError(form, data.field || 'nome', data.message || data.erro || 'Não foi possível criar o cliente.');
-    return;
+  const saveBtn = form.querySelector('[data-action="quick-client-save"]');
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const r = await apiCall('POST', '/api/clientes/quick-create', quickPayload(form));
+    if (!r.ok || r.data?.success === false) {
+      const data = r.data || {};
+      quickError(form, data.field || 'nome', data.message || data.erro || 'Não foi possível criar o cliente.');
+      return;
+    }
+
+    const c = r.data?.cliente;
+    if (!c) {
+      quickError(form, 'nome', 'Não foi possível criar o cliente.');
+      return;
+    }
+    if (Array.isArray(CLIENTES_DATA)) CLIENTES_DATA.push(c);
+    closeModal();
+    selecionarCliente(c.id, c.nome, c.telefone || '', c.documento || _formatDoc(c));
+    showToast('Cliente criado e selecionado.', 'green');
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
   }
-
-  const c = r.data.cliente;
-  CLIENTES_DATA.push(c);
-  closeModal();
-  selecionarCliente(c.id, c.nome, c.telefone || '', c.documento || _formatDoc(c));
-  showToast('Cliente criado e selecionado.', 'green');
 }
 
 function calcTotal() {
@@ -450,27 +471,37 @@ function calcTotal() {
   if (el) el.textContent = 'R$ ' + tot.toFixed(2).replace('.', ',').replace(/(\d)(?=(\d{3})+,)/g, '$1.');
 }
 
-async function adicionarPecaOS(osId) {
+async function adicionarPecaOS(osId, triggerBtn = null) {
   const pid = document.getElementById('os-peca-id')?.value;
-  const qtd = parseInt(document.getElementById('os-peca-qtd')?.value || 1);
+  const qtd = parseInt(document.getElementById('os-peca-qtd')?.value || 1, 10);
   const vlr = parseFloat(document.getElementById('os-peca-vlr')?.value || 0);
   const link = document.getElementById('os-peca-link')?.value?.trim() || '';
   if (!pid) { showToast('Selecione uma peça', 'amber'); return; }
-  const r = await apiCall('POST', `/api/os/${osId}/pecas`, {
-    peca_id: parseInt(pid),
-    quantidade: qtd,
-    valor_unitario: vlr,
-    link_compra: link
-  });
-  if (r.ok) location.reload();
-  else showToast(r.data.erro || 'Erro ao adicionar peça', 'red');
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const r = await apiCall('POST', `/api/os/${osId}/pecas`, {
+      peca_id: parseInt(pid, 10),
+      quantidade: qtd,
+      valor_unitario: vlr,
+      link_compra: link
+    });
+    if (r.ok) location.reload();
+    else showToast(r.data?.erro || r.data?.message || 'Erro ao adicionar peça', 'red');
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
 }
 
-async function removerPecaOS(osId, pecaId) {
+async function removerPecaOS(osId, pecaId, triggerBtn = null) {
   if (!confirm('Remover esta peça da OS?')) return;
-  const r = await apiCall('DELETE', `/api/os/${osId}/pecas/${pecaId}`);
-  if (r.ok) location.reload();
-  else showToast(r.data.erro || 'Erro ao remover', 'red');
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const r = await apiCall('DELETE', `/api/os/${osId}/pecas/${pecaId}`);
+    if (r.ok) location.reload();
+    else showToast(r.data?.erro || r.data?.message || 'Erro ao remover', 'red');
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
 }
 
 document.addEventListener('click', (e) => {
@@ -480,7 +511,7 @@ document.addEventListener('click', (e) => {
   if (action === 'defect-suggestion-add') return adicionarSugestaoDefeito(el.getAttribute('data-text') || '');
   if (action === 'os-fast-submit') return orderForm?.requestSubmit();
   if (action === 'os-cliente-trocar') return trocarCliente();
-  if (action === 'quick-client-open') return openModal('Cliente rapido', quickClientHtml());
+  if (action === 'quick-client-open') return openModal('Cliente rápido', quickClientHtml());
   if (action === 'quick-client-save') return salvarClienteRapido();
   if (action === 'os-cliente-select') {
     const id = parseInt(el.getAttribute('data-id'));
@@ -490,18 +521,18 @@ document.addEventListener('click', (e) => {
     if (id) return selecionarCliente(id, nome, tel, doc);
   }
   if (action === 'os-peca-adicionar') {
-    const osId = parseInt(el.getAttribute('data-os-id'));
-    if (osId) return adicionarPecaOS(osId);
+    const osId = parseInt(el.getAttribute('data-os-id'), 10);
+    if (osId) return adicionarPecaOS(osId, el);
   }
   if (action === 'os-peca-select') {
-    const pecaId = parseInt(el.getAttribute('data-id'));
+    const pecaId = parseInt(el.getAttribute('data-id'), 10);
     const peca = pecaById.get(String(pecaId));
     if (peca) return selecionarPeca(peca);
   }
   if (action === 'os-peca-remover') {
-    const osId = parseInt(el.getAttribute('data-os-id'));
-    const pecaId = parseInt(el.getAttribute('data-peca-id'));
-    if (osId && pecaId) return removerPecaOS(osId, pecaId);
+    const osId = parseInt(el.getAttribute('data-os-id'), 10);
+    const pecaId = parseInt(el.getAttribute('data-peca-id'), 10);
+    if (osId && pecaId) return removerPecaOS(osId, pecaId, el);
   }
 });
 

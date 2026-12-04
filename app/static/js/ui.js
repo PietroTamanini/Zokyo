@@ -7,25 +7,31 @@ function modalFocusable() {
 }
 
 function openModal(title, html) {
-  modalReturnFocus = document.activeElement;
-  document.getElementById('m-title').textContent = title;
-  document.getElementById('m-body').innerHTML = html;
   const modal = document.getElementById('modal');
+  if (!modal) return;
+  modalReturnFocus = document.activeElement;
+  const titleEl = document.getElementById('m-title');
+  const bodyEl = document.getElementById('m-body');
+  if (titleEl) titleEl.textContent = title;
+  if (bodyEl) bodyEl.innerHTML = html;
   modal.inert = false;
   modal.classList.add('show');
   modal.setAttribute('aria-hidden', 'false');
   document.body.classList.add('body-lock');
   requestAnimationFrame(() => {
     const primaryField = modal.querySelector('#m-body input:not([type="hidden"]), #m-body select, #m-body textarea');
-    (primaryField || modalFocusable()[0] || modal.querySelector('.modal-box')).focus();
+    const target = primaryField || modalFocusable()[0] || modal.querySelector('.modal-box');
+    if (target && typeof target.focus === 'function') target.focus();
   });
 }
 function closeModal() {
   const modal = document.getElementById('modal');
+  if (!modal) return;
   modal.classList.remove('show');
   modal.setAttribute('aria-hidden', 'true');
   modal.inert = true;
-  document.getElementById('m-body').innerHTML = '';
+  const bodyEl = document.getElementById('m-body');
+  if (bodyEl) bodyEl.innerHTML = '';
   document.body.classList.remove('body-lock');
   if (modalReturnFocus?.isConnected) modalReturnFocus.focus();
   modalReturnFocus = null;
@@ -52,9 +58,13 @@ async function apiCall(method, url, body) {
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
   };
   if (body) opts.body = JSON.stringify(body);
-  const r = await fetch(url, opts);
-  const d = await r.json().catch(() => ({}));
-  return { ok: r.ok, status: r.status, data: d };
+  try {
+    const r = await fetch(url, opts);
+    const d = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data: d };
+  } catch {
+    return { ok: false, status: 0, data: { erro: 'Erro de conexão com o servidor.' } };
+  }
 }
 
 // ── CSP-safe event wiring (no inline handlers) ─────────────────

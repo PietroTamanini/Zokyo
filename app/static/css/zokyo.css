@@ -1,36 +1,36 @@
-﻿/*
+/*
   Zokyo Informática - CSS entrypoint
   Arquitetura organizada por responsabilidade.
 */
 
-@import url("/static/css/settings/theme.css");
-@import url("/static/css/base/reset.css");
+@import url("/static/css/settings/theme.css?v=20261129-15");
+@import url("/static/css/base/reset.css?v=20261129-15");
 
-@import url("/static/css/layout/sidebar.css");
-@import url("/static/css/layout/shell.css");
+@import url("/static/css/layout/sidebar.css?v=20261129-15");
+@import url("/static/css/layout/shell.css?v=20261129-15");
 
-@import url("/static/css/components/page.css");
-@import url("/static/css/components/buttons.css");
-@import url("/static/css/components/cards.css");
-@import url("/static/css/components/auth.css");
-@import url("/static/css/components/settings.css");
-@import url("/static/css/components/service-order.css");
-@import url("/static/css/components/stats.css");
-@import url("/static/css/components/tables.css");
-@import url("/static/css/components/badges.css");
-@import url("/static/css/components/pipeline.css");
-@import url("/static/css/utilities/grids.css");
-@import url("/static/css/components/forms.css");
-@import url("/static/css/components/misc.css");
-@import url("/static/css/components/modal.css");
-@import url("/static/css/components/pwa-install.css");
-@import url("/static/css/components/empty.css");
-@import url("/static/css/components/reports.css");
-@import url("/static/css/components/admin.css");
+@import url("/static/css/components/page.css?v=20261129-15");
+@import url("/static/css/components/buttons.css?v=20261129-15");
+@import url("/static/css/components/cards.css?v=20261129-15");
+@import url("/static/css/components/auth.css?v=20261129-15");
+@import url("/static/css/components/settings.css?v=20261129-15");
+@import url("/static/css/components/service-order.css?v=20261129-15");
+@import url("/static/css/components/stats.css?v=20261129-15");
+@import url("/static/css/components/tables.css?v=20261129-15");
+@import url("/static/css/components/badges.css?v=20261129-15");
+@import url("/static/css/components/pipeline.css?v=20261129-15");
+@import url("/static/css/utilities/grids.css?v=20261129-15");
+@import url("/static/css/components/forms.css?v=20261129-15");
+@import url("/static/css/components/misc.css?v=20261129-15");
+@import url("/static/css/components/modal.css?v=20261129-15");
+@import url("/static/css/components/pwa-install.css?v=20261129-15");
+@import url("/static/css/components/empty.css?v=20261129-15");
+@import url("/static/css/components/reports.css?v=20261129-15");
+@import url("/static/css/components/admin.css?v=20261129-15");
 
-@import url("/static/css/utilities/helpers.css");
-@import url("/static/css/utilities/responsive.css");
-@import url("/static/css/zokyo-extensions.css");
+@import url("/static/css/utilities/helpers.css?v=20261129-15");
+@import url("/static/css/utilities/responsive.css?v=20261129-15");
+@import url("/static/css/zokyo-extensions.css?v=20261129-15");
 
 * { letter-spacing: 0 !important; }
 .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -202,7 +202,7 @@ textarea {
 .sidebar-logout-form .nav-item:hover,
 .sidebar-logout-form .nav-item:focus-visible {
   background: var(--blue-glow);
-  color: var(--blue-lt);
+  color: var(--blue-text);
 }
 .sidebar-search {
   display: grid;
@@ -267,15 +267,12 @@ textarea {
 .btn { min-height: 38px; justify-content: center; }
 .btn-sm { min-height: 32px; }
 .btn-xs { min-height: 28px; }
-.btn:focus-visible, .nav-item:focus-visible, .theme-btn:focus-visible,
-.hamburger:focus-visible, .modal-close:focus-visible, a:focus-visible {
-  outline: 3px solid var(--blue-ring); outline-offset: 2px;
-}
 input:not([type]), input[type="text"], input[type="number"], input[type="email"], input[type="date"],
+input[type="url"], input[type="tel"],
 input[type="datetime-local"], input[type="password"], input[type="file"], input[type="search"], select, textarea {
   min-height: 40px; background: var(--surface); border-width: 1px;
 }
-input::placeholder, textarea::placeholder { color: var(--text-3); opacity: .78; }
+input::placeholder, textarea::placeholder { color: var(--text-3); opacity: 1; }
 th { background: var(--surface2); color: var(--text-3); font-weight: 700; }
 td { height: 48px; }
 tbody tr:hover td { background: color-mix(in srgb, var(--blue) 6%, var(--surface)); }
@@ -371,15 +368,9 @@ tbody tr:hover td { background: color-mix(in srgb, var(--blue) 6%, var(--surface
 @media (max-width: 600px) { .error-state { margin-top: 24px; padding: 28px 20px; } .error-actions { flex-direction: column-reverse; } }
 
 /* Aesthetic pass */
-[data-theme="light"] body {
-  background:
-    linear-gradient(180deg, #f7f9fc 0%, #eef2f7 55%, #f6f7f9 100%);
-}
-
+[data-theme="light"] body,
 [data-theme="dark"] body {
-  background:
-    radial-gradient(circle at 78% -10%, rgba(37,99,235,.10), transparent 30rem),
-    linear-gradient(180deg, #0b0d10 0%, #10141a 58%, #0d1015 100%);
+  background: var(--bg);
 }
 
 #main {
@@ -393,14 +384,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--blue) 6%, var(--surface
 .topbar {
   min-height: 58px;
   border-bottom-color: color-mix(in srgb, var(--border) 78%, transparent);
-}
-
-[data-theme="light"] .topbar {
-  background: rgba(255,255,255,.88);
-}
-
-[data-theme="dark"] .topbar {
-  background: rgba(21,25,31,.88);
+  background: var(--topbar-bg);
 }
 
 .hamburger,
@@ -462,7 +446,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--blue) 6%, var(--surface
 [data-theme="dark"] .zokyo-widget,
 [data-theme="dark"] .zokyo-action-card a,
 [data-theme="dark"] .table-wrap {
-  background: color-mix(in srgb, var(--surface) 94%, #0b0d10);
+  background: color-mix(in srgb, var(--surface) 94%, var(--bg));
 }
 
 .card-header,
@@ -501,6 +485,8 @@ input:not([type]),
 input[type="text"],
 input[type="number"],
 input[type="email"],
+input[type="url"],
+input[type="tel"],
 input[type="date"],
 input[type="datetime-local"],
 input[type="password"],
@@ -518,7 +504,6 @@ select:focus,
 textarea:focus {
   border-color: var(--blue);
   box-shadow: 0 0 0 3px var(--blue-ring);
-  outline: 0;
 }
 
 .btn {
@@ -526,20 +511,20 @@ textarea:focus {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #2563eb, #1d4ed8);
-  box-shadow: 0 10px 22px rgba(37,99,235,.24);
+  background: var(--blue-dk);
+  box-shadow: 0 2px 8px var(--blue-ring);
 }
 
 .btn-primary:hover {
-  background: linear-gradient(180deg, #1d4ed8, #1e40af);
+  background: var(--blue-hover);
 }
 
 .btn-danger {
-  background: linear-gradient(180deg, #ef4444, #dc2626);
+  background: var(--red);
 }
 
 .btn-success {
-  background: linear-gradient(180deg, #16a34a, #15803d);
+  background: var(--green);
 }
 
 .table-wrap {
@@ -709,13 +694,13 @@ td {
 }
 
 .card-header.card-header-gradient {
-  background: linear-gradient(180deg, #2563eb, #1d4ed8);
-  border-bottom-color: #1e40af;
+  background: var(--blue-dk);
+  border-bottom-color: var(--blue-hover);
 }
 
 .card-header.card-header-gradient .card-title,
 .card-header.card-header-gradient .card-title .ui-icon {
-  color: #fff;
+  color: var(--text-on-primary);
 }
 
 .card-header.card-header-soft-green {

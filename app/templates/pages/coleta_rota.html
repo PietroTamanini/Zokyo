@@ -165,7 +165,7 @@ const ROUTE_POINTS = {{ coletas_json | safe }};
     }
     if (action === 'route-open') {
       if (!canOpenRoute()) return;
-      window.open(mapsUrl(), '_blank', 'noopener');
+      window.open(mapsUrl(), '_blank', 'noopener,noreferrer');
     }
     if (action === 'route-copy') {
       if (!canOpenRoute()) return;

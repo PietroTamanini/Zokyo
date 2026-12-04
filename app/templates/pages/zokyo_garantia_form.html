@@ -45,11 +45,11 @@
         {% endif %}
         <div class="form-row fr2">
           <div class="form-group">
-            <label>Data de saida *</label>
+            <label>Data de saída *</label>
             <input type="date" name="data_saida" required value="{{ garantia.data_saida.strftime('%Y-%m-%d') if editando and garantia.data_saida else today }}">
           </div>
           <div class="form-group">
-            <label>Garantia dias *</label>
+            <label>Garantia (dias) *</label>
             <input type="number" name="garantia_dias" min="0" step="1" required value="{{ garantia.garantia_dias if editando else 90 }}">
           </div>
         </div>

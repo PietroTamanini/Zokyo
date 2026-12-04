@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{ content.name }} - Acompanhamento de OS</title>
-  <meta name="description" content="Acompanhe o status do seu equipamento com numero da OS e CPF/CNPJ.">
-  <style>
+  <meta name="description" content="Acompanhe o status do seu equipamento com número da OS e CPF/CNPJ.">
+  <style nonce="{{ csp_nonce }}">
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #1f2937; background: #f9fafb; }
     .container { max-width: 760px; margin: 0 auto; padding: 0 1.25rem; }
@@ -29,7 +29,8 @@
     .timeline li::before { content: ""; position: absolute; left: -6px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--p, #2563eb); }
     .timeline li strong { color: #374151; }
     .alerta { background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; padding: 0.7rem 0.9rem; border-radius: 10px; margin-top: 1rem; font-size: 0.92rem; }
-    .botao-contato { display: inline-block; margin-top: 1rem; background: #16a34a; color: #fff; padding: 0.7rem 1.2rem; border-radius: 10px; font-weight: 700; text-decoration: none; }
+    .botao-contato { display: inline-block; margin-top: 1rem; background: #15803d; color: #fff; padding: 0.7rem 1.2rem; border-radius: 10px; font-weight: 700; text-decoration: none; }
+    .botao-contato:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.35); outline-offset: 2px; }
     .erro { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 0.7rem 0.9rem; border-radius: 10px; margin-top: 1rem; font-size: 0.92rem; display: none; }
     #timeline, #alerta-orcamento, #botao-contato { display: none; }
     .skip-link { position: absolute; left: -9999px; top: 0; background: #fff; padding: .5rem 1rem; z-index: 99; }
@@ -56,20 +57,21 @@
         <input id="documento" name="documento" type="text" inputmode="numeric" autocomplete="off" placeholder="Ex.: 123.456.789-09" required>
       </div>
       <button type="submit" id="enviar">Consultar status</button>
-      <p class="erro" id="erro"></p>
+      <p class="erro" id="erro" role="alert"></p>
     </form>
 
-    <div class="resultado" id="resultado">
+    <div class="resultado" id="resultado" aria-live="polite">
       <div class="status-badge" id="status-badge"></div>
       <div class="info-grid" id="info-grid"></div>
       <div class="timeline" id="timeline"></div>
       <div class="alerta" id="alerta-orcamento"></div>
-      <a class="botao-contato" id="botao-contato" href="#">Falar no WhatsApp</a>
+      <a class="botao-contato" id="botao-contato" href="#" target="_blank" rel="noopener noreferrer">Falar no WhatsApp</a>
     </div>
   </main>
 
-  <script>
+  <script nonce="{{ csp_nonce }}">
     const form = document.getElementById('consulta-form');
+    const submitBtn = document.getElementById('enviar');
     const resultado = document.getElementById('resultado');
     const erro = document.getElementById('erro');
     const statusBadge = document.getElementById('status-badge');
@@ -77,6 +79,7 @@
     const timelineEl = document.getElementById('timeline');
     const alertaOrcamento = document.getElementById('alerta-orcamento');
     const botaoContato = document.getElementById('botao-contato');
+    const whatsappDigits = String({{ wa | tojson }} || '').replace(/\D/g, '');
 
     function formatarData(valor) {
       if (!valor) return '—';
@@ -89,70 +92,85 @@
       event.preventDefault();
       erro.style.display = 'none';
       resultado.style.display = 'none';
-      const numero = document.getElementById('numero').value;
-      const documento = document.getElementById('documento').value;
+      const numero = document.getElementById('numero').value.trim();
+      const documento = document.getElementById('documento').value.trim();
       if (!numero || !documento) {
         erro.textContent = 'Informe o número da OS e o CPF/CNPJ.';
         erro.style.display = 'block';
         return;
       }
-      const resposta = await fetch('/api/public/os-consulta', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
-        body: JSON.stringify({ numero: numero, documento: documento }),
-      });
-      const dados = await resposta.json().catch(function () { return { status: false, message: 'Resposta invalida do servidor.' }; });
-      if (!resposta.ok || !dados.status) {
-        erro.textContent = dados.message || 'Não foi possível consultar a OS.';
-        erro.style.display = 'block';
-        resultado.style.display = 'none';
-        return;
-      }
-      const resultadoData = dados.result || {};
-      statusBadge.textContent = resultadoData.status_label || resultadoData.status || '';
-      infoGrid.innerHTML = '';
-      const itens = [
-        ['Equipamento', resultadoData.equipamento || '—'],
-        ['Data de abertura', formatarData(resultadoData.entrada)],
-        ['Previsão de conclusão', formatarData(resultadoData.previsao)],
-        ['Garantia', resultadoData.garantia_dias ? `${resultadoData.garantia_dias} dias` : '—'],
-      ];
-      for (const [rotulo, valor] of itens) {
-        const div = document.createElement('div');
-        div.innerHTML = `<strong>${rotulo}:</strong> ${valor}`;
-        infoGrid.appendChild(div);
-      }
-      timelineEl.style.display = 'block';
-      timelineEl.innerHTML = '';
-      const timeline = Array.isArray(resultadoData.timeline) ? resultadoData.timeline : [];
-      if (timeline.length > 0) {
-        const h2 = document.createElement('h2');
-        h2.textContent = 'Linha do tempo do atendimento';
-        timelineEl.appendChild(h2);
-        const ul = document.createElement('ul');
-        for (const item of timeline) {
-          const li = document.createElement('li');
-          li.innerHTML = `<strong>${item.status_novo || ''}</strong> — ${item.criado_em ? new Date(item.criado_em).toLocaleString('pt-BR') : ''}`;
-          ul.appendChild(li);
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const resposta = await fetch('/api/public/os-consulta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Origin': window.location.origin },
+          body: JSON.stringify({ numero: numero, documento: documento }),
+        });
+        const dados = await resposta.json().catch(function () { return { status: false, message: 'Resposta inválida do servidor.' }; });
+        if (!resposta.ok || !dados.status) {
+          erro.textContent = dados.message || 'Não foi possível consultar a OS.';
+          erro.style.display = 'block';
+          resultado.style.display = 'none';
+          return;
         }
-        timelineEl.appendChild(ul);
-      } else {
-        timelineEl.style.display = 'none';
+        const resultadoData = dados.result || {};
+        statusBadge.textContent = resultadoData.status_label || resultadoData.status || '';
+        infoGrid.textContent = '';
+        const itens = [
+          ['Equipamento', resultadoData.equipamento || '—'],
+          ['Data de abertura', formatarData(resultadoData.entrada)],
+          ['Previsão de conclusão', formatarData(resultadoData.previsao)],
+          ['Garantia', resultadoData.garantia_dias ? `${resultadoData.garantia_dias} dias` : '—'],
+        ];
+        for (const [rotulo, valor] of itens) {
+          const div = document.createElement('div');
+          const strong = document.createElement('strong');
+          strong.textContent = `${rotulo}: `;
+          div.appendChild(strong);
+          div.appendChild(document.createTextNode(String(valor)));
+          infoGrid.appendChild(div);
+        }
+        timelineEl.style.display = 'block';
+        timelineEl.textContent = '';
+        const timeline = Array.isArray(resultadoData.timeline) ? resultadoData.timeline : [];
+        if (timeline.length > 0) {
+          const h2 = document.createElement('h2');
+          h2.textContent = 'Linha do tempo do atendimento';
+          timelineEl.appendChild(h2);
+          const ul = document.createElement('ul');
+          for (const item of timeline) {
+            const li = document.createElement('li');
+            const strong = document.createElement('strong');
+            strong.textContent = item.status_novo || '';
+            li.appendChild(strong);
+            const dataTexto = item.criado_em ? new Date(item.criado_em).toLocaleString('pt-BR') : '';
+            li.appendChild(document.createTextNode(` — ${dataTexto}`));
+            ul.appendChild(li);
+          }
+          timelineEl.appendChild(ul);
+        } else {
+          timelineEl.style.display = 'none';
+        }
+        const orcamento = resultadoData.orcamento_status;
+        if (orcamento) {
+          alertaOrcamento.style.display = 'block';
+          alertaOrcamento.textContent = orcamento === 'aprovado'
+            ? 'Orçamento aprovado. A manutenção pode seguir.'
+            : 'Orçamento aguardando aprovação do cliente.';
+        } else {
+          alertaOrcamento.style.display = 'none';
+        }
+        if (whatsappDigits && botaoContato) {
+          botaoContato.style.display = 'inline-block';
+          botaoContato.href = `https://wa.me/${whatsappDigits}`;
+        }
+        resultado.style.display = 'block';
+      } catch (_err) {
+        erro.textContent = 'Não foi possível conectar ao servidor. Tente novamente.';
+        erro.style.display = 'block';
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
-      const orcamento = resultadoData.orcamento_status;
-      if (orcamento) {
-        alertaOrcamento.style.display = 'block';
-        alertaOrcamento.textContent = orcamento === 'aprovado'
-          ? 'Orçamento aprovado. A manutenção pode seguir.'
-          : 'Orçamento aguardando aprovação do cliente.';
-      } else {
-        alertaOrcamento.style.display = 'none';
-      }
-      if (content.whatsapp && botaoContato) {
-        botaoContato.style.display = 'inline-block';
-        botaoContato.href = `https://wa.me/${content.whatsapp}`;
-      }
-      resultado.style.display = 'block';
     });
   </script>
 </body>

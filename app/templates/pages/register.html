@@ -15,10 +15,11 @@
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/icons/zokyo-icon-192.png') }}">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/zokyo-favicon.svg') }}">
   <title>Primeiro Acesso — {{ APP_NAME }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/zokyo.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/components/pwa-install.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/zokyo.css', v='20261129-15') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components/pwa-install.css', v='20261129-1') }}">
 </head>
 <body class="auth-page">
+<a class="skip-link" href="#reg-form">Ir para o formulário de cadastro</a>
 <main class="login-shell register-shell">
   <aside class="login-brand-panel" aria-label="{{ APP_NAME }}">
     <div class="login-brand-mark"><img src="{{ url_for('static', filename='img/icons/zokyo-icon.svg') }}" alt=""><span>Zokyo</span></div>
@@ -27,7 +28,7 @@
       <h2>Prepare o painel global</h2>
       <p>Crie o administrador da plataforma antes de cadastrar qualquer empresa.</p>
     </div>
-    <div class="login-feature-list" aria-label="Etapas do primeiro acesso">
+    <div class="login-feature-list" role="group" aria-label="Etapas do primeiro acesso">
       <div>
         <strong>Plataforma</strong>
         <span>Conta separada das empresas cadastradas</span>
@@ -58,30 +59,30 @@
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 
       <div class="form-group mb16">
-        <label>Nome do administrador <span class="req">*</span></label>
-        <input type="text" name="nome" placeholder="Seu nome completo"
-               value="{{ nome or '' }}" required autofocus>
+        <label for="reg-nome">Nome do administrador <span class="req">*</span></label>
+        <input type="text" id="reg-nome" name="nome" placeholder="Seu nome completo"
+               value="{{ nome or '' }}" autocomplete="name" required autofocus>
       </div>
 
       <div class="form-group mb16">
-        <label>E-mail <span class="req">*</span></label>
-        <input type="email" name="email" placeholder="seu@email.com"
-               value="{{ email or '' }}" required>
+        <label for="reg-email">E-mail <span class="req">*</span></label>
+        <input type="email" id="reg-email" name="email" placeholder="seu@email.com"
+               value="{{ email or '' }}" autocomplete="email" required>
       </div>
 
       <div class="form-row fr2 register-password-row">
         <div class="form-group mb16">
-          <label>Senha <span class="req">*</span></label>
+          <label for="senha">Senha <span class="req">*</span></label>
           <input type="password" name="senha" id="senha" class="validate-password" data-password-input data-min="8"
                  placeholder="Crie uma senha forte" minlength="8" autocomplete="new-password" required>
           {% include 'partials/_password_requirements.html' %}
         </div>
 
         <div class="form-group mb16">
-          <label>Confirmar senha <span class="req">*</span></label>
+          <label for="confirmar_senha">Confirmar senha <span class="req">*</span></label>
           <input type="password" name="confirmar_senha" id="confirmar_senha"
                  placeholder="Repita a senha" minlength="8" autocomplete="new-password" required>
-          <div id="senha-erro" class="password-error">
+          <div id="senha-erro" class="password-error" role="alert">
             As senhas não coincidem.
           </div>
         </div>
@@ -96,21 +97,23 @@
 {% include 'partials/_pwa_install.html' %}
 <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/validators.js') }}"></script>
 <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/password-policy.js', v='20261105-1') }}"></script>
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pwa-install.js', v='20261102-3') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pwa-install.js', v='20261129-1') }}"></script>
 <script nonce="{{ csp_nonce }}">
 (function(){
-  const t = localStorage.getItem('theme') || 'dark';
+  let t = 'dark';
+  try { t = localStorage.getItem('theme') || 'dark'; } catch (_) {}
   document.documentElement.setAttribute('data-theme', t);
 
   const form  = document.getElementById('reg-form');
   const s1    = document.getElementById('senha');
   const s2    = document.getElementById('confirmar_senha');
   const erro  = document.getElementById('senha-erro');
+  if (!form || !s1 || !s2 || !erro) return;
 
   function checar() {
     const ok = s1.value === s2.value || s2.value === '';
     erro.classList.toggle('show', !ok);
-    s2.setCustomValidity(ok ?'' : 'As senhas não coincidem.');
+    s2.setCustomValidity(ok ? '' : 'As senhas não coincidem.');
   }
 
   s1.addEventListener('input', checar);

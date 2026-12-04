@@ -12,7 +12,7 @@
   {% if nivel_usuario in ('admin', 'operacional', 'cadastro') %}<a class="btn btn-primary" href="{{ url_for('pages.clientes_adicionar_alias') }}" data-action="cliente-novo">Cadastrar cliente</a>{% endif %}
 </div>
 
-<div class="flow-guide mb20" aria-label="Como usar esta tela">
+<div class="flow-guide mb20" role="note" aria-label="Como usar esta tela">
   <div><strong>Procure primeiro pelo telefone ou nome.</strong> Se não encontrar, cadastre o cliente e depois abra a ordem de serviço.</div>
 </div>
 
@@ -92,5 +92,5 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/clientes.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/clientes.js', v='20261129-1') }}"></script>
 {% endblock %}

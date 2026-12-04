@@ -1,16 +1,21 @@
-﻿.form-row { display: grid; gap: 16px; margin-bottom: 16px; }
+.form-row { display: grid; gap: 16px; margin-bottom: 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; margin-bottom: 16px; }
+.form-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.form-end { display: flex; align-items: flex-end; }
 .fr2 { grid-template-columns: 1fr 1fr; }
 .fr3 { grid-template-columns: 1fr 1fr 1fr; }
 .fr4 { grid-template-columns: 1fr 1fr 1fr 1fr; }
+@media (max-width: 720px) { .form-grid-2 { grid-template-columns: 1fr; } }
 .form-group label { display: block; font-size: 11px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 7px; }
-.form-group label .req { color: var(--blue); margin-left: 2px; }
+.form-group label .req { color: var(--blue-text); margin-left: 2px; }
 input:not([type]), input[type="text"], input[type="number"], input[type="email"],
+input[type="url"], input[type="tel"],
 input[type="date"], input[type="datetime-local"], input[type="password"],
 input[type="file"], input[type="search"], select, textarea {
   width: 100%; background: var(--surface2); border: 1.5px solid var(--border2);
   border-radius: 6px; color: var(--text); font-family: inherit;
   font-size: 14px; padding: 9px 13px;
-  transition: border-color 0.15s, box-shadow 0.15s; outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 input:focus, select:focus, textarea:focus {
   border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-ring);
@@ -21,8 +26,9 @@ input.input-error, select.input-error, textarea.input-error {
   border-color: var(--red) !important; box-shadow: 0 0 0 3px var(--red-g) !important;
 }
 .input-hint { font-size: 12px; color: var(--text-3); margin-top: 5px; }
-.input-hint.error { color: var(--red); }
-.field-error { display:block; color:var(--red); font-size:11px; margin-top:3px; font-weight:500; }
+.company-logo-preview { display: block; margin-top: 8px; max-width: 100%; object-fit: contain; }
+.input-hint.error { color: var(--red-text); }
+.field-error { display:block; color:var(--red-text); font-size:11px; margin-top:3px; font-weight:500; }
 .password-strength { font-size:11px; font-weight:600; margin-top:3px; }
 .password-policy { margin-top:9px; padding:12px 13px; border:1px solid var(--border); border-radius:8px; background:var(--surface2); color:var(--text-2); }
 .password-policy-heading { display:flex; align-items:center; gap:9px; }
@@ -36,15 +42,15 @@ input.input-error, select.input-error, textarea.input-error {
 .password-rule-icon { display:grid; place-items:center; width:15px; height:15px; flex:0 0 15px; color:var(--text-3); }
 .password-rule-icon svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .password-rule-ok { display:none; }
-.password-policy-list li.is-valid { color:var(--green); }
+.password-policy-list li.is-valid { color:var(--green-text); }
 .password-policy-list li.is-valid .password-rule-pending { display:none; }
 .password-policy-list li.is-valid .password-rule-ok { display:block; }
-.password-policy-list li.is-invalid { color:var(--red); }
-.password-policy-list li.is-invalid .password-rule-pending { color:var(--red); }
+.password-policy-list li.is-invalid { color:var(--red-text); }
+.password-policy-list li.is-invalid .password-rule-pending { color:var(--red-text); }
 .password-policy[data-strength="6"] { border-color:color-mix(in srgb, var(--green) 55%, var(--border)); }
-.password-policy[data-strength="6"] [data-password-score] { color:var(--green); }
+.password-policy[data-strength="6"] [data-password-score] { color:var(--green-text); }
 .password-policy[data-strength="1"], .password-policy[data-strength="2"] { border-color:color-mix(in srgb, var(--red) 45%, var(--border)); }
-.password-policy[data-strength="1"] [data-password-score], .password-policy[data-strength="2"] [data-password-score] { color:var(--red); }
+.password-policy[data-strength="1"] [data-password-score], .password-policy[data-strength="2"] [data-password-score] { color:var(--red-text); }
 @media (max-width:520px) { .password-policy-list { grid-template-columns:1fr; } }
 .strength-1 { color:var(--password-strength-1); }
 .strength-2 { color:var(--password-strength-2); }
@@ -93,6 +99,23 @@ input.input-error, select.input-error, textarea.input-error {
   font-size: 13px;
   color: var(--text-2);
   cursor: pointer;
+}
+
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 10px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.check-row input[type="checkbox"] {
+  width: auto;
+  margin-top: 2px;
+  flex-shrink: 0;
 }
 
 .input-check {
