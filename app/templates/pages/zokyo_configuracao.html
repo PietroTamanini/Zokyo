@@ -6,7 +6,7 @@
 <div class="page-header zokyo-page-header">
   <div>
     <div class="page-title">{{ title }}</div>
-    <div class="page-sub">Dados do emitente e parametros principais do sistema.</div>
+    <div class="page-sub">Dados do emitente e parâmetros principais do sistema.</div>
   </div>
 </div>
 
@@ -17,7 +17,7 @@
   </div>
   <div class="card">
     <div class="card-body">
-      <form method="POST" action="{{ url_for('configuracoes.salvar') }}" class="zokyo-form">
+      <form method="POST" action="{{ url_for('configuracoes.salvar') }}" enctype="multipart/form-data" class="zokyo-form">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <div class="form-row fr2">
           <div class="form-group">
@@ -34,10 +34,7 @@
             <label>Texto abaixo do nome</label>
             <input type="text" name="subtitulo_empresa" value="{{ cfg.subtitulo_empresa or '' }}" placeholder="Assistência técnica e manutenção">
           </div>
-          <div class="form-group">
-            <label>Logo</label>
-            <input type="url" name="logo_url" value="{{ cfg.logo_url or '' }}" placeholder="https://site.com/logo.png ou /static/img/logo.png">
-          </div>
+          {% include 'partials/_company_logo_field.html' %}
         </div>
         <div class="form-row fr2">
           <div class="form-group">

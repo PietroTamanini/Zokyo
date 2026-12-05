@@ -55,13 +55,13 @@
 {% block content %}
 <div class="site-settings">
   <header class="site-header">
-    <div><h1>Publique o site da empresa</h1><p>Aqui voce envia os arquivos do site. Cada empresa pode ter um site completamente diferente.</p></div>
+    <div><h1>Publique o site da empresa</h1><p>Aqui você envia os arquivos do site. Cada empresa pode ter um site completamente diferente.</p></div>
     <div class="site-actions">
       {% if site.site_mode == 'upload' %}<a class="btn btn-ghost" href="{{ public_site_url }}" target="_blank" rel="noopener"><svg class="ui-icon" aria-hidden="true"><use href="#i-globe"></use></svg> Abrir site</a>{% endif %}
     </div>
   </header>
 
-  <div class="site-meta-grid" aria-label="Resumo da publicacao">
+  <div class="site-meta-grid" role="group" aria-label="Resumo da publicação">
     <div class="site-meta"><span>Empresa</span><strong>{{ organization.nome }}</strong></div>
     <div class="site-meta"><span>Subdomínio</span><code>{{ organization.subdomain or 'Não definido' }}</code></div>
     <div class="site-meta"><span>Domínio próprio</span><strong>{{ site.custom_domain or 'Não configurado' }}</strong></div>
@@ -72,7 +72,7 @@
     <div class="site-panel__heading"><div><h2 id="publish-title">Envie os arquivos do site</h2><p>O ZIP publicado passa a ser o único conteúdo exibido no endereço público.</p></div><svg class="ui-icon" aria-hidden="true"><use href="#i-upload"></use></svg></div>
     <div class="site-publish__body">
       <div class="site-publish__copy"><strong>HTML, CSS, JavaScript e imagens</strong><p>Compacte o site pronto em um ZIP. O arquivo <code>index.html</code> precisa estar na raiz. Não existe landing padrão: sem ZIP publicado, o endereço não exibe site.</p></div>
-      <form method="POST" action="{{ site_action_url('upload') }}" enctype="multipart/form-data" class="site-upload"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-archive"></use></svg><div class="site-upload__field"><input type="file" name="site_bundle" accept=".zip,application/zip" required aria-label="Arquivo ZIP do site"><span class="site-upload__hint">ZIP de ate {{ config.SITES_MAX_BUNDLE_MB }} MB</span></div><button type="submit" class="btn btn-primary">Publicar</button></form>
+      <form method="POST" action="{{ site_action_url('upload') }}" enctype="multipart/form-data" class="site-upload"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><svg class="ui-icon" aria-hidden="true"><use href="#i-archive"></use></svg><div class="site-upload__field"><input type="file" name="site_bundle" accept=".zip,application/zip" required aria-label="Arquivo ZIP do site"><span class="site-upload__hint">ZIP de até {{ config.SITES_MAX_BUNDLE_MB }} MB</span></div><button type="submit" class="btn btn-primary">Publicar</button></form>
     </div>
     {% if site.site_mode == 'upload' %}<div class="site-published"><span class="site-status">Site publicado</span><span>{{ site.site_bundle_file_count or 0 }} arquivos ativos</span>{% if site.site_bundle_uploaded_at %}<span>Atualizado em {{ site.site_bundle_uploaded_at.strftime('%d/%m/%Y %H:%M') }}</span>{% endif %}</div>{% endif %}
   </section>

@@ -47,10 +47,9 @@
 </div>
 
 <script nonce="{{ csp_nonce }}">
-document.addEventListener('click', (event) => {
-  const button = event.target.closest('[data-action="checklist-submit"]');
-  if (!button) return;
+function syncChecklistItems() {
   const box = document.getElementById('checklist-hidden');
+  if (!box) return;
   const lines = (document.getElementById('checklist-lines')?.value || '').split('\n').map(v => v.trim()).filter(Boolean);
   box.replaceChildren();
   lines.forEach((item) => {
@@ -60,6 +59,12 @@ document.addEventListener('click', (event) => {
     input.value = item;
     box.appendChild(input);
   });
+}
+document.addEventListener('submit', (event) => {
+  if (event.target?.querySelector?.('[data-action="checklist-submit"]')) syncChecklistItems();
+});
+document.addEventListener('click', (event) => {
+  if (event.target.closest('[data-action="checklist-submit"]')) syncChecklistItems();
 });
 </script>
 {% endblock %}

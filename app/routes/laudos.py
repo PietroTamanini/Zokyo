@@ -16,7 +16,7 @@ from flask import (
     session,
     url_for,
 )
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, load_only
 
 from app.extensions import db
 from app.models import Cliente, OrdemServico, Usuario, registrar
@@ -54,6 +54,7 @@ from app.services.laudos import (
 )
 from app.utils.permissions import has_permission
 from app.utils.sanitizers import sanitize_cpf_cnpj, sanitize_text
+from app.utils.spreadsheet import safe_spreadsheet_text
 
 laudos_bp = Blueprint("laudos", __name__, url_prefix="/laudos")
 
@@ -178,10 +179,6 @@ def _laudos_filtrados(usuario):
     return query, {"q": q, "status": status, "tipo": tipo, "tecnico": tecnico}
 
 
-def _csv_safe(value):
-    text = str(value or "")
-    return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
-
 
 @laudos_bp.route("/")
 def index():
@@ -209,7 +206,7 @@ def exportar_csv():
     writer.writerow(["Número", "OS", "Cliente", "Equipamento", "Série", "Técnico", "Tipo", "Versão", "Status", "Emissão"])
     for laudo in query.order_by(LaudoTecnico.criado_em.desc()).yield_per(250):
         equipamento = " ".join(filter(None, [laudo.os.tipo_aparelho, laudo.os.marca, laudo.os.modelo])) if laudo.os else ""
-        writer.writerow([_csv_safe(value) for value in [
+        writer.writerow([safe_spreadsheet_text(value) for value in [
             laudo.numero or f"Rascunho #{laudo.id}", laudo.os_id,
             laudo.cliente.nome if laudo.cliente else "", equipamento,
             laudo.os.numero_serie if laudo.os else "", laudo.tecnico_responsavel_nome or "",
@@ -412,11 +409,12 @@ def foto(foto_id):
         .filter(LaudoFoto.id == foto_id, LaudoTecnico.organization_id == usuario.organization_id)
         .first_or_404()
     )
-    storage_key = foto.thumbnail_key if request.args.get("thumbnail") == "1" and foto.thumbnail_key else foto.storage_key
+    use_thumbnail = request.args.get("thumbnail") == "1" and bool(foto.thumbnail_key)
+    storage_key = foto.thumbnail_key if use_thumbnail else foto.storage_key
     target = safe_file_path(storage_key)
     if not target.exists():
         abort(404)
-    return send_file(target, mimetype=foto.mime_type, as_attachment=False)
+    return send_file(target, mimetype="image/jpeg" if use_thumbnail else foto.mime_type, as_attachment=False)
 
 
 @laudos_bp.route("/<int:id>/fotos/reordenar", methods=["POST"])
@@ -544,7 +542,20 @@ def comprovante_cancelamento(id):
 
 @laudos_bp.route("/verificar/<token>")
 def verificar(token):
-    if not current_app.config.get("REPORTS_PUBLIC_VERIFICATION", True):
+    if len(token) > 80 or not current_app.config.get("REPORTS_PUBLIC_VERIFICATION", True):
         abort(404)
-    laudo = LaudoTecnico.query.filter_by(verification_token=token, verificacao_publica=True).first_or_404()
+    laudo = (
+        LaudoTecnico.query.filter_by(verification_token=token, verificacao_publica=True)
+        .filter(LaudoTecnico.status.in_(("finalized", "cancelled")))
+        .options(load_only(
+            LaudoTecnico.numero,
+            LaudoTecnico.emitido_em,
+            LaudoTecnico.empresa_snapshot,
+            LaudoTecnico.status,
+            LaudoTecnico.pdf_sha256,
+            LaudoTecnico.verification_token,
+            raiseload=True,
+        ))
+        .first_or_404()
+    )
     return render_template("pages/laudo_verificar.html", laudo=laudo)

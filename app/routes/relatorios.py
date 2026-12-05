@@ -3,7 +3,7 @@ import csv
 import io
 from datetime import date, datetime, time, timedelta
 
-from flask import Blueprint, Response, flash, g, redirect, render_template, request, send_file, session, url_for
+from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy import case, func
 from sqlalchemy.orm import joinedload
 
@@ -12,30 +12,19 @@ from app.models import Cliente, OrdemServico, SavedReport, Transacao, registrar
 from app.models.ordem_servico import STATUS_OS_LABELS
 from app.services.customer_feedback import satisfaction_summary
 from app.services.financial_analytics import _financial_rows_for_orders, _normalized_now, compare_financial_periods
+from app.services.scheduled_reports import report_period
 from app.services.service_profitability import rank_service_profitability
 from app.services.supplier_prices import latest_supplier_prices
-from app.utils.permissions import permission_required
+from app.utils.permissions import has_permission, permission_required
 from app.utils.sanitizers import sanitize_email, sanitize_text
+from app.utils.spreadsheet import safe_spreadsheet_text
 from app.utils.validators import validar_email
 
 relatorios_bp = Blueprint("relatorios", __name__, url_prefix="/relatorios")
 
 
 def _periodo():
-    today = date.today()
-    try:
-        start = date.fromisoformat(request.args.get("inicio", ""))
-    except ValueError:
-        start = today.replace(day=1)
-    try:
-        end = date.fromisoformat(request.args.get("fim", ""))
-    except ValueError:
-        end = today
-    if end < start:
-        start, end = end, start
-    if end - start > timedelta(days=366):
-        start = end - timedelta(days=366)
-    return start, end, datetime.combine(start, time.min), datetime.combine(end + timedelta(days=1), time.min)
+    return report_period(request.args.get("inicio"), request.args.get("fim"))
 
 
 def _dados():
@@ -70,8 +59,9 @@ def _dados():
         and item.data_saida.replace(tzinfo=None) >= item.data_entrada.replace(tzinfo=None)
     ]
     average_hours = sum(durations) / len(durations) if durations else 0
-    decided_quotes = [item for item in orders if item.orcamento_status in {"aprovado", "rejeitado"}]
-    approved_quotes = sum(item.orcamento_status == "aprovado" for item in decided_quotes)
+    approved_quotes = sum(item.orcamento_status in {"approved", "aprovado"} for item in orders)
+    rejected_quotes = sum(item.orcamento_status in {"rejected", "rejeitado"} for item in orders)
+    decided_quotes = approved_quotes + rejected_quotes
     recurring_clients = db.session.query(func.count()).select_from(
         db.session.query(OrdemServico.cliente_id)
         .filter(
@@ -109,17 +99,13 @@ def _dados():
         "margem_percentual": round(profit / billed * 100, 2) if billed > 0 else 0,
         "concluidas_com_tempo": len(durations),
         "tempo_medio_horas": average_hours,
-        "conversao_orcamento": (approved_quotes / len(decided_quotes) * 100) if decided_quotes else 0,
+        "conversao_orcamento": (approved_quotes / decided_quotes * 100) if decided_quotes else 0,
         "os_em_garantia": sum(item.em_garantia for item in orders),
         "clientes_recorrentes": int(recurring_clients),
         "clientes_inativos": max(0, int(active_client_count or 0) - int(recently_active_clients or 0)),
         "satisfacao": satisfaction_summary(g.organization_id),
     }
 
-
-def _safe_cell(value):
-    text = str(value or "")
-    return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 
 @relatorios_bp.route("")
@@ -162,6 +148,8 @@ def save_report():
     name = sanitize_text(request.form.get("nome", ""), max_length=120)
     recipient = sanitize_email(request.form.get("destinatario", ""))
     frequency = request.form.get("frequencia", "") or None
+    if frequency and not has_permission(g.current_user, "relatorios.export"):
+        abort(403)
     if not name or (frequency and frequency not in {"daily", "weekly", "monthly"}):
         flash("Nome ou frequencia invalida.", "error")
         return redirect(url_for("relatorios.index"))
@@ -208,7 +196,7 @@ def ordens_csv():
             " ".join(filter(None, [order.tipo_aparelho, order.marca, order.modelo])),
             STATUS_OS_LABELS.get(order.status, order.status), order.tecnico_nome, f"{order.valor_total:.2f}",
         ]
-        writer.writerow([_safe_cell(value) for value in values])
+        writer.writerow([safe_spreadsheet_text(value) for value in values])
     return Response(
         "\ufeff" + output.getvalue(), mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=ordens-periodo.csv", "X-Content-Type-Options": "nosniff"},
@@ -251,9 +239,9 @@ def gerencial_xlsx():
     for order in dados["ordens"]:
         orders.append([
             order.id, order.data_entrada.date() if order.data_entrada else None,
-            _safe_cell(order.cliente.nome if order.cliente else ""),
-            _safe_cell(" ".join(filter(None, [order.tipo_aparelho, order.marca, order.modelo]))),
-            STATUS_OS_LABELS.get(order.status, order.status), _safe_cell(order.tecnico_nome), order.valor_total,
+            safe_spreadsheet_text(order.cliente.nome if order.cliente else ""),
+            safe_spreadsheet_text(" ".join(filter(None, [order.tipo_aparelho, order.marca, order.modelo]))),
+            safe_spreadsheet_text(STATUS_OS_LABELS.get(order.status, order.status)), safe_spreadsheet_text(order.tecnico_nome), order.valor_total,
         ])
     output = io.BytesIO()
     workbook.save(output)

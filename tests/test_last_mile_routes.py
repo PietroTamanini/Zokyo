@@ -26,6 +26,8 @@ def test_empty_search_no_alerts_and_unrestricted_workbench(env):
         assert client.get(path).status_code == 200
     assert post(client, "/login/verificarLogin").status_code == 307
     with app.test_request_context("/relatorios/inexistente"):
+        from flask import g
+        g.current_user = db.session.get(Usuario, 1)
         assert inspect.unwrap(pages.zokyo_relatorios_alias)().status_code == 302
     with app.test_request_context("/login/sair", method="POST"):
         assert inspect.unwrap(pages.zokyo_logout)().status_code == 302

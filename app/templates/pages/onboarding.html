@@ -10,12 +10,17 @@
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
     {% if step <= 3 %}
       {% include 'pages/onboarding/step_' ~ step ~ '.html' %}
+      <div class="flex-gap mt16">
+        <button type="submit" class="btn btn-primary">Salvar e continuar</button>
+      </div>
     {% else %}
       {% set targets = {4: 'configuracoes.index', 5: 'pages.servicos', 6: 'pages.financeiro', 7: 'pages.estoque', 8: 'site_config.index', 9: 'site_config.index', 10: 'pages.os_nova'} %}
       <p>Faça esta configuração na tela correspondente e depois retorne ao guia.</p>
-      <a href="{{ url_for(targets[step]) }}" class="btn btn-secondary">Abrir configuração</a>
+      <div class="flex-gap mt16">
+        <a href="{{ url_for(targets[step]) }}" class="btn btn-secondary">Abrir configuração</a>
+        <button type="submit" class="btn btn-primary">Salvar e continuar</button>
+      </div>
     {% endif %}
-    <button type="submit" class="btn btn-primary">Salvar e continuar</button>
   </form>
   <div class="zokyo-onboarding-navigation">
     {% if step > 1 %}<a href="{{ url_for('onboarding.step', step_name=step_names[step-2]) }}" class="btn btn-secondary">Anterior</a>{% endif %}

@@ -1,5 +1,7 @@
 """Rotas admin de importação de bancos externos."""
 import json
+import os
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -11,6 +13,7 @@ from app.admin.organizations import get_organization_or_404
 from app.extensions import db
 from app.models import Usuario, registrar
 from app.services.external_database_importer import (
+    MAX_IMPORT_BYTES,
     ExternalFirebirdImporter,
     ExternalImportError,
     FirebirdCredentials,
@@ -103,12 +106,33 @@ def bancos_upload():
     suffix = Path(uploaded.filename).suffix.lower()
     if suffix not in {".fdb", ".sqlite", ".sqlite3", ".db", ".csv", ".xlsx", ".xlsm", ".zip"}:
         return jsonify({"success": False, "erro": "Formato não suportado. Use FDB, SQLite, CSV, XLSX ou ZIP."}), 400
+    size = uploaded.stream.seek(0, 2)
+    uploaded.stream.seek(0)
+    if not 0 < size <= MAX_IMPORT_BYTES:
+        return jsonify({"success": False, "erro": "Arquivo vazio ou acima do limite de importação."}), 400
+    if suffix in {".sqlite", ".sqlite3", ".db"} and uploaded.stream.read(16) != b"SQLite format 3\x00":
+        return jsonify({"success": False, "erro": "O arquivo não é um banco SQLite válido."}), 400
+    if suffix in {".xlsx", ".xlsm", ".zip"} and not zipfile.is_zipfile(uploaded.stream):
+        return jsonify({"success": False, "erro": "O arquivo não corresponde ao formato selecionado."}), 400
+    uploaded.stream.seek(0)
     folder = Path(current_app.instance_path) / "import_uploads"
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     cleanup_expired_imports(folder)
-    safe_name = secure_filename(uploaded.filename) or f"import{suffix}"
+    safe_name = secure_filename(uploaded.filename)
+    if Path(safe_name).suffix.lower() != suffix:
+        safe_name = f"import{suffix}"
     path = folder / f"{uuid4().hex}_{safe_name}"
-    uploaded.save(path)
+    created = False
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        created = True
+        with os.fdopen(fd, "wb") as destination:
+            uploaded.save(destination)
+    except OSError:
+        if created:
+            path.unlink(missing_ok=True)
+        current_app.logger.exception("Falha ao armazenar arquivo de importação")
+        return jsonify({"success": False, "erro": "Não foi possível gravar o arquivo de importação."}), 500
     return jsonify({"success": True, "database_path": str(path), "filename": safe_name})
 
 

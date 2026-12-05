@@ -13,13 +13,13 @@
 .pwa-install-card {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--border2, rgba(148, 163, 184, 0.25));
+  border: 1px solid var(--border2);
   border-radius: 16px;
   background:
-    linear-gradient(135deg, rgba(59, 130, 246, 0.16), transparent 44%),
-    var(--surface, #111827);
-  color: var(--text, #e2e8f0);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+    linear-gradient(135deg, var(--blue-glow), transparent 44%),
+    var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
   padding: 18px;
 }
 
@@ -34,11 +34,11 @@
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.28);
+  box-shadow: var(--shadow-sm);
 }
 
 .pwa-install-kicker {
-  color: var(--blue-lt, #60a5fa);
+  color: var(--blue-text);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -47,7 +47,7 @@
 }
 
 .pwa-install h2 {
-  color: var(--text, #e2e8f0);
+  color: var(--text);
   font-size: 20px;
   font-weight: 800;
   line-height: 1.15;
@@ -55,29 +55,25 @@
 }
 
 .pwa-install-text {
-  color: var(--text-2, #94a3b8);
+  color: var(--text-2);
   font-size: 13px;
   line-height: 1.5;
   margin: 13px 0 0;
 }
 
 .pwa-install-help {
-  border: 1px solid var(--border, rgba(148, 163, 184, 0.18));
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(15, 23, 42, 0.35);
-  color: var(--text-2, #94a3b8);
+  background: var(--surface2);
+  color: var(--text-2);
   font-size: 12px;
   line-height: 1.45;
   margin-top: 12px;
   padding: 10px 12px;
 }
 
-[data-theme="light"] .pwa-install-help {
-  background: rgba(37, 99, 235, 0.06);
-}
-
 .pwa-install-help strong {
-  color: var(--text, #e2e8f0);
+  color: var(--text);
   display: block;
   font-size: 12px;
   margin-bottom: 4px;
@@ -107,24 +103,24 @@
 }
 
 .pwa-install .btn-primary {
-  background: var(--blue, #3b82f6);
-  color: #fff;
-  box-shadow: 0 2px 8px var(--blue-ring, rgba(59, 130, 246, 0.3));
+  background: var(--blue-dk);
+  color: var(--text-on-primary);
+  box-shadow: 0 2px 8px var(--blue-ring);
 }
 
 .pwa-install .btn-primary:hover {
-  background: var(--blue-dk, #2563eb);
+  background: var(--blue-hover);
 }
 
 .pwa-install .btn-ghost {
   background: transparent;
-  border: 1px solid var(--border2, rgba(148, 163, 184, 0.25));
-  color: var(--text-2, #94a3b8);
+  border: 1px solid var(--border2);
+  color: var(--text-2);
 }
 
 .pwa-install .btn-ghost:hover {
-  background: var(--surface2, rgba(148, 163, 184, 0.08));
-  color: var(--text, #e2e8f0);
+  background: var(--surface2);
+  color: var(--text);
 }
 
 .pwa-install-close {
@@ -136,17 +132,17 @@
   justify-content: center;
   width: 30px;
   height: 30px;
-  border: 1px solid var(--border2, rgba(148, 163, 184, 0.25));
+  border: 1px solid var(--border2);
   border-radius: 8px;
   background: transparent;
-  color: var(--text-2, #94a3b8);
+  color: var(--text-2);
   cursor: pointer;
   font: 700 16px/1 Arial, sans-serif;
 }
 
 .pwa-install-close:hover {
-  background: var(--surface2, rgba(148, 163, 184, 0.08));
-  color: var(--text, #e2e8f0);
+  background: var(--surface2);
+  color: var(--text);
 }
 
 @media (max-width: 640px) {

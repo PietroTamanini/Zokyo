@@ -102,20 +102,25 @@ function abrirModalLote(id) {
     <div class="form-row fr2"><div class="form-group"><label>Código do lote *</label><input id="lot-code" maxlength="100" required></div><div class="form-group"><label>Localização</label><input id="lot-location" maxlength="100"></div></div>
     <div class="form-row fr3"><div class="form-group"><label>Quantidade *</label><input id="lot-quantity" type="number" min="1" value="1"></div><div class="form-group"><label>Custo unitário *</label><input id="lot-cost" type="number" min="0" step="0.01" value="${p.custo || 0}"></div><div class="form-group"><label>Validade</label><input id="lot-expiry" type="date"></div></div>
     <div class="form-group"><label>Justificativa *</label><input id="lot-reason" minlength="5" maxlength="300" value="Entrada de mercadoria"></div>
-    <div class="modal-actions"><button class="btn btn-ghost" data-action="close-modal">Cancelar</button><button class="btn btn-primary" data-action="peca-lote-salvar" data-id="${id}">Receber lote</button></div>`);
+    <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancelar</button><button type="button" class="btn btn-primary" data-action="peca-lote-salvar" data-id="${id}">Receber lote</button></div>`);
 }
 
-async function salvarLote(id) {
-  const payload = {
-    codigo: document.getElementById('lot-code')?.value || '',
-    localizacao: document.getElementById('lot-location')?.value || '',
-    quantidade: parseInt(document.getElementById('lot-quantity')?.value || 0),
-    custo_unitario: parseFloat(document.getElementById('lot-cost')?.value || 0),
-    validade: document.getElementById('lot-expiry')?.value || '',
-    justificativa: document.getElementById('lot-reason')?.value || '',
-  };
-  const result = await apiFetch('POST', `/api/pecas/${id}/lotes`, payload);
-  if (result) location.reload();
+async function salvarLote(id, triggerBtn = null) {
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const payload = {
+      codigo: document.getElementById('lot-code')?.value || '',
+      localizacao: document.getElementById('lot-location')?.value || '',
+      quantidade: parseInt(document.getElementById('lot-quantity')?.value || 0, 10),
+      custo_unitario: parseFloat(document.getElementById('lot-cost')?.value || 0),
+      validade: document.getElementById('lot-expiry')?.value || '',
+      justificativa: document.getElementById('lot-reason')?.value || '',
+    };
+    const result = await apiFetch('POST', `/api/pecas/${id}/lotes`, payload);
+    if (result) location.reload();
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
 }
 
 document.addEventListener('click', (e) => {
@@ -124,12 +129,21 @@ document.addEventListener('click', (e) => {
   const action = el.getAttribute('data-action');
   if (action === 'peca-nova') return abrirModalNovaPeca();
   if (action === 'peca-movimentar') {
-    const id = parseInt(el.getAttribute('data-id'));
+    const id = parseInt(el.getAttribute('data-id'), 10);
     if (id) return abrirModalMovimentacao(id);
   }
-  if (action === 'peca-editar') return abrirModalEditarPeca(parseInt(el.getAttribute('data-id')));
-  if (action === 'peca-lote') return abrirModalLote(parseInt(el.getAttribute('data-id')));
-  if (action === 'peca-lote-salvar') return salvarLote(parseInt(el.getAttribute('data-id')));
+  if (action === 'peca-editar') {
+    const id = parseInt(el.getAttribute('data-id'), 10);
+    if (id) return abrirModalEditarPeca(id);
+  }
+  if (action === 'peca-lote') {
+    const id = parseInt(el.getAttribute('data-id'), 10);
+    if (id) return abrirModalLote(id);
+  }
+  if (action === 'peca-lote-salvar') {
+    const id = parseInt(el.getAttribute('data-id'), 10);
+    if (id) return salvarLote(id, el);
+  }
 });
 
 document.addEventListener('DOMContentLoaded', () => {

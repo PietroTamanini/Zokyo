@@ -1,0 +1,23 @@
+[Unit]
+Description=Fetch and deploy the Zokyo prod branch
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=tamanini
+Group=tamanini
+WorkingDirectory=/home/tamanini/sites/Zokyo
+Environment=HOME=/home/tamanini
+ExecStart=/usr/local/lib/zokyo/pull-prod.sh
+UMask=0027
+TimeoutStartSec=35min
+ProtectSystem=strict
+ReadWritePaths=/home/tamanini/sites/Zokyo
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

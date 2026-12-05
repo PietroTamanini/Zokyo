@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block title %}{{ 'Coleta rápida' if coleta else ('Editar OS #%04d' % os.id if os else 'Nova ordem de serviço') }} - Zokyo{% endblock %}
 {% block breadcrumb %}{{ 'Coleta rápida' if coleta else ('Editar OS #%04d' % os.id if os else 'Nova ordem de serviço') }}{% endblock %}
 {% block topbar_action %}<a href="{{ url_for('pages.os_lista') }}" class="btn btn-ghost btn-sm">Voltar para OS</a>{% endblock %}
@@ -17,7 +17,7 @@
   </div>
 </div>
 
-<div class="flow-guide mb20" aria-label="Passos da ordem de serviço">
+<div class="flow-guide mb20" role="note" aria-label="Passos da ordem de serviço">
   <div><strong>Preencha nesta ordem:</strong> cliente, equipamento, defeito informado, prazo e valor. Depois salve a OS; se precisar, adicione peças na edição.</div>
 </div>
 
@@ -37,11 +37,11 @@
 <input type="hidden" name="opening_duration_seconds" id="opening-duration-seconds" value="">
 
 <div class="os-fastbar" data-fastbar>
-  <div class="fastbar-meter" aria-label="Progresso da abertura">
-    <button type="button" class="fastbar-step" data-fast-step="cliente" data-target="#os-step-cliente">Cliente</button>
-    <button type="button" class="fastbar-step" data-fast-step="equipamento" data-target="#os-step-equipamento">Equipamento</button>
-    <button type="button" class="fastbar-step" data-fast-step="defeito" data-target="#os-step-defeito">Defeito</button>
-    <button type="button" class="fastbar-step" data-fast-step="valor" data-target="#os-step-valores">Valor</button>
+  <div class="fastbar-meter" role="group" aria-label="Progresso da abertura">
+    <button type="button" class="fastbar-step" data-fast-step="cliente" data-target="#os-step-cliente" aria-controls="os-step-cliente">Cliente</button>
+    <button type="button" class="fastbar-step" data-fast-step="equipamento" data-target="#os-step-equipamento" aria-controls="os-step-equipamento">Equipamento</button>
+    <button type="button" class="fastbar-step" data-fast-step="defeito" data-target="#os-step-defeito" aria-controls="os-step-defeito">Defeito</button>
+    <button type="button" class="fastbar-step" data-fast-step="valor" data-target="#os-step-valores" aria-controls="os-step-valores">Valor</button>
   </div>
   <div class="fastbar-side">
     <span class="fastbar-time" id="fastbar-time">0s</span>
@@ -129,7 +129,7 @@
           <div class="form-group form-group-compact">
             <label class="label-amber">1. Defeito informado pelo cliente <span class="req">*</span></label>
             <textarea name="defeito_alegado" rows="4" required placeholder="Escreva exatamente o que o cliente contou." class="{{ 'input-error' if fe.get('defeito_alegado') }}">{{ fd.get('defeito_alegado', os.defeito_alegado if os else '') }}</textarea>
-            <div id="defect-suggestions" class="defect-suggestions" aria-label="Sugestoes rapidas de defeito"></div>
+            <div id="defect-suggestions" class="defect-suggestions" role="group" aria-label="Sugestões rápidas de defeito"></div>
           </div>
           <div class="form-group form-group-compact">
             <label class="label-sky">2. Defeito encontrado</label>
@@ -369,5 +369,5 @@ const PECAS_DATA = [
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261129-1') }}"></script>
 {% endblock %}

@@ -1,4 +1,6 @@
 """API de cliente autenticada por token de portal."""
+import hmac
+
 from flask import Blueprint, current_app, g, jsonify, make_response, request
 from sqlalchemy.exc import IntegrityError
 
@@ -9,7 +11,7 @@ from app.services.client_portal import client_access_context, create_client_orde
 from app.services.client_portal import client_orders as _orders_for_client
 from app.services.client_portal import client_transactions as _transactions_for_client
 from app.services.portal import buscar_token_portal
-from app.utils.blind_index import blind_index
+from app.utils.blind_index import blind_index, blind_index_key
 from app.utils.rate_limit import rate_limit_route
 from app.utils.sanitizers import sanitize_text
 from app.utils.validators import validar_cnpj, validar_cpf
@@ -144,13 +146,20 @@ def _public_origin_allowed(origin):
 
 def _public_json(payload, status=200):
     response = make_response(jsonify(payload), status)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@client_api_bp.after_request
+def apply_public_lookup_cors(response):
+    if request.endpoint != "client_api.consulta_os_publica":
+        return response
+    response.vary.add("Origin")
     origin = _public_origin_allowed(request.headers.get("Origin", ""))
     if origin:
         response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Vary"] = "Origin"
         response.headers["Access-Control-Allow-Headers"] = "Content-Type"
         response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -234,19 +243,6 @@ def _public_organization_id(data):
 def _public_os_payload(os_obj, include_tracking_details=True):
     cfg = Configuracao.get(os_obj.organization_id)
     equipamento = " ".join(part for part in [os_obj.tipo_aparelho, os_obj.marca, os_obj.modelo] if part) or "Equipamento"
-    timeline = [
-        {
-            "status_anterior": item.status_anterior,
-            "status_novo": item.status_novo,
-            "criado_em": item.criado_em.isoformat() if item.criado_em else None,
-        }
-        for item in (
-            OSHistorico.query
-            .filter_by(os_id=os_obj.id, organization_id=os_obj.organization_id)
-            .order_by(OSHistorico.criado_em.asc())
-            .all()
-        )
-    ]
     payload = {
         "numero": os_obj.codigo_os,
         "status": os_obj.status,
@@ -257,9 +253,22 @@ def _public_os_payload(os_obj, include_tracking_details=True):
         "previsao": os_obj.data_prev.isoformat() if os_obj.data_prev else None,
         "saida": os_obj.data_saida.isoformat() if os_obj.data_saida else None,
         "atualizado_em": os_obj.atualizado_em.isoformat() if os_obj.atualizado_em else None,
-        "garantia_dias": os_obj.garantia_dias or 90,
+        "garantia_dias": os_obj.garantia_dias if os_obj.garantia_dias is not None else 90,
     }
     if include_tracking_details:
+        timeline = [
+            {
+                "status_anterior": item.status_anterior,
+                "status_novo": item.status_novo,
+                "criado_em": item.criado_em.isoformat() if item.criado_em else None,
+            }
+            for item in (
+                OSHistorico.query
+                .filter_by(os_id=os_obj.id, organization_id=os_obj.organization_id)
+                .order_by(OSHistorico.criado_em.asc())
+                .all()
+            )
+        ]
         payload.update({
             "status_visual": status_visual(os_obj.status),
             "orcamento_status": os_obj.orcamento_status,
@@ -270,13 +279,13 @@ def _public_os_payload(os_obj, include_tracking_details=True):
 
 def _documento_rate_limit_key(documento: str, ip: str) -> str:
     """Chave de rate limit secundária por documento (hash) para impedir enumeração."""
-    from hashlib import sha256
-    digest = sha256(f"{documento}:{ip}".encode("utf-8")).hexdigest()[:24]
+    material = f"public-os-consulta:v1:{documento}:{ip}".encode("utf-8")
+    digest = hmac.new(blind_index_key(), material, "sha256").hexdigest()[:24]
     return f"public-os-consulta:doc:{digest}"
 
 
 @client_api_bp.route("/api/public/os-consulta", methods=["POST", "OPTIONS"])
-@rate_limit_route(max_hits=40, window_seconds=300)
+@rate_limit_route(max_hits=40, window_seconds=300, methods={"POST"})
 def consulta_os_publica():
     if request.method == "OPTIONS":
         return _public_json({}, 204)

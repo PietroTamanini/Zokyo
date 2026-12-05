@@ -15,6 +15,42 @@ def make_app():
     return app
 
 
+def test_explicit_http_500_keeps_generic_response():
+    from flask import abort
+
+    app = make_app()
+    app.add_url_rule("/explicit-error", "explicit_error", lambda: abort(500))
+    with app.app_context():
+        db.create_all()
+    client = app.test_client()
+    _seed_admin_and_login(app, client)
+    response = client.get("/explicit-error", headers={"Accept": "application/json"})
+    assert response.status_code == 500
+    assert response.json["erro"] == "Erro interno do servidor."
+
+
+def test_unhandled_error_logs_endpoint_without_url_token(monkeypatch, caplog, capsys):
+    app = make_app()
+    app.config["PROPAGATE_EXCEPTIONS"] = False
+    with app.app_context():
+        db.create_all()
+
+    def fail(_token, **_kwargs):
+        raise RuntimeError("Falha simulada")
+
+    monkeypatch.setattr("app.routes.auth.localizar_token", fail)
+    app.logger.addHandler(caplog.handler)
+    try:
+        response = app.test_client().get("/redefinir-senha/token-ficticio-privado")
+    finally:
+        app.logger.removeHandler(caplog.handler)
+    assert response.status_code == 500
+    assert "auth.redefinir_senha [GET]" in caplog.text
+    assert caplog.text.count("RuntimeError: Falha simulada") == 1
+    assert "token-ficticio-privado" not in caplog.text
+    assert f"request_id={response.headers['X-Request-ID']}" in capsys.readouterr().err
+
+
 def _seed_admin_and_login(app, client):
     with app.app_context():
         org = Organization(id=1, nome="Erros", slug="erros")
@@ -61,9 +97,52 @@ def test_metricas_exigem_autorizacao_e_exportam_prometheus():
         db.create_all()
     client = app.test_client()
     assert client.get("/metrics").status_code == 403
+    assert client.get("/metrics", headers={"Authorization": "metrics-secret"}).status_code == 403
+    assert client.get("/metrics", headers={"Authorization": "Basic metrics-secret"}).status_code == 403
+    assert client.get("/metrics", headers={"Authorization": "Bearer métrica"}).status_code == 403
+    assert client.get("/metrics", headers={"Authorization": "bearer metrics-secret"}).status_code == 200
     response = client.get("/metrics", headers={"Authorization": "Bearer metrics-secret"})
     assert response.status_code == 200
     assert b"zokyo_http_requests_total" in response.data
+    assert response.cache_control.no_store
+
+
+def test_falha_na_coleta_de_metricas_preserva_detalhes_internos(monkeypatch, caplog):
+    from app.utils import operational_metrics
+
+    app = make_app()
+    app.config["METRICS_TOKEN"] = "metrics-secret"
+
+    def fail():
+        raise RuntimeError("segredo-ficticio-do-coletor")
+
+    monkeypatch.setattr(operational_metrics, "collect_operational_metrics", fail)
+    app.logger.addHandler(caplog.handler)
+    try:
+        response = app.test_client().get("/metrics", headers={"Authorization": "Bearer metrics-secret"})
+    finally:
+        app.logger.removeHandler(caplog.handler)
+    assert response.status_code == 503
+    assert response.cache_control.no_store
+    assert "RuntimeError" in caplog.text
+    assert "segredo-ficticio-do-coletor" not in caplog.text
+    assert b"segredo-ficticio-do-coletor" not in response.data
+
+
+def test_metricas_globais_exigem_administrador_da_plataforma():
+    app = make_app()
+    app.config["METRICS_TOKEN"] = None
+    with app.app_context():
+        db.create_all()
+    client = app.test_client()
+    _seed_admin_and_login(app, client)
+    assert client.get("/metrics").status_code == 403
+    with app.app_context():
+        user = Usuario.query.one()
+        user.organization_id = None
+        user.is_platform_admin = True
+        db.session.commit()
+    assert client.get("/metrics").status_code == 200
 
 
 def test_readyz_verifica_banco():
@@ -72,26 +151,38 @@ def test_readyz_verifica_banco():
         db.drop_all()
         db.create_all()
 
-    response = app.test_client().get("/readyz")
+    client = app.test_client()
+    response = client.get("/readyz")
 
     assert response.status_code == 200
     assert response.get_json()["database"] == "ok"
+    liveness = client.get("/healthz")
+    assert liveness.status_code == 200
+    for probe in (response, liveness):
+        assert probe.cache_control.no_store and probe.cache_control.private
 
 
-def test_readyz_reporta_falha_do_banco(monkeypatch):
+def test_readyz_reporta_falha_do_banco(monkeypatch, caplog):
     app = make_app()
     with app.app_context():
         db.drop_all()
         db.create_all()
 
     def raise_db_error(*_args, **_kwargs):
-        raise RuntimeError("db fora")
+        raise RuntimeError("detalhe-interno-ficticio")
 
     monkeypatch.setattr(db.session, "execute", raise_db_error)
-    response = app.test_client().get("/readyz")
+    app.logger.addHandler(caplog.handler)
+    try:
+        response = app.test_client().get("/readyz")
+    finally:
+        app.logger.removeHandler(caplog.handler)
 
     assert response.status_code == 503
     assert response.get_json()["database"] == "error"
+    assert response.cache_control.no_store
+    assert "Readiness falhou: RuntimeError" in caplog.text
+    assert "detalhe-interno-ficticio" not in caplog.text
 
 
 def test_operations_status_lista_heartbeats_alertas_e_notificacoes():
@@ -127,6 +218,16 @@ def test_operations_status_lista_heartbeats_alertas_e_notificacoes():
 
     response = client.get("/api/operations/status")
 
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload == {"heartbeats": [], "alerts": [], "failed_notifications": 1}
+
+    with app.app_context():
+        user = db.session.get(Usuario, user_id)
+        user.organization_id = None
+        user.is_platform_admin = True
+        db.session.commit()
+    response = client.get("/api/operations/status")
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["heartbeats"][0]["job"] == "backup"

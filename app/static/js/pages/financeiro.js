@@ -1,10 +1,26 @@
 const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
+function escapeAttr(value) {
+  return String(value || '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function hojeLocalISO(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function abrirModalNovaTransacao() {
-  const hoje = new Date().toISOString().split('T')[0];
+  const hoje = hojeLocalISO();
   openModal('Receber ou pagar', `
     <form method="POST" action="/financeiro/nova">
-      <input type="hidden" name="_csrf_token" value="${CSRF}">
+      <input type="hidden" name="_csrf_token" value="${escapeAttr(CSRF)}">
       <div class="form-row fr2">
         <div class="form-group"><label>Tipo *</label>
           <select name="tipo">
@@ -26,7 +42,7 @@ function abrirModalNovaTransacao() {
       </div>
       <div class="form-group"><label>Descrição *</label><input type="text" name="descricao" required autofocus placeholder="Ex: Reparo notebook Dell"></div>
       <div class="form-row fr2">
-        <div class="form-group"><label>Valor (R$) *</label><input type="number" name="valor" step="0.01" min="0" required></div>
+        <div class="form-group"><label>Valor (R$) *</label><input type="number" name="valor" step="0.01" min="0" inputmode="decimal" required></div>
         <div class="form-group"><label>Vencimento</label><input type="date" name="data_vencimento" value="${hoje}"></div>
       </div>
       <div class="form-row fr2">

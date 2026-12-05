@@ -1,6 +1,9 @@
 import csv
 from datetime import datetime, timedelta, timezone
 from io import StringIO
+from types import SimpleNamespace
+
+from sqlalchemy.orm import Query
 
 from app import create_app
 from app.extensions import db
@@ -149,6 +152,106 @@ def test_comparativo_fornecedores_usa_ultima_entrada_e_isola_tenant():
     assert "Nenhuma entrada com fornecedor" in empty.get_data(as_text=True)
 
 
+def test_agendamento_exige_permissao_de_exportacao_no_cadastro_e_no_envio():
+    app, finance_id, _ = make_app()
+    client = app.test_client()
+    login(client, finance_id, "financeiro")
+    with client.session_transaction() as current:
+        current["_csrf_token"] = "report-csrf"
+    form = {
+        "_csrf_token": "report-csrf", "nome": "Resumo", "frequencia": "daily",
+        "destinatario": "gestor@example.com",
+    }
+    assert client.post("/relatorios/salvos", data=form).status_code == 302
+    with app.app_context():
+        report = SavedReport.query.one()
+        report.next_run_at = datetime.now(timezone.utc)
+        db.session.get(Usuario, finance_id).permissoes_negadas = ["relatorios.export"]
+        db.session.commit()
+        assert process_scheduled_reports() == 0
+        assert not report.active
+        assert Notification.query.filter_by(event_type="scheduled_report").count() == 0
+    assert client.post("/relatorios/salvos", data=form).status_code == 403
+    assert client.post("/relatorios/salvos", data={**form, "frequencia": ""}).status_code == 302
+
+
+def test_relatorio_na_fila_revalida_autorizacao_antes_de_enviar(monkeypatch):
+    from app.services import notifications
+
+    app, finance_id, _ = make_app()
+    sent = []
+    monkeypatch.setattr(notifications, "send_email", lambda *args: sent.append(args) or {"sucesso": True})
+    with app.app_context():
+        report = SavedReport(
+            organization_id=1, user_id=finance_id, name="Resumo",
+            filters={"inicio": "2025-02-01", "fim": "2025-02-28"},
+            frequency="daily", recipient="gestor@example.com", next_run_at=datetime.now(timezone.utc),
+        )
+        db.session.add(report)
+        db.session.add(Transacao(
+            organization_id=1, tipo="receita", valor=25, status="pago",
+            criado_em=datetime(2025, 2, 28, 23, 59),
+        ))
+        db.session.add(Transacao(
+            organization_id=1, tipo="despesa", valor=7, status="pago",
+            criado_em=datetime(2025, 2, 1),
+        ))
+        db.session.commit()
+        assert process_scheduled_reports() == 1
+        queued = Notification.query.filter_by(event_type="scheduled_report").one()
+        assert "01/02/2025 a 28/02/2025" in queued.payload["message"]
+        assert "Receitas pagas: R$ 25.00" in queued.payload["message"]
+        assert "Despesas pagas: R$ 7.00" in queued.payload["message"]
+        assert "Saldo: R$ 18.00" in queued.payload["message"]
+        assert "Ordens: 0" in queued.payload["message"]
+        assert notifications.process_notification(queued.id).status == "sent"
+        revoked, created = notifications.enqueue_email(
+            1, report.recipient, "Resumo", "Conteúdo", "scheduled_report",
+            f"scheduled-report-{report.id}-2026-01-01",
+        )
+        assert created
+        db.session.get(Usuario, finance_id).permissoes_negadas = ["relatorios.export"]
+        db.session.commit()
+        assert notifications.process_notification(revoked.id).status == "superseded"
+        assert len(sent) == 1
+
+
+def test_agendador_ignora_empresa_inativa_ate_reativacao():
+    app, finance_id, _ = make_app()
+    with app.app_context():
+        company = db.session.get(Organization, 1)
+        company.ativo = False
+        report = SavedReport(
+            organization_id=1, user_id=finance_id, name="Resumo", filters={},
+            frequency="daily", recipient="gestor@example.com",
+            next_run_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        )
+        db.session.add(report)
+        db.session.commit()
+        assert process_scheduled_reports() == 0
+        assert report.active and report.last_run_at is None
+        assert Notification.query.filter_by(event_type="scheduled_report").count() == 0
+        company.ativo = True
+        db.session.commit()
+        assert process_scheduled_reports() == 1
+
+
+def test_agendador_ignora_relatorio_que_deixou_de_ser_elegivel_antes_do_lock(monkeypatch):
+    app, finance_id, _ = make_app()
+    with app.app_context():
+        db.session.add(SavedReport(
+            organization_id=1, user_id=finance_id, name="Resumo", filters={},
+            frequency="daily", recipient="gestor@example.com",
+            next_run_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        ))
+        db.session.commit()
+        monkeypatch.setattr(Query, "with_for_update", lambda self: SimpleNamespace(
+            populate_existing=lambda: SimpleNamespace(first=lambda: None),
+        ))
+        assert process_scheduled_reports() == 0
+        assert Notification.query.filter_by(event_type="scheduled_report").count() == 0
+
+
 def test_filtro_salvo_e_relatorio_agendado_entram_na_fila():
     app, finance_id, _ = make_app()
     client = app.test_client()
@@ -169,6 +272,11 @@ def test_filtro_salvo_e_relatorio_agendado_entram_na_fila():
         notification = Notification.query.filter_by(event_type="scheduled_report").one()
         assert notification.recipient == "gestor@example.com"
         assert report.last_run_at is not None
+        report.next_run_at = datetime.now(timezone.utc)
+        db.session.commit()
+        assert process_scheduled_reports() == 0
+        assert report.next_run_at > report.last_run_at
+        assert Notification.query.filter_by(event_type="scheduled_report").count() == 1
 
     invalid_name = client.post("/relatorios/salvos", data={
         "_csrf_token": "report-csrf", "nome": "", "frequencia": "daily", "destinatario": "gestor@example.com",

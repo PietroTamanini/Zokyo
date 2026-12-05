@@ -1,4 +1,6 @@
-﻿.empty { text-align: center; padding: 56px 20px; color: var(--text-3); }
+.empty,
+.empty-state { text-align: center; padding: 36px 20px; color: var(--text-3); font-size: 13px; border: 1px dashed var(--border2); border-radius: 8px; background: var(--surface2); }
+.empty { padding: 56px 20px; border: 0; background: transparent; }
 .empty-icon { font-size: 42px; margin-bottom: 14px; opacity: 0.4; }
 .empty-title { font-size: 18px; font-weight: 700; color: var(--text-2); margin-bottom: 6px; }
 

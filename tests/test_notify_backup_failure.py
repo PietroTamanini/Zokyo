@@ -8,6 +8,20 @@ import pytest
 from scripts import notify_backup_failure
 
 
+def test_cli_omits_smtp_error_details(monkeypatch, capsys):
+    def fail(*args, **kwargs):
+        raise notify_backup_failure.smtplib.SMTPAuthenticationError(535, b"private-server-detail")
+
+    monkeypatch.setattr(notify_backup_failure, "send_backup_failure_alert", fail)
+    monkeypatch.setattr(sys, "argv", ["notify_backup_failure.py", "--env-file", "private.env"])
+    with pytest.raises(SystemExit) as exc:
+        notify_backup_failure.main()
+    assert exc.value.code == 1
+    error = capsys.readouterr().err
+    assert "SMTPAuthenticationError" in error
+    assert "private-server-detail" not in error
+
+
 class FakeSMTP:
     def __init__(self, host, port, timeout):
         self.host = host

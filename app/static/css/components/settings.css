@@ -80,7 +80,7 @@
 }
 
 .setup-num {
-  color: var(--step-color, var(--blue));
+  color: var(--step-color, var(--blue-text));
   font-size: 28px;
   font-weight: 900;
   margin-bottom: 8px;

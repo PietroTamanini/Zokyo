@@ -24,3 +24,14 @@ Banco cplus/
 .agents/
 instance/
 .coverage.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.db
+**/*.sqlite3
+**/*.fdb
+**/*.FDB
+**/*.sql
+**/*.sql.gz
+**/*.log

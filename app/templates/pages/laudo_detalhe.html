@@ -49,18 +49,18 @@
       <div class="card-body parts-body">
         {% for label, value in [
           ('Defeito relatado', laudo.defeito_relatado),
-          ('Inspecao visual', laudo.inspecao_visual),
+          ('Inspeção visual', laudo.inspecao_visual),
           ('Testes realizados', laudo.testes_realizados),
-          ('Instrumentos e metodos', laudo.instrumentos_metodos),
-          ('Medicoes', laudo.medicoes),
+          ('Instrumentos e métodos', laudo.instrumentos_metodos),
+          ('Medições', laudo.medicoes),
           ('Diagnóstico técnico', laudo.diagnostico_tecnico),
-          ('Causa provavel', laudo.causa_provavel),
+          ('Causa provável', laudo.causa_provavel),
           ('Serviços realizados', laudo.servicos_realizados),
           ('Peças utilizadas', laudo.pecas_utilizadas),
           ('Conclusão técnica', laudo.conclusao_tecnica),
           ('Estado final', laudo.estado_final),
-          ('Recomendacoes', laudo.recomendacoes),
-          ('Riscos e limitacoes', laudo.riscos_limitacoes),
+          ('Recomendações', laudo.recomendacoes),
+          ('Riscos e limitações', laudo.riscos_limitacoes),
           ('Garantia', laudo.garantia),
           ('Observações', laudo.observacoes)
         ] %}
@@ -103,7 +103,7 @@
         {% endif %}
         <form method="POST" action="{{ url_for('laudos.cancelar', id=laudo.id) }}" data-confirm="Cancelar este laudo?">
           <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-          <textarea name="motivo" rows="3" placeholder="Justificativa obrigatoria"></textarea>
+          <textarea name="motivo" rows="3" placeholder="Justificativa obrigatória"></textarea>
           <button class="btn btn-danger btn-sm btn-full-start" type="submit">Cancelar com justificativa</button>
         </form>
       </div>

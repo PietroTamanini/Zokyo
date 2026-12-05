@@ -38,14 +38,16 @@ def verify_backup(backup: Path, metadata: Path) -> dict:
     if not backup.is_file() or not metadata.is_file():
         raise FileNotFoundError("Backup ou metadata sidecar nao encontrado.")
     payload = json.loads(metadata.read_text(encoding="utf-8"))
-    if payload.get("kind") != "database-backup":
+    if not isinstance(payload, dict) or payload.get("kind") != "database-backup":
         raise ValueError("Metadata nao pertence a um backup de banco Zokyo.")
     if payload.get("output_file") != backup.name:
         raise ValueError("Metadata aponta para outro arquivo de backup.")
     if payload.get("output_size_bytes") != backup.stat().st_size:
         raise ValueError("Tamanho do backup diverge do metadata.")
     expected = payload.get("output_sha256")
-    if not expected or not secrets_compare(expected, sha256_file(backup)):
+    if not isinstance(expected, str) or len(expected) != 64 or not expected.isascii():
+        raise ValueError("SHA-256 do backup invalido.")
+    if not secrets_compare(expected, sha256_file(backup)):
         raise ValueError("SHA-256 do backup invalido.")
     return payload
 

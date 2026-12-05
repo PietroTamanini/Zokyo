@@ -289,6 +289,7 @@
                 {% if h.status_anterior %}
                   <span class="txt-faint">{{ status_map.get(h.status_anterior, h.status_anterior) }}</span>
                   &gt; <strong>{{ status_map.get(h.status_novo, h.status_novo) }}</strong>
+                  {% if h.justificativa %}<p class="muted-sm">{{ h.justificativa }}</p>{% endif %}
                 {% else %}
                   OS criada · <strong>{{ status_map.get(h.status_novo, h.status_novo) }}</strong>
                 {% endif %}
@@ -563,10 +564,16 @@ function limparAssinatura() {
 
 async function salvarAssinatura() {
   if (!signatureCanvas) return;
-  const blob = await new Promise(resolve => signatureCanvas.toBlob(resolve, 'image/png'));
-  const form = new FormData(); form.append('assinatura', blob, 'assinatura.png'); form.append('signatario', document.getElementById('signature-name')?.value || '');
-  const response = await fetch(`/api/os/${OS_DATA.id}/assinatura`, {method:'POST', credentials:'include', headers:{'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || ''}, body:form});
-  if (response.ok) location.reload(); else { const data=await response.json(); showToast(data.erro || 'Falha ao registrar assinatura','red'); }
+  try {
+    const blob = await new Promise(resolve => signatureCanvas.toBlob(resolve, 'image/png'));
+    if (!blob) { showToast('Não foi possível capturar a assinatura.', 'red'); return; }
+    const form = new FormData(); form.append('assinatura', blob, 'assinatura.png'); form.append('signatario', document.getElementById('signature-name')?.value || '');
+    const response = await fetch(`/api/os/${OS_DATA.id}/assinatura`, {method:'POST', credentials:'include', headers:{'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || ''}, body:form});
+    if (response.ok) location.reload();
+    else { const data = await response.json().catch(() => ({})); showToast(data.erro || 'Falha ao registrar assinatura.', 'red'); }
+  } catch {
+    showToast('Erro de conexão ao registrar assinatura.', 'red');
+  }
 }
 
 document.addEventListener('click', (e) => {
@@ -594,5 +601,5 @@ document.addEventListener('change', (e) => {
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_detalhe.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_detalhe.js', v='20261129-1') }}"></script>
 {% endblock %}

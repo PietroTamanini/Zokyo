@@ -1,13 +1,15 @@
 """Upload e leitura segura de sites estaticos publicados por tenant."""
 from __future__ import annotations
 
+import ntpath
 import shutil
 import stat
 import tempfile
 import uuid
 import zipfile
+import zlib
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from flask import current_app, send_from_directory
 
@@ -17,6 +19,12 @@ from app.models import TenantSite
 
 class SiteBundleError(ValueError):
     pass
+
+
+def _is_reserved_name(name: str) -> bool:
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(name)
+    return PureWindowsPath(name).is_reserved()
 
 
 def _root() -> Path:
@@ -33,10 +41,19 @@ def _safe_member(name: str) -> str:
         raise SiteBundleError("O ZIP possui um caminho de arquivo inválido.")
     if len(normalized.encode("utf-8")) > 1024 or any(len(part.encode("utf-8")) > 255 for part in path.parts):
         raise SiteBundleError("O ZIP possui um caminho de arquivo extenso demais.")
+    if any(
+        part.endswith((" ", "."))
+        or _is_reserved_name(part)
+        or any(ord(char) < 32 or char in '<>:"|?*' for char in part)
+        for part in path.parts
+    ):
+        raise SiteBundleError("O ZIP possui um nome de arquivo invalido.")
     if any(part in {".git", "__pycache__"} or part.startswith(".") for part in path.parts):
         raise SiteBundleError("O ZIP não pode conter arquivos ocultos ou .git.")
-    if path.name.lower() in {".env", "id_rsa", "id_rsa.pub"}:
-        raise SiteBundleError("O ZIP não pode conter arquivos de ambiente ou chaves.")
+    if path.name.lower().removesuffix(".pub") in {"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"} or path.suffix.lower() in {
+        ".pem", ".key", ".p12", ".pfx", ".sql", ".db", ".sqlite", ".sqlite3", ".fdb",
+    }:
+        raise SiteBundleError("O ZIP não pode conter chaves, bancos ou dumps de dados.")
     return "/".join(path.parts)
 
 
@@ -61,19 +78,28 @@ def publish_bundle(site: TenantSite, uploaded_file) -> dict:
     temp_dir = Path(tempfile.mkdtemp(prefix=f".{version}-", dir=tenant_root))
 
     try:
+        uploaded_file.stream.seek(0, 2)
+        if uploaded_file.stream.tell() > max_bytes + 1024 * 1024:
+            raise SiteBundleError("O arquivo ZIP excede o limite de upload.")
         uploaded_file.stream.seek(0)
         with zipfile.ZipFile(uploaded_file.stream) as archive:
-            members = [item for item in archive.infolist() if not item.is_dir()]
-            if len(members) > max_files:
-                raise SiteBundleError(f"O site excede o limite de {max_files} arquivos.")
+            entries = archive.infolist()
+            if len(entries) > max_files:
+                raise SiteBundleError(f"O site excede o limite de {max_files} entradas no ZIP.")
+            members = [item for item in entries if not item.is_dir()]
             total_size = sum(item.file_size for item in members)
             if total_size > max_bytes:
                 raise SiteBundleError(f"O site excede o limite de {max_bytes // (1024 * 1024)} MB.")
-            names = [_safe_member(item.filename) for item in members]
-            if any(_is_symlink(item) for item in members):
+            if any(_is_symlink(item) for item in entries):
                 raise SiteBundleError("O ZIP não pode conter links simbólicos.")
-            if len(set(names)) != len(names):
+            entries = [item for item in entries if not (item.is_dir() and item.orig_filename == "./")]
+            validated = [_safe_member(item.orig_filename) for item in entries]
+            if len({name.casefold() for name in validated}) != len(validated):
                 raise SiteBundleError("O ZIP possui caminhos de arquivo duplicados.")
+            names = [name for item, name in zip(entries, validated) if not item.is_dir()]
+            file_paths = {PurePosixPath(name.casefold()) for name in names}
+            if any(parent in file_paths for name in validated for parent in PurePosixPath(name.casefold()).parents):
+                raise SiteBundleError("O ZIP usa o mesmo caminho para arquivo e pasta.")
             entrypoint = next((name for name in names if name.lower() == "index.html"), None)
             if not entrypoint:
                 # Aceita ZIP contendo uma pasta raiz (ex.: site/dist/index.html).
@@ -109,7 +135,7 @@ def publish_bundle(site: TenantSite, uploaded_file) -> dict:
             shutil.rmtree(temp_dir, ignore_errors=True)
         if final_dir.exists():
             shutil.rmtree(final_dir, ignore_errors=True)
-        if isinstance(exc, (zipfile.BadZipFile, RuntimeError, NotImplementedError)):
+        if isinstance(exc, (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError)):
             raise SiteBundleError("O ZIP é inválido, cifrado ou usa compressão não suportada.") from exc
         raise
 

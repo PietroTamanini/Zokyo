@@ -59,7 +59,7 @@ def test_parts_ranking_counts_units_and_ignores_cross_tenant_associations(env):
         assert most_performed_services([order], 1) == [{"nome": "Mais utilizada", "quantidade": 8}]
         assert most_performed_services([]) == []
     html = client.get("/app").get_data(as_text=True)
-    assert "Mais utilizada — 8 unidade(s)" in html
+    assert '<span>Mais utilizada</span><strong>8 <small>unidades</small></strong>' in html
     assert "Segredo" not in html
 
 

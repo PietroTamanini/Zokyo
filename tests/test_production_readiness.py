@@ -58,6 +58,12 @@ def test_production_readiness_aprova_env_completo_em_modo_estrito():
     assert issues == []
 
 
+def test_production_readiness_rejeita_enderecos_smtp_invalidos():
+    for field in ("MAIL_FROM", "ALERT_EMAIL"):
+        for address in ("sem-dominio", "um@example.com, dois@example.com", "um@example.com\n"):
+            issues = check_production_readiness({**_production_env(), field: address})
+            assert any(issue.severity == "error" and issue.code == field for issue in issues)
+
 def test_production_readiness_aceita_whatsapp_manual_com_versao_graph_sem_credenciais():
     env = _production_env()
     env.pop("WHATSAPP_CLOUD_API_TOKEN")
@@ -97,6 +103,26 @@ def test_production_readiness_rejeita_arquivo_de_chave_ausente():
     issues = check_production_readiness(env, strict_integrations=True)
 
     assert "BACKUP_ENCRYPTION_KEY" in {issue.code for issue in issues}
+
+
+def test_production_readiness_relata_urls_malformadas_na_mesma_execucao():
+    env = {**_production_env(), "DATABASE_URL": "mysql://[invalido",
+           "PUBLIC_BASE_URL": "https://example.com:invalida", "REDIS_URL": "redis://[invalido"}
+    issues = check_production_readiness(env, strict_integrations=True)
+    errors = {issue.code for issue in issues if issue.severity == "error"}
+    assert {"DATABASE_URL", "PUBLIC_BASE_URL", "REDIS_URL"} <= errors
+
+
+def test_production_readiness_rejeita_credenciais_na_url_publica():
+    env = {**_production_env(), "PUBLIC_BASE_URL": "https://usuario@example.com"}
+    issues = check_production_readiness(env, strict_integrations=True)
+    assert any(issue.code == "PUBLIC_BASE_URL" and issue.severity == "error" for issue in issues)
+
+
+def test_production_readiness_rejeita_webhook_malformado():
+    for url in ("https://[malformado", "https://alerts.example.com:invalida", "https://alerts.example.com:0"):
+        env = {**_production_env(), "ALERT_WEBHOOK_URL": url}
+        assert any(issue.code == "ALERT_WEBHOOK_URL" for issue in check_production_readiness(env))
 
 
 def test_production_readiness_aceita_webhook_https_em_host_allowlisted():

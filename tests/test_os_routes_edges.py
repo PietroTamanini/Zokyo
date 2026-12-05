@@ -1,15 +1,19 @@
 import io
-from datetime import datetime
+from datetime import datetime, timedelta
+
+import pytest
 
 from app import create_app
 from app.extensions import db
 from app.models import (
     Cliente,
     EventoLog,
+    Notification,
     OrdemServico,
     OrderSignature,
     Organization,
     Peca,
+    PortalToken,
     ServiceChecklistTemplate,
     StockReservation,
     Transacao,
@@ -80,6 +84,73 @@ def _json(browser, method, path, payload=None):
     return browser.open(path, method=method, json=payload or {}, headers={"X-CSRFToken": "os-csrf"})
 
 
+@pytest.mark.parametrize("cancel_first", [False, True])
+def test_api_devolve_pecas_uma_vez_ao_excluir(tmp_path, cancel_first):
+    app, browser, ids = _make_client(tmp_path)
+    with app.app_context():
+        db.session.get(Peca, ids["part"]).quantidade = 1
+        db.session.execute(os_pecas.insert().values(
+            os_id=ids["order"], peca_id=ids["part"], quantidade=2, valor_unitario=50,
+        ))
+        db.session.commit()
+
+    url = f"/api/os/{ids['order']}"
+    if cancel_first:
+        for _ in range(2):
+            assert _json(browser, "PUT", url, {"status": "cancelado"}).status_code == 200
+            with app.app_context():
+                assert db.session.get(Peca, ids["part"]).quantidade == 3
+    assert _json(browser, "DELETE", url).status_code == 200
+    with app.app_context():
+        assert db.session.get(Peca, ids["part"]).quantidade == 3
+
+
+def test_api_valida_prazo_de_garantia_e_preserva_zero(tmp_path):
+    app, browser, ids = _make_client(tmp_path)
+    payload = {"cliente_id": ids["client"], "tipo_aparelho": "Notebook"}
+    for invalid in (-1, 1.5, True, 2_147_483_648):
+        assert _json(browser, "POST", "/api/os", {**payload, "garantia_dias": invalid}).status_code == 400
+        assert _json(browser, "PUT", f"/api/os/{ids['order']}", {"garantia_dias": invalid}).status_code == 400
+    response = _json(browser, "POST", "/api/os", {**payload, "garantia_dias": 0})
+    assert response.status_code == 201
+    assert response.json["garantia_dias"] == 0
+    with app.app_context():
+        order = db.session.get(OrdemServico, ids["order"])
+        order.data_saida = datetime.now()
+        order.garantia_dias = 2_147_483_647
+        assert order.em_garantia
+
+
+def test_assinatura_fica_inacessivel_quando_os_e_excluida(tmp_path):
+    from PIL import Image
+
+    app, browser, ids = _make_client(tmp_path)
+    path = f"/api/os/{ids['order']}/assinatura"
+
+    def upload():
+        image = io.BytesIO()
+        Image.new("RGB", (200, 80), "white").save(image, format="PNG")
+        image.seek(0)
+        return browser.post(path, data={
+            "_csrf_token": "os-csrf",
+            "signatario": "Cliente",
+            "assinatura": (image, "assinatura.png"),
+        })
+
+    assert upload().status_code == 201
+    assert browser.get(path).status_code == 200
+    with app.app_context():
+        order = db.session.get(OrdemServico, ids["order"])
+        order.deletado_em = datetime.now()
+        db.session.commit()
+    assert browser.get(path).status_code == 404
+    assert upload().status_code == 404
+    assert _json(browser, "PUT", f"/api/os/{ids['order']}/checklist", {"respostas": {}}).status_code == 404
+    assert _json(browser, "POST", f"/api/os/{ids['order']}/autorizacao", {
+        "aceito": True, "aceito_por": "Cliente",
+    }).status_code == 404
+
+
 def test_cross_tenant_os_part_link_is_rejected_without_stock_change(tmp_path):
     app, browser, ids = _make_client(tmp_path)
     with app.app_context():
@@ -120,6 +191,11 @@ def test_cross_tenant_os_part_link_is_rejected_without_stock_change(tmp_path):
         ).one()
         assert row.quantidade == 2
 
+    assert _json(browser, "DELETE", f"/api/v1/os/{order_id}").status_code == 200
+    with app.app_context():
+        assert db.session.get(OrdemServico, order_id).deletado_em is not None
+        assert db.session.get(Peca, ids["part"]).quantidade == 3
+
 
 def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(monkeypatch, tmp_path):
     app, browser, ids = _make_client(tmp_path)
@@ -145,7 +221,7 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     assert _json(browser, "POST", "/api/os", {"cliente_id": ids["client"], "tipo_aparelho": "Notebook"}).status_code == 403
     monkeypatch.setattr(os_routes, "assert_write_allowed", lambda _organization_id: None)
 
-    warranty = _json(browser, "POST", "/api/os", {
+    warranty_payload = {
         "cliente_id": ids["client"],
         "tipo_aparelho": "Notebook",
         "defeito_alegado": "Retorno garantia",
@@ -153,7 +229,25 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
         "status": "reparo",
         "data_entrada": "data ruim",
         "data_prev": datetime.now().isoformat(),
-    })
+    }
+    assert _json(browser, "POST", "/api/os", warranty_payload).status_code == 400
+    with app.app_context():
+        origin = db.session.get(OrdemServico, ids["order"])
+        origin.garantia_dias = 90
+        origin.data_saida = datetime.now() - timedelta(days=91)
+        db.session.commit()
+    assert _json(browser, "POST", "/api/os", warranty_payload).status_code == 400
+    with app.app_context():
+        origin = db.session.get(OrdemServico, ids["order"])
+        origin.data_saida = datetime.now()
+        origin.deletado_em = datetime.now()
+        db.session.commit()
+    assert _json(browser, "POST", "/api/os", warranty_payload).status_code == 400
+    with app.app_context():
+        origin = db.session.get(OrdemServico, ids["order"])
+        origin.deletado_em = None
+        db.session.commit()
+    warranty = _json(browser, "POST", "/api/os", warranty_payload)
     assert warranty.status_code == 201
     warranty_id = warranty.get_json()["id"]
     assert warranty.get_json()["checklist_snapshot"] == ["Fonte", "Cabo"]
@@ -210,8 +304,15 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
             status="pago",
         ))
         db.session.commit()
+    for invalid_reason in (["motivo"], "x" * 501):
+        response = _json(browser, "PUT", f"/api/os/{warranty_id}", {
+            "status": "entregue",
+            "justificativa": invalid_reason,
+        })
+        assert response.status_code == 400
     entregue = _json(browser, "PUT", f"/api/os/{warranty_id}", {
         "status": "entregue",
+        "justificativa": "Cliente retirou o equipamento.",
         "valor_servico": 100,
         "valor_pecas": 0,
         "desconto": 0,
@@ -219,6 +320,22 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     })
     assert entregue.status_code == 200
     assert entregue.get_json()["status"] == "entregue"
+    notes = f"/api/v1/os/{warranty_id}/anotacoes"
+    assert _json(browser, "POST", notes, {"anotacao": ["texto"]}).status_code == 400
+    assert _json(browser, "POST", notes, {"anotacao": "  "}).status_code == 400
+    for note in ("Cliente avisado.", "Equipamento retirado."):
+        assert _json(browser, "POST", notes, {"anotacao": note}).status_code == 200
+    details = browser.get(notes).get_json()
+    assert "Cliente avisado." in details["observacoes"]
+    assert "Equipamento retirado." in details["observacoes"]
+    history = details["items"]
+    delivery = next(event for event in history if event["status_novo"] == "entregue")
+    assert delivery["justificativa"] == "Cliente retirou o equipamento."
+    with app.app_context():
+        order = db.session.get(OrdemServico, warranty_id)
+        order.observacoes = "x" * 65_535
+        db.session.commit()
+    assert _json(browser, "POST", notes, {"anotacao": "Sem espaço"}).status_code == 400
 
     for payload in (
         {},
@@ -315,10 +432,29 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     monkeypatch.setattr("app.services.notifications.enviar_whatsapp", lambda numero, mensagem: {"sucesso": True, "numero": numero})
     assert _json(browser, "POST", f"/api/os/{ids['order']}/whatsapp").get_json()["sucesso"] is True
 
+    with app.app_context():
+        from app.services.portal import criar_link_portal
+
+        order = db.session.get(OrdemServico, warranty_id)
+        user = db.session.get(Usuario, ids["admin"])
+        criar_link_portal(order, user, "tracking")
+        criar_link_portal(order, user, "budget")
+        pending = Notification(
+            organization_id=1, os_id=warranty_id, channel="email",
+            recipient="cliente@example.test", event_type="os_status_pronto",
+            idempotency_key="cancel-on-delete", payload={},
+        )
+        db.session.add(pending)
+        db.session.commit()
+        notification_id = pending.id
     assert _json(browser, "DELETE", f"/api/os/{warranty_id}").status_code == 200
     assert browser.get(f"/api/os/{warranty_id}").status_code == 404
 
     with app.app_context():
+        assert db.session.get(Notification, notification_id).status == "superseded"
+        tokens = PortalToken.query.filter_by(os_id=warranty_id).all()
+        assert len(tokens) == 2
+        assert all(token.revogado_em is not None for token in tokens)
         events = EventoLog.query.filter_by(modulo="ordens_servico").order_by(EventoLog.id).all()
         operations = [event.operacao for event in events]
         assert any(operation == f"OS #{warranty_id} criada pela API" for operation in operations)

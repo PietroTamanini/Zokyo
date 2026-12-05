@@ -180,5 +180,14 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('external-db-type')?.addEventListener('change', updateExternalSourceFields);
+  document.getElementById('external-db-file')?.addEventListener('change', () => {
+    externalUploadPromise = null;
+    const pathInput = document.getElementById('external-db-path');
+    if (pathInput && pathInput.value.includes('/import_uploads/')) {
+      pathInput.value = '';
+    }
+    const commitBtn = document.getElementById('external-commit-btn');
+    if (commitBtn) commitBtn.disabled = true;
+  });
   updateExternalSourceFields();
 });

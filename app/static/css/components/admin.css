@@ -112,7 +112,7 @@ a.admin-status-row:hover { color: var(--blue-text); }
 .admin-dns-facts dt { color: var(--text-3); font-size: 12px; margin-bottom: 6px; }
 .admin-dns-facts dd { margin: 0; font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
 .admin-domains-table { min-width: 700px; }
-.admin-error-text { color: var(--red); max-width: 350px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; margin-top: 6px; }
+.admin-error-text { color: var(--red-text); max-width: 350px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; margin-top: 6px; }
 .users-toolbar-card {
   margin-bottom: 14px;
 }

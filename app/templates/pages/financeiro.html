@@ -12,7 +12,7 @@
   <div class="flex-gap"><a class="btn btn-outline" href="{{ url_for('transacoes.contabilidade_csv') }}">Exportar contabilidade</a><a class="btn btn-primary" href="{{ url_for('pages.financeiro_adicionar_alias') }}">Receber ou pagar</a></div>
 </div>
 
-<div class="flow-guide mb20" aria-label="Como usar esta tela">
+<div class="flow-guide mb20" role="note" aria-label="Como usar esta tela">
   <div><strong>Use esta tela para saber o que entrou, o que saiu e o que ainda falta pagar ou receber.</strong> Para registrar dinheiro novo, clique em Receber ou pagar.</div>
 </div>
 
@@ -96,7 +96,7 @@
   </div>
 </div>
 
-<div class="stats-grid mb20" aria-label="Resumo do período selecionado">
+<div class="stats-grid mb20" role="group" aria-label="Resumo do período selecionado">
   <div class="stat-card c-blue"><div class="stat-label">OS no período</div><div class="stat-value">{{ resumo_periodo.orders }}</div></div>
   <div class="stat-card c-green"><div class="stat-label">Faturado em OS</div><div class="stat-value stat-money">{{ resumo_periodo.billed|moeda }}</div></div>
   <div class="stat-card c-amber"><div class="stat-label">Falta receber</div><div class="stat-value stat-money">{{ resumo_periodo.outstanding|moeda }}</div></div>
@@ -212,6 +212,6 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/financeiro.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/financeiro.js', v='20261129-1') }}"></script>
 {% endblock %}
 

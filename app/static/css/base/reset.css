@@ -1,4 +1,4 @@
-﻿*,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
+*,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
 
 body {
   background: var(--bg);
@@ -10,6 +10,24 @@ body {
   display: flex;
   overflow-x: hidden;
   transition: background 0.25s, color 0.25s;
+}
+
+:where(a:any-link) {
+  color: var(--blue-text);
+}
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--blue-text);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ═══════════════════════════════════════

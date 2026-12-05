@@ -3,7 +3,7 @@
 import io
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from PIL import Image
@@ -113,56 +113,42 @@ def test_local_logo_is_limited_to_allowed_roots(setup, monkeypatch, kind):
     request.assert_not_called()
 
 
-@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.1", "224.0.0.1"])
-def test_external_logo_rejects_private_and_multicast_addresses(setup, monkeypatch, address):
+def test_warranty_and_order_pdf_use_uploaded_company_logo(setup):
+    app, cfg, order, _, images, root = setup
+    cfg.logo_url = "/logos-empresa/1/" + "a" * 64 + ".png"
+    logo = root / "instance/uploads/logos/1" / ("a" * 64 + ".png")
+    logo.parent.mkdir(parents=True)
+    logo.write_bytes(png())
+    order.organization_id = 1
+    order.codigo_os = "0001"
+    order.data_saida = None
+    order.garantia_dias = 0
+    assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
+    assert images
+    assert pdf_gen.gerar_pdf_garantia(order).startswith(b"%PDF")
+    logo.unlink()
+    images.clear()
+    assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
+    assert not images
+    assert app.instance_path == str(root / "instance")
+
+
+@pytest.mark.parametrize("url", [
+    "https://images.example.test/logo.png",
+    "https://127.0.0.1/logo.png",
+    "http://images.example.test/logo.png",
+])
+def test_pdf_ignores_remote_logos_without_network_io(setup, monkeypatch, url):
     _, cfg, order, _, images, _ = setup
-    cfg.logo_url = "https://images.example.test/logo.png"
-    monkeypatch.setattr(pdf_gen.socket, "getaddrinfo", lambda *_: [(2, 1, 6, "", (address, 443))])
-    request = Mock()
+    cfg.logo_url = url
+    request = Mock(side_effect=AssertionError("PDF triggered an outgoing request"))
+    resolve = Mock(side_effect=AssertionError("PDF attempted DNS resolution"))
     monkeypatch.setattr("requests.get", request)
+    monkeypatch.setattr("socket.getaddrinfo", resolve)
     assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
     assert images == []
     request.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "case", ["valid", "status", "content_type", "declared_size", "actual_size", "bad_length", "read_error"]
-)
-def test_external_response_is_closed_on_success_rejection_and_error(setup, monkeypatch, case):
-    _, cfg, order, _, images, _ = setup
-    cfg.logo_url = "https://images.example.test/logo.png"
-    monkeypatch.setattr(pdf_gen.socket, "getaddrinfo", lambda *_: [(2, 1, 6, "", ("8.8.8.8", 443))])
-    response = MagicMock(status_code=200, headers={"content-type": "image/png"})
-    response.raw.read.return_value = png()
-    response.__enter__.return_value = response
-
-    def close_response(*_):
-        response.close()
-        return False
-
-    response.__exit__.side_effect = close_response
-    if case == "status":
-        response.status_code = 302
-    if case == "content_type":
-        response.headers["content-type"] = "text/html"
-    if case == "declared_size":
-        response.headers["content-length"] = "1000001"
-    if case == "actual_size":
-        response.raw.read.return_value = b"x" * 1000001
-    if case == "bad_length":
-        response.headers["content-length"] = "invalid"
-    if case == "read_error":
-        response.raw.read.side_effect = OSError("sensitive-query-value")
-    request = Mock(return_value=response)
-    warning = Mock()
-    monkeypatch.setattr("requests.get", request)
-    monkeypatch.setattr(pdf_gen.logger, "warning", warning)
-    assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
-    assert len(images) == (2 if case == "valid" else 0)
-    response.close.assert_called_once()
-    assert request.call_args.kwargs["allow_redirects"] is False
-    assert request.call_args.kwargs["stream"] is True
-    assert "sensitive-query-value" not in str(warning.call_args_list)
+    resolve.assert_not_called()
 
 
 def test_pdf_uses_order_organization_even_without_ambient_tenant_context(setup):

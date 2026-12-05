@@ -18,7 +18,9 @@
         </div>
         <div class="action-row">
           <a class="btn btn-nwe3 btn-xs" href="{{ url_for('pages.garantias_editar_alias', id=garantia.id) }}">Editar</a>
-          <a class="btn btn-nwe6 btn-xs" href="{{ url_for('pages.os_pdf', id=garantia.id) }}" target="_blank" rel="noopener">PDF</a>
+          {% if garantia.status == 'entregue' and garantia.data_saida and (garantia.garantia_dias or 0) > 0 %}
+          <a class="btn btn-nwe6 btn-xs" href="{{ url_for('pages.garantias_imprimir_alias', id=garantia.id) }}" target="_blank" rel="noopener">PDF da garantia</a>
+          {% endif %}
           <a class="btn btn-ghost btn-xs" href="{{ url_for('pages.garantias') }}">Voltar</a>
         </div>
       </div>
@@ -32,7 +34,7 @@
           <strong>{{ [garantia.tipo_aparelho, garantia.marca, garantia.modelo]|select|join(' ') or '-' }}</strong>
         </div>
         <div>
-          <span>Saida</span>
+          <span>Saída</span>
           <strong>{{ garantia.data_saida | fmtdata if garantia.data_saida else '-' }}</strong>
         </div>
         <div>
@@ -48,7 +50,7 @@
           <strong>{{ garantia.valor_total | moeda }}</strong>
         </div>
         <div>
-          <span>Serie</span>
+          <span>Série</span>
           <strong>{{ garantia.numero_serie or '-' }}</strong>
         </div>
         <div>

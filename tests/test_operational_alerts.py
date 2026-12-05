@@ -35,9 +35,11 @@ def test_job_registra_sucesso_e_falha_deduplicada():
                 run_job("teste", lambda: (_ for _ in ()).throw(RuntimeError("indisponivel")))
         heartbeat = OperationalHeartbeat.query.filter_by(job_name="teste").one()
         assert heartbeat.consecutive_failures == 2
+        assert heartbeat.last_error == "Falha na tarefa (RuntimeError)."
         alert = OperationalAlert.query.one()
         assert alert.occurrences == 2
         assert alert.severity == "warning"
+        assert alert.message == heartbeat.last_error
 
 
 def test_daily_audit_records_verified_head_without_personal_data():

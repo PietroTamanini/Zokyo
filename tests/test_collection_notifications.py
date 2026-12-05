@@ -50,6 +50,38 @@ def test_collection_outbox_is_atomic_idempotent_encrypted_and_contains_only_need
         assert all('cliente@example.com' not in str(row) and 'Cliente Paginas' not in str(row) for row in raw)
 
 
+def test_whatsapp_de_coleta_confere_telefone_proprio_antes_de_enviar(env, monkeypatch):
+    app, _, _ = env
+    sent = []
+    monkeypatch.setattr("app.services.notifications.enviar_whatsapp",
+                        lambda number, _message: sent.append(number) or {"sucesso": True})
+    with app.app_context():
+        for changed in (False, True):
+            collection = make_collection()
+            item = next(item for item in queue_collection_event(collection, "coleta_agendada") if item.channel == "whatsapp")
+            db.session.commit()
+            if changed:
+                collection.telefone_contato = "47988880000"
+                db.session.commit()
+            assert process_notification(item.id).status == ("superseded" if changed else "sent")
+        assert sent == ["47988887777"]
+
+
+def test_fila_rejeita_aviso_que_nao_corresponde_ao_status_atual(env, monkeypatch):
+    app, _, _ = env
+    monkeypatch.setattr("app.services.notifications.send_email", lambda *_: pytest.fail("Envio inesperado"))
+    monkeypatch.setattr("app.services.notifications.enviar_whatsapp", lambda *_: pytest.fail("Envio inesperado"))
+    with app.app_context():
+        collection = make_collection()
+        pending = queue_collection_event(collection, "coleta_agendada")
+        assert len(pending) == 2
+        db.session.commit()
+        collection.status = "cancelada"
+        db.session.commit()
+        for item in pending:
+            assert process_notification(item.id).status == "superseded"
+
+
 def test_cancel_supersedes_waiting_messages_and_blocks_retry_without_changing_sent_or_processing(env, monkeypatch):
     app, _, _ = env
     monkeypatch.setattr('app.services.notifications.send_email', lambda *_: pytest.fail('Envio externo inesperado'))

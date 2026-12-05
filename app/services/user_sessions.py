@@ -34,11 +34,14 @@ def create_session_record(user) -> UserSession:
     return record
 
 
-def current_session_record(user_id: int) -> UserSession | None:
+def current_session_record(user_id: int, *, lock: bool = False) -> UserSession | None:
     raw_token = session.get("session_token")
     if not raw_token:
         return None
-    return UserSession.query.filter_by(user_id=user_id, token_hash=_hash(raw_token)).first()
+    query = UserSession.query.filter_by(user_id=user_id, token_hash=_hash(raw_token))
+    if lock:
+        query = query.with_for_update().populate_existing()
+    return query.first()
 
 
 def validate_session_record(user) -> bool:

@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block title %}{{ estoque_page_title|default('Estoque') }} — Zokyo{% endblock %}
 {% block breadcrumb %}{{ estoque_page_title|default('Estoque') }}{% endblock %}
 
@@ -11,7 +11,7 @@
   <div class="flex-gap"><a class="btn btn-outline" href="{{ url_for('pages.estoque_movimentacoes') }}">Histórico do estoque</a>{% if nivel_usuario in ('admin', 'operacional') %}<button type="button" class="btn btn-primary" data-action="peca-nova">Cadastrar peça</button>{% endif %}</div>
 </div>
 
-<div class="flow-guide mb20" aria-label="Como usar esta tela">
+<div class="flow-guide mb20" role="note" aria-label="Como usar esta tela">
   <div><strong>Use o estoque para evitar vender peça que acabou.</strong> Itens em vermelho precisam de compra ou ajuste de quantidade.</div>
 </div>
 
@@ -47,7 +47,7 @@
     {% endfor %}
   </select>
   {% for name,label in [('corredor','Corredor'),('prateleira','Prateleira'),('posicao','Posição')] %}
-  <label>{{ label }} <input type="text" name="{{ name }}" maxlength="50" value="{{ location_filters.get(name) or '' }}" class="input-search-sm"></label>
+  <label class="filter-location">{{ label }} <input type="text" name="{{ name }}" maxlength="50" value="{{ location_filters.get(name) or '' }}" class="input-search-sm"></label>
   {% endfor %}
   <label class="check-inline">
         <input type="checkbox" name="critico" value="1" class="input-check"
@@ -190,6 +190,6 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/estoque.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/estoque.js', v='20261129-1') }}"></script>
 {% endblock %}
 

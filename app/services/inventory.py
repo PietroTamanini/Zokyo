@@ -3,7 +3,20 @@ import math
 from datetime import datetime, timezone
 
 from app.extensions import db
-from app.models import InventoryLot, InventoryMovement, StockReservation
+from app.models import InventoryLot, InventoryMovement, Peca, StockReservation, os_pecas
+
+
+def return_consumed_order_parts(order):
+    parts = db.session.execute(
+        db.select(os_pecas.c.peca_id, os_pecas.c.quantidade)
+        .join(Peca, Peca.id == os_pecas.c.peca_id)
+        .where(os_pecas.c.os_id == order.id, Peca.organization_id == order.organization_id)
+        .order_by(os_pecas.c.peca_id)
+    )
+    for part_id, quantity in parts:
+        Peca.query.filter_by(id=part_id, organization_id=order.organization_id).update({
+            Peca.quantidade: Peca.quantidade + quantity,
+        })
 
 
 def record_movement(part, user_id, movement_type, before, after, reason, order_id=None, lot_id=None):

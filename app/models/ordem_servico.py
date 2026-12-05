@@ -79,6 +79,17 @@ def proximo_numero_os(organization_id: int = 1) -> int:
     ) - 1
 
 
+def parse_warranty_days(value, default=None):
+    if value in (None, "") and default is not None:
+        value = default
+    if type(value) not in (int, str):
+        raise ValueError("Garantia deve ser um numero inteiro de dias.")
+    days = int(value)
+    if not 0 <= days <= 2_147_483_647:
+        raise ValueError("Prazo de garantia fora do intervalo permitido.")
+    return days
+
+
 class OrdemServico(db.Model):
     __tablename__ = "ordens_servico"
     __table_args__ = (
@@ -192,11 +203,14 @@ class OrdemServico(db.Model):
     # Fix #33: property calculada de garantia
     @property
     def em_garantia(self):
-        if not self.data_saida or not self.garantia_dias:
+        if not self.data_saida or not self.garantia_dias or self.garantia_dias < 0:
             return False
-        from datetime import timedelta
-        expira = self.data_saida + timedelta(days=self.garantia_dias)
-        return datetime.now(timezone.utc).replace(tzinfo=None) <= expira
+        now = datetime.now(timezone.utc)
+        if self.data_saida.tzinfo is None:
+            now = now.replace(tzinfo=None)
+        # Compare elapsed time without constructing an expiration beyond datetime.max.
+        elapsed = now - self.data_saida
+        return (elapsed.days, elapsed.seconds, elapsed.microseconds) <= (self.garantia_dias, 0, 0)
 
     def to_dict(self):
         # Fix #02: lê quantidade e valor_unitario reais da tabela os_pecas
@@ -245,7 +259,7 @@ class OrdemServico(db.Model):
             "status":              self.status,
             "prio":                self.prio or "normal",
             "tipo_atendimento":     self.tipo_atendimento or "balcao",
-            "garantia_dias":       self.garantia_dias or 90,
+            "garantia_dias":       self.garantia_dias if self.garantia_dias is not None else 90,
             "em_garantia":         self.em_garantia,
             "checklist_snapshot":  self.checklist_snapshot or [],
             "checklist_answers":   self.checklist_answers or {},
@@ -304,7 +318,7 @@ class OrdemServico(db.Model):
             "status": self.status,
             "prio": self.prio or "normal",
             "tipo_atendimento": self.tipo_atendimento or "balcao",
-            "garantia_dias": self.garantia_dias or 90,
+            "garantia_dias": self.garantia_dias if self.garantia_dias is not None else 90,
             "data_entrada": self.data_entrada.isoformat() if self.data_entrada else None,
             "data_saida": self.data_saida.isoformat() if self.data_saida else None,
             "data_prev": self.data_prev.isoformat() if self.data_prev else None,

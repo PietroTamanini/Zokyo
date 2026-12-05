@@ -51,10 +51,15 @@ def backup_setup(tmp_path, monkeypatch):
     return tmp_path / "backups"
 
 
-def test_secure_backup_refuses_collision_without_overwriting(backup_setup):
+def test_secure_backup_same_second_preserves_both_copies(backup_setup, monkeypatch):
     output = backup_setup
     first = backup_secure.create_secure_database_backup("mysql://synthetic:unused@localhost/disposable", output)
     saved = first.read_bytes()
+    second = backup_secure.create_secure_database_backup("mysql://synthetic:unused@localhost/disposable", output)
+    assert first != second
+    assert first.name.rsplit("_", 1)[0] == second.name.rsplit("_", 1)[0]
+    assert first.read_bytes() == saved
+    monkeypatch.setattr(backup_secure, "uuid4", lambda: SimpleNamespace(hex=first.name.rsplit("_", 1)[1].split(".")[0]))
     with pytest.raises(FileExistsError):
         backup_secure.create_secure_database_backup("mysql://synthetic:unused@localhost/disposable", output)
     assert first.read_bytes() == saved
@@ -67,14 +72,18 @@ def test_secure_backup_verifies_roundtrip_before_publishing(backup_setup, monkey
     assert list(backup_setup.iterdir()) == []
 
 
-def test_secure_backup_cleans_published_file_when_metadata_publish_fails(backup_setup, monkeypatch):
+@pytest.mark.parametrize("suffix", [".json", ".sql.gz.enc"])
+def test_secure_backup_leaves_no_partial_pair_on_publish_failure(backup_setup, monkeypatch, suffix):
     original = Path.replace
 
-    def fail_metadata(path, target):
-        if path.name.endswith(".json"):
+    def fail_publication(path, target):
+        target = Path(target)
+        if target.parent == backup_setup and target.name.endswith(suffix):
+            if suffix == ".sql.gz.enc":
+                assert target.with_name(target.name + ".json").is_file()
             raise OSError("disk failure")
         return original(path, target)
-    monkeypatch.setattr(Path, "replace", fail_metadata)
+    monkeypatch.setattr(Path, "replace", fail_publication)
     with pytest.raises(OSError, match="disk failure"):
         backup_secure.create_secure_database_backup("mysql://synthetic:unused@localhost/disposable", backup_setup)
     assert list(backup_setup.iterdir()) == []

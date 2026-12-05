@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>Acompanhamento da OS</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/components/public.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components/public.css', v='20261129-1') }}">
 </head>
 <body class="public-page">
 <main class="public-shell">
@@ -15,7 +15,7 @@
   <article class="public-card">
   <header class="public-header"><div class="public-kicker">Acompanhamento seguro</div><h1 class="public-title">Ordem de serviço #{{ '%04d' % os.id }}</h1><p class="public-subtitle">Consulte as informações atuais do atendimento.</p></header>
   <div class="public-body">
-  {% if erro %}<div class="public-error">{{ erro }}</div>{% endif %}
+  {% if erro %}<div class="public-error" role="alert">{{ erro }}</div>{% endif %}
   <div class="public-detail-list">
   <div class="public-detail-row"><span>Status</span><span><span class="public-status">{{ os.status.replace('_', ' ')|title }}</span></span></div>
   <div class="public-detail-row"><span>Equipamento</span><strong>{{ os.tipo_aparelho or '' }} {{ os.marca or '' }} {{ os.modelo or '' }}</strong></div>
@@ -44,7 +44,7 @@
   <h2 class="public-section-title">Orçamento</h2>
   <div class="public-detail-row"><span>Valor total</span><span class="public-total">R$ {{ '%.2f'|format(os.valor_total)|replace('.', ',') }}</span></div>
   {% if os.orcamento_status %}
-  <div class="public-notice">Decisão registrada: <strong>{{ 'Aprovado' if os.orcamento_status == 'approved' else 'Rejeitado' }}</strong>.</div>
+  <div class="public-notice">Decisão registrada: <strong>{{ 'Aprovado' if os.orcamento_status in ('approved', 'aprovado') else 'Rejeitado' }}</strong>.</div>
   {% elif not portal_token.usado_em %}
   <div class="public-notice">Confirme somente depois de revisar o valor. A decisão fica registrada e este link não permite uma segunda resposta.</div>
   <form method="POST" class="public-actions">

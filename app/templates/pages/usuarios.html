@@ -17,14 +17,14 @@
       <strong>{{ usuarios|length }} usuário{{ '' if usuarios|length == 1 else 's' }}</strong>
       <span>Use perfis como base e aplique exceções só quando precisar.</span>
     </div>
-    <a class="btn btn-outline btn-sm" href="{{ url_for('pages.zokyo_permissoes') }}">Mapa de permissoes</a>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('pages.zokyo_permissoes') }}">Mapa de permissões</a>
   </div>
 </div>
 
 <div class="card">
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Nome</th><th class="th-hide-sm">E-mail</th><th>Perfil</th><th>Status</th><th class="th-hide-sm">Permissoes</th><th></th></tr></thead>
+      <thead><tr><th>Nome</th><th class="th-hide-sm">E-mail</th><th>Perfil</th><th>Status</th><th class="th-hide-sm">Permissões</th><th></th></tr></thead>
       <tbody>
         {% for u in usuarios %}
         <tr class="tr-static">
@@ -139,7 +139,7 @@
     <div class="alert a-amber mb16 muted-sm">Revogue sessões em caso de perda de dispositivo ou suspeita de acesso.</div>
     <div class="modal-actions">
       <button type="button" class="btn btn-danger btn-sm" data-action="usuario-deletar">Remover</button>
-      <button type="button" class="btn btn-outline btn-sm" data-action="usuario-revogar">Encerrar sessoes</button>
+      <button type="button" class="btn btn-outline btn-sm" data-action="usuario-revogar">Encerrar sessões</button>
       <button type="button" class="btn btn-ghost" data-action="usuario-editar-fechar">Cancelar</button>
       <button type="button" class="btn btn-primary" data-action="usuario-salvar">Salvar</button>
     </div>
@@ -210,10 +210,15 @@ async function criarUsuario() {
     permissoes_negadas: collectPermissions('[data-new-denied]'),
   };
   if (password) body.senha = password;
-  const r = await fetch('/api/usuarios', {method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':CSRF}, body:JSON.stringify(body)});
-  const d = await r.json();
-  if (!r.ok) { err.textContent = d.erro || 'Erro ao criar usuário.'; err.classList.remove('hidden'); return; }
-  location.reload();
+  try {
+    const r = await fetch('/api/usuarios', {method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':CSRF}, body:JSON.stringify(body)});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { err.textContent = d.erro || 'Erro ao criar usuário.'; err.classList.remove('hidden'); return; }
+    location.reload();
+  } catch {
+    err.textContent = 'Erro de conexão com o servidor.';
+    err.classList.remove('hidden');
+  }
 }
 
 async function salvarUsuario() {
@@ -234,24 +239,44 @@ async function salvarUsuario() {
   const passwordErrors = password ? (window.DJValidators?.passwordErrors?.(password) || []) : [];
   if (passwordErrors.length) { err.textContent = passwordErrors.join('. ') + '.'; err.classList.remove('hidden'); return; }
   if (password) body.senha = password;
-  const r = await fetch(`/api/usuarios/${id}`, {method:'PUT', headers:{'Content-Type':'application/json','X-CSRFToken':CSRF}, body:JSON.stringify(body)});
-  const d = await r.json();
-  if (!r.ok) { err.textContent = d.erro || 'Erro ao salvar usuário.'; err.classList.remove('hidden'); return; }
-  location.reload();
+  try {
+    const r = await fetch(`/api/usuarios/${id}`, {method:'PUT', headers:{'Content-Type':'application/json','X-CSRFToken':CSRF}, body:JSON.stringify(body)});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { err.textContent = d.erro || 'Erro ao salvar usuário.'; err.classList.remove('hidden'); return; }
+    location.reload();
+  } catch {
+    err.textContent = 'Erro de conexão com o servidor.';
+    err.classList.remove('hidden');
+  }
 }
 
 async function deletarUsuario() {
   if (!confirm('Remover este usuário?')) return;
   const id = document.getElementById('e-id').value;
-  await fetch(`/api/usuarios/${id}`, {method:'DELETE', headers:{'X-CSRFToken':CSRF}});
-  location.reload();
+  try {
+    const r = await fetch(`/api/usuarios/${id}`, {method:'DELETE', headers:{'X-CSRFToken':CSRF}});
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      if (typeof showToast === 'function') showToast(d.erro || 'Não foi possível remover o usuário.', 'red');
+      return;
+    }
+    location.reload();
+  } catch {
+    if (typeof showToast === 'function') showToast('Erro de conexão com o servidor.', 'red');
+  }
 }
 
 async function revogarSessoes() {
   if (!confirm('Encerrar todas as sessões deste usuário?')) return;
   const id = document.getElementById('e-id').value;
-  const response = await fetch(`/api/usuarios/${id}/revogar-sessoes`, {method:'POST', headers:{'X-CSRFToken':CSRF}});
-  if (response.ok) location.reload();
+  try {
+    const response = await fetch(`/api/usuarios/${id}/revogar-sessoes`, {method:'POST', headers:{'X-CSRFToken':CSRF}});
+    if (response.ok) { location.reload(); return; }
+    const d = await response.json().catch(() => ({}));
+    if (typeof showToast === 'function') showToast(d.erro || 'Não foi possível encerrar as sessões.', 'red');
+  } catch {
+    if (typeof showToast === 'function') showToast('Erro de conexão com o servidor.', 'red');
+  }
 }
 
 document.addEventListener('click', (event) => {

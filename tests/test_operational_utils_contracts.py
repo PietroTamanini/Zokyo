@@ -5,6 +5,7 @@ import types
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from flask import Flask
 
 from app import create_app
@@ -22,7 +23,9 @@ from app.utils.rate_limit import (
 )
 
 
-def test_email_delivery_testing_simulacao_smtp_e_fallback(monkeypatch):
+def test_email_delivery_testing_simulacao_smtp_e_fallback(monkeypatch, caplog):
+    import ssl
+
     testing_app = Flask(__name__)
     testing_app.testing = True
     with testing_app.app_context():
@@ -53,7 +56,9 @@ def test_email_delivery_testing_simulacao_smtp_e_fallback(monkeypatch):
         def __exit__(self, *_exc):
             return False
 
-        def starttls(self):
+        def starttls(self, *, context):
+            assert context.check_hostname
+            assert context.verify_mode == ssl.CERT_REQUIRED
             type(self).started_tls = True
 
         def login(self, username, password):
@@ -80,7 +85,7 @@ def test_email_delivery_testing_simulacao_smtp_e_fallback(monkeypatch):
 
     class BrokenSMTP(FakeSMTP):
         def __enter__(self):
-            raise OSError("fora")
+            raise OSError("detalhe-smtp-ficticio")
 
     monkeypatch.setattr(email_delivery.smtplib, "SMTP", BrokenSMTP)
     with app.app_context():
@@ -89,6 +94,31 @@ def test_email_delivery_testing_simulacao_smtp_e_fallback(monkeypatch):
             "modo": "fallback",
                 "erro": "Falha temporária de e-mail",
         }
+    assert "Falha de entrega SMTP: OSError" in caplog.text
+    assert "detalhe-smtp-ficticio" not in caplog.text
+    app.config["SMTP_STARTTLS"] = False
+
+    def reject_connection(*_args, **_kwargs):
+        pytest.fail("Conexão SMTP inesperada")
+
+    monkeypatch.setattr(email_delivery.smtplib, "SMTP", reject_connection)
+    app.config["SMTP_STARTTLS"] = True
+    with app.app_context():
+        for recipient, subject, body in (
+            ("user@example.com, outra@example.com", "Assunto", "Corpo"),
+            ("user@example.com", "Duas\nlinhas", "Corpo"),
+            ("user@example.com", "Assunto", None),
+        ):
+            assert email_delivery.send_email(recipient, subject, body)["retryable"] is False
+        app.config["MAIL_FROM"] = "remetente-invalido"
+        assert email_delivery.send_email("user@example.com", "Assunto", "Corpo")["erro"] == "Remetente SMTP inválido."
+    app.config["MAIL_FROM"] = "noreply@example.com"
+    app.config["SMTP_STARTTLS"] = False
+    with app.app_context():
+        result = email_delivery.send_email("user@example.com", "Assunto", "Corpo")
+    assert result["sucesso"] is False
+    assert result["retryable"] is False
+    assert "STARTTLS" in result["erro"]
 
 
 def test_observability_start_observe_e_sentry(monkeypatch):
@@ -465,6 +495,17 @@ def test_operational_metrics_network_e_coleta(monkeypatch, tmp_path):
         monkeypatch.setattr(operational_metrics.os, "getloadavg", lambda: (1.0, 2.0, 3.0), raising=False)
         monkeypatch.setattr(operational_metrics, "_network_totals", lambda: (1, 2))
         operational_metrics.collect_operational_metrics()
+        execute = db.session.execute
+
+        def with_aware_heartbeat(statement, *args, **kwargs):
+            if list(statement.selected_columns.keys()) == ["job_name", "last_success_at"]:
+                return types.SimpleNamespace(all=lambda: [("aware-job", datetime.now(timezone.utc))])
+            return execute(statement, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(db.session, "execute", with_aware_heartbeat)
+            operational_metrics.collect_operational_metrics()
+            assert operational_metrics.HEARTBEAT_AGE.samples["aware-job"] >= 0
         monkeypatch.setattr(
             operational_metrics.os,
             "getloadavg",

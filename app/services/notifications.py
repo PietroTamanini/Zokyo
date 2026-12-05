@@ -5,13 +5,72 @@ from uuid import uuid4
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import Notification
+from app.models import Cliente, ColetaAgendada, Notification, OrdemServico, Organization
+from app.services.collection_notifications import EVENT_STATUS
 from app.utils.email_delivery import send_email
-from app.utils.whatsapp import _cloud_config, cloud_template, enviar_whatsapp
+from app.utils.whatsapp import _cloud_config, _normalizar_numero, cloud_template, enviar_whatsapp
 
 
 def _now():
     return datetime.now(timezone.utc)
+
+
+def _recipient_is_current(item):
+    is_collection = item.event_type.startswith("coleta_")
+    active_company = db.select(Organization.id).where(
+        Organization.id == item.organization_id, Organization.ativo.is_(True),
+    )
+    if item.os_id is None and not is_collection:
+        return db.session.execute(
+            active_company.execution_options(include_all_tenants=True)
+        ).scalar_one_or_none() is not None
+    if is_collection:
+        expected_status = EVENT_STATUS.get(item.event_type)
+        if expected_status is None:
+            return False
+        raw_id = (item.payload or {}).get("template_context", {}).get("coleta_id")
+        if not isinstance(raw_id, str) or len(raw_id) > 10 or not raw_id.isascii() or not raw_id.isdecimal():
+            return False
+        query = db.select(Cliente.email, Cliente.telefone, ColetaAgendada.telefone_contato).select_from(ColetaAgendada).join(
+            Cliente, Cliente.id == ColetaAgendada.cliente_id,
+        ).where(
+            ColetaAgendada.id == int(raw_id),
+            ColetaAgendada.organization_id == item.organization_id,
+            ColetaAgendada.status == expected_status,
+        )
+    else:
+        query = db.select(Cliente.email, Cliente.telefone)
+    if item.os_id is not None:
+        query = query.where(db.select(OrdemServico.id).where(
+            OrdemServico.id == item.os_id,
+            OrdemServico.organization_id == item.organization_id,
+            OrdemServico.deletado_em.is_(None),
+            OrdemServico.cliente_id == Cliente.id,
+        ).exists())
+    contact = db.session.execute(query.where(
+        Cliente.organization_id == item.organization_id,
+        Cliente.ativo.is_(True),
+        active_company.exists(),
+    ).execution_options(include_all_tenants=True)).one_or_none()
+    if contact is None:
+        return False
+    if item.channel == "email":
+        return bool(contact.email and contact.email.strip().casefold() == item.recipient.strip().casefold())
+    phone = (contact.telefone_contato or contact.telefone) if is_collection else contact.telefone
+    try:
+        return _normalizar_numero(phone) == _normalizar_numero(item.recipient)
+    except ValueError:
+        return False
+
+
+def supersede_pending_order_notifications(organization_id, os_id):
+    Notification.query.filter_by(organization_id=organization_id, os_id=os_id).filter(
+        Notification.status.in_(("pending", "retry")),
+    ).update({
+        Notification.status: "superseded",
+        Notification.last_error: "Ordem de serviço indisponível.",
+        Notification.updated_at: _now(),
+    }, synchronize_session="fetch")
 
 
 def enqueue_notification(
@@ -78,6 +137,21 @@ def process_notification(notification_id):
     db.session.refresh(item)
     if not claimed:
         return item
+
+    if not _recipient_is_current(item):
+        item.status = "superseded"
+        item.last_error = "Ordem de serviço indisponível."
+        db.session.commit()
+        return item
+
+    if item.event_type == "scheduled_report":
+        from app.services.scheduled_reports import scheduled_report_delivery_allowed
+
+        if not scheduled_report_delivery_allowed(item):
+            item.status = "superseded"
+            item.last_error = "Agendamento de relatório indisponível ou sem autorização."
+            db.session.commit()
+            return item
 
     if item.channel == "email":
         result = send_email(item.recipient, item.payload.get("subject", "Zokyo"), item.payload.get("message", ""))
@@ -147,6 +221,8 @@ def retry_notification(notification_id, organization_id):
         raise LookupError("Notificação não encontrada.")
     if item.status == "superseded":
         raise ValueError("Notificação substituída por uma atualização posterior.")
+    if not _recipient_is_current(item):
+        raise ValueError("Ordem de serviço indisponível.")
     if item.status in {"sent", "processing"} or item.redacted_at:
         raise ValueError("Notificação já enviada, em processamento ou expurgada.")
     item.status = "pending"
@@ -168,6 +244,8 @@ def resend_order_notification(notification_id, organization_id, os_id):
         raise LookupError("Notificação não encontrada para esta OS.")
     if source.status == "superseded":
         raise ValueError("Notificação substituída por uma atualização posterior.")
+    if not _recipient_is_current(source):
+        raise ValueError("Ordem de serviço indisponível.")
     if source.redacted_at or source.status == "processing":
         raise ValueError("Notificação expurgada ou em processamento não pode ser reenviada.")
 

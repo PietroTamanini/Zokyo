@@ -14,6 +14,10 @@
       <summary><svg class="ui-icon" aria-hidden="true"><use href="#i-help"></use></svg><span>Como usar o Zokyo</span></summary>
       <div class="dashboard-help-popover">
         <div class="dashboard-help-intro"><strong>Guia rápido</strong><span>Escolha uma rotina para ver por onde começar.</span></div>
+        <button type="button" class="dashboard-help-tour-trigger" data-action="start-product-tour">
+          <span><strong>Iniciar tour guiado</strong><small>Apresentação completa passo a passo do sistema</small></span>
+          <b aria-hidden="true">›</b>
+        </button>
         <a href="{{ url_for('pages.ajuda') }}#rotina-os"><span><strong>Atendimento e OS</strong><small>Cliente, checklist, orçamento, reparo e entrega</small></span><b aria-hidden="true">›</b></a>
         <a href="{{ url_for('pages.ajuda') }}#clientes"><span><strong>Clientes e equipamentos</strong><small>Cadastro, aparelhos e histórico</small></span><b aria-hidden="true">›</b></a>
         {% if can_permission('estoque.view') %}
@@ -73,25 +77,25 @@
       </div>
     </div>
     {% endif %}
-    <div class="zokyo-dashboard-grid">
-      <div>
-        <h3>Ordens sem atualização: {{ os_paradas }}</h3>
-        <p class="muted-sm">Ordens abertas há pelo menos sete dias sem atualização, incluindo as que aguardam aprovação ou retirada. Até cinco mais antigas.</p>
-        <div class="zokyo-mini-table">
+    <div class="dashboard-health-grid">
+      <section class="dashboard-health-panel" aria-labelledby="stalled-orders-heading">
+        <h3 id="stalled-orders-heading">Ordens sem atualização <span class="dashboard-health-count">{{ os_paradas }}</span></h3>
+        <p>OS abertas sem atualização há 7 dias ou mais. Até 5 das mais antigas.</p>
+        <ul class="dashboard-health-list">
           {% for order in priorities.stalled_orders %}
-          <a href="{{ url_for('pages.os_detalhe', id=order.id) }}"><span>OS {{ order.codigo_os }}</span><strong>{{ status_map.get(order.status, order.status) }}</strong></a>
-          {% else %}<p>Nenhuma OS parada.</p>{% endfor %}
-        </div>
-      </div>
-      <div>
-        <h3>Peças críticas: {{ priorities.critical_count }}</h3>
-        <p class="muted-sm">Estoque atual igual ou inferior ao mínimo. Até cinco peças com menor quantidade.</p>
-        <div class="zokyo-mini-table">
+          <li><a href="{{ url_for('pages.os_detalhe', id=order.id) }}"><span>OS {{ order.codigo_os }}</span><strong>{{ status_map.get(order.status, order.status) }}</strong></a></li>
+          {% else %}<li class="dashboard-health-empty">Nenhuma OS parada.</li>{% endfor %}
+        </ul>
+      </section>
+      <section class="dashboard-health-panel" aria-labelledby="critical-parts-heading">
+        <h3 id="critical-parts-heading">Peças críticas <span class="dashboard-health-count">{{ priorities.critical_count }}</span></h3>
+        <p>Até 5 peças com menor saldo entre as que estão no mínimo ou abaixo.</p>
+        <ul class="dashboard-health-list">
           {% for part in priorities.critical_parts %}
-          <a href="{{ url_for('pages.estoque', critico=1) }}"><span>{{ part.nome }}</span><strong>{{ part.quantidade }} / mínimo {{ part.estoque_minimo }}</strong></a>
-          {% else %}<p>Nenhuma peça crítica.</p>{% endfor %}
-        </div>
-      </div>
+          <li><a href="{{ url_for('pages.estoque', critico=1) }}"><span>{{ part.nome }}</span><strong>{{ part.quantidade }} <small>/ mín. {{ part.estoque_minimo }}</small></strong></a></li>
+          {% else %}<li class="dashboard-health-empty">Nenhuma peça crítica.</li>{% endfor %}
+        </ul>
+      </section>
     </div>
   </div>
 </section>
@@ -106,10 +110,19 @@
 </div></section>
 {% endif %}
 {% if can_permission('estoque.view') %}
-<section class="card mb20"><div class="card-header"><h2 class="card-title">Peças mais utilizadas no período</h2></div><div class="card-body">
-<p>Quantidade de unidades utilizadas nas OS com entrada no período, incluindo as entregues e arquivadas. OS canceladas e excluídas não entram no ranking.</p>
-{% for part in servicos_top %}<p>{{ part.nome }} — {{ part.quantidade }} unidade(s)</p>{% else %}<p>Nenhum consumo de peças no período.</p>{% endfor %}
-</div></section>
+<section class="card dashboard-parts-ranking mb20" aria-labelledby="parts-ranking-heading">
+  <div class="card-header"><h2 class="card-title" id="parts-ranking-heading">Peças mais utilizadas no período</h2></div>
+  <div class="card-body">
+    <p>Unidades usadas nas OS abertas no período, incluindo entregues e arquivadas. Canceladas e excluídas ficam fora.</p>
+    {% if servicos_top %}
+    <ol class="dashboard-health-list">
+      {% for part in servicos_top %}
+      <li><div class="dashboard-rank-row"><span class="dashboard-rank-position" aria-hidden="true">{{ loop.index }}</span><span>{{ part.nome }}</span><strong>{{ part.quantidade }} <small>{{ 'unidade' if part.quantidade == 1 else 'unidades' }}</small></strong></div></li>
+      {% endfor %}
+    </ol>
+    {% else %}<p class="dashboard-health-empty">Nenhum consumo de peças no período.</p>{% endif %}
+  </div>
+</section>
 {% endif %}
 <section class="zokyo-start-panel mb20 dashboard-start" aria-label="Comece aqui" data-tour-target="start">
   <div class="zokyo-start-head">
@@ -402,23 +415,9 @@
 </div>
 </div>
 
-<dialog class="zokyo-tour" id="zokyo-product-tour" aria-labelledby="tour-title" data-start="{{ '1' if start_product_tour else '0' }}" data-help-url="{{ url_for('platform.company_settings', organization_id=g.organization_id) if can_manage_platform and current_user and not current_user.organization_id else url_for('pages.ajuda') }}" data-style-nonce="{{ csp_nonce }}">
-  <form method="post" action="{{ url_for('platform.tour_preference' if can_manage_platform and current_user and not current_user.organization_id else 'pages.salvar_preferencia_tour') }}" id="tour-preference-form">
-    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="return_to" value="{{ 'platform_tour' if can_manage_platform and current_user and not current_user.organization_id else 'dashboard' }}">
-    {% if can_manage_platform and current_user and not current_user.organization_id %}<input type="hidden" name="organization_id" value="{{ g.organization_id }}">{% endif %}
-    <div class="tour-topline"><span>GUIA DO ZOKYO</span><button class="tour-close" type="submit" aria-label="Fechar tour">×</button></div>
-    <div class="tour-progress" aria-hidden="true"><span id="tour-progress-bar"></span></div>
-    <p class="tour-count" id="tour-count" aria-live="polite"></p>
-    <h2 id="tour-title"></h2>
-    <p class="tour-copy" id="tour-copy"></p>
-    <a class="tour-link" id="tour-link" href="#" hidden>Ir para esta área <span aria-hidden="true">→</span></a>
-    <label class="tour-repeat"><input type="checkbox" name="dashboard_tour_auto" value="1" {% if current_user.dashboard_tour_auto %}checked{% endif %}><span><strong>Mostrar automaticamente ao abrir Início</strong><small>Você também pode rever este tour pela ajuda ou configurações.</small></span></label>
-    <div class="tour-actions"><button type="button" class="btn btn-ghost" id="tour-back">Voltar</button><button type="submit" class="btn btn-ghost" name="tour_skip" value="1">Pular tour</button><button type="button" class="btn btn-primary" id="tour-next">Próximo</button><button type="submit" class="btn btn-primary" id="tour-finish" hidden>Concluir</button></div>
-  </form>
-</dialog>
+{% include 'partials/_product_tour.html' %}
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/dashboard-tour.js', v='20261128-1') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/dashboard-tour.js', v='20261129-9') }}"></script>
 {% endblock %}

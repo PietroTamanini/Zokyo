@@ -4,9 +4,10 @@ Rotas publicas, sem autenticacao, resolvidas pelo hostname da requisicao.
 """
 from __future__ import annotations
 
-from flask import Blueprint, abort, current_app, g, make_response, redirect, request, url_for
+from flask import Blueprint, abort, current_app, g, make_response, redirect, request, send_file, url_for
 from werkzeug.exceptions import MethodNotAllowed, NotFound
 
+from app.services.company_logo import company_logo_path
 from app.services.tenant_site_bundle import send_bundle_file
 from app.services.tenant_site_service import get_public_site_by_host
 
@@ -45,6 +46,14 @@ def index():
     if response is None:
         abort(404, description="Esta empresa ainda nao publicou os arquivos do site.")
     return response
+
+
+@public_site_bp.get("/logos-empresa/<int:company>/<filename>")
+def company_logo(company, filename):
+    path = company_logo_path(f"/logos-empresa/{company}/{filename}")
+    if path is None or not path.is_file():
+        abort(404)
+    return send_file(path, mimetype="image/png", max_age=86400)
 
 
 @public_site_bp.route("/<path:asset_path>", methods=["GET"])

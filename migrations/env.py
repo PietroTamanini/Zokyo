@@ -7,7 +7,7 @@ from flask import current_app
 from config import validate_database_backend
 
 config = context.config
-fileConfig(config.config_file_name)
+fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_db = current_app.extensions["migrate"].db
 target_metadata = target_db.metadata

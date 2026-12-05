@@ -1,4 +1,4 @@
-﻿#main {
+#main {
   margin-left: 248px;
   flex: 1;
   display: flex;
@@ -38,7 +38,7 @@
   transition: all 0.15s;
   flex-shrink: 0;
 }
-.hamburger:hover { border-color: var(--blue); color: var(--blue); }
+.hamburger:hover { border-color: var(--blue); color: var(--blue-text); }
 
 .breadcrumb { font-size: 12px; color: var(--text-3); }
 .breadcrumb .ca { color: var(--blue-text); font-weight: 700; }
@@ -50,7 +50,7 @@
   font-size: 12px; font-weight: 600; color: var(--text-2);
   white-space: nowrap; transition: all 0.15s;
 }
-.theme-btn:hover { border-color: var(--blue); color: var(--blue); }
+.theme-btn:hover { border-color: var(--blue); color: var(--blue-text); }
 
 #content { padding: 28px; flex: 1; transition: opacity 0.15s; }
 

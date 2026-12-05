@@ -20,17 +20,33 @@
     return document.getElementById(id);
   }
 
+  function readStorage(key) {
+    try { return localStorage.getItem(key); } catch (_) { return null; }
+  }
+
+  function writeStorage(key, value) {
+    try { localStorage.setItem(key, value); } catch (_) {}
+  }
+
   function isStandalone() {
     return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
   }
 
+  function hasBlockingOverlay() {
+    return Boolean(
+      byId('zokyo-product-tour')?.open
+      || byId('modal')?.classList?.contains('show')
+    );
+  }
+
   function shouldSkip() {
-    const legacyUntil = Number(localStorage.getItem(LEGACY_DISMISS_KEY) || 0);
-    const legacyDismissed = localStorage.getItem(LEGACY_DISMISS_KEY) === '1'
+    const legacyRaw = readStorage(LEGACY_DISMISS_KEY);
+    const legacyUntil = Number(legacyRaw || 0);
+    const legacyDismissed = legacyRaw === '1'
       || (Number.isFinite(legacyUntil) && legacyUntil > 0);
     return isStandalone()
-      || localStorage.getItem(INSTALLED_KEY) === '1'
-      || localStorage.getItem(DISMISS_KEY) === '1'
+      || readStorage(INSTALLED_KEY) === '1'
+      || readStorage(DISMISS_KEY) === '1'
       || legacyDismissed;
   }
 
@@ -92,7 +108,7 @@
 
   function showPrompt(mode) {
     const prompt = byId(PROMPT_ID);
-    if (!prompt || shouldSkip()) return;
+    if (!prompt || shouldSkip() || hasBlockingOverlay()) return;
 
     if (mode === 'native') setNativeMode();
     else setManualMode();
@@ -106,7 +122,7 @@
     if (prompt) prompt.hidden = true;
     isVisible = false;
     if (dismiss) {
-      localStorage.setItem(DISMISS_KEY, '1');
+      writeStorage(DISMISS_KEY, '1');
     }
   }
 
@@ -129,7 +145,7 @@
     });
 
     if (choice && choice.outcome === 'accepted') {
-      localStorage.setItem(INSTALLED_KEY, '1');
+      writeStorage(INSTALLED_KEY, '1');
       hidePrompt(false);
     } else {
       setManualMode();
@@ -145,7 +161,7 @@
   });
 
   window.addEventListener('appinstalled', function () {
-    localStorage.setItem(INSTALLED_KEY, '1');
+    writeStorage(INSTALLED_KEY, '1');
     hidePrompt(false);
   });
 

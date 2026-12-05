@@ -137,6 +137,21 @@ class ConsultaPublicaOSNumeroTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json["status"])
         self.assertEqual(response.json["result"]["numero"], "2668")
+        self.assertTrue(response.cache_control.no_store and response.cache_control.private)
+
+    def test_corpo_json_invalido_tambem_proibe_cache(self):
+        response = self.client.post(
+            "/api/public/os-consulta", json=["invalid"], headers={"Origin": "https://djtechinfo.com.br"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(response.cache_control.no_store and response.cache_control.private)
+        self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "https://djtechinfo.com.br")
+        self.assertIn("Origin", response.vary)
+
+    def test_corpo_acima_de_quatro_kib_rejeitado(self):
+        response = self.client.post("/api/public/os-consulta", json={"numero": "1" * 4096})
+        self.assertEqual(response.status_code, 413)
+        self.assertTrue(response.cache_control.no_store and response.cache_control.private)
 
     def test_numero_vazio_rejeitado(self):
         """Número vazio deve ser rejeitado com 400."""
@@ -366,6 +381,14 @@ class ConsultaPublicaOSRateLimitTestCase(unittest.TestCase):
         # A 41ª deve ser 429 (rate limit)
         self.assertEqual(response.status_code, 429)
         self.assertFalse(response.json["status"])
+
+    def test_preflight_nao_consome_cota_do_post(self):
+        path = "/api/public/os-consulta"
+        self.assertEqual(self.client.options(path).status_code, 204)
+        for _ in range(40):
+            self.assertEqual(self.client.post(path, json={}).status_code, 400)
+        self.assertEqual(self.client.post(path, json={}).status_code, 429)
+        self.assertEqual(self.client.options(path).status_code, 204)
 
     def test_rate_limit_segundo_documento_nao_bloqueia_outro(self):
         """Rate limit por documento não deve bloquear consulta de documento diferente."""

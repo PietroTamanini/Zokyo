@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Central de Ajuda{% endblock %}
+{% block breadcrumb %}Central de ajuda{% endblock %}
 {% block content %}
 <div class="page-header help-page-header">
   <div>
@@ -20,9 +21,9 @@
       <thead><tr><th>Etapa</th><th>Status</th><th></th></tr></thead>
       <tbody>
       {% for label, done, href in checklist %}
-      <tr>
+      <tr class="tr-static">
         <td class="td-strong">{{ label }}</td>
-        <td><span class="badge b-{{ 'green' if done else 'yellow' }}">{{ 'Concluído' if done else 'Pendente' }}</span></td>
+        <td><span class="badge b-{{ 'green' if done else 'amber' }}"><span class="dot"></span>{{ 'Concluído' if done else 'Pendente' }}</span></td>
         <td><a class="btn btn-ghost btn-sm" href="{{ href }}">Abrir</a></td>
       </tr>
       {% endfor %}

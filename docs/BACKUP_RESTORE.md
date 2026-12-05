@@ -1,5 +1,11 @@
 # Backup e restore
 
+**Validação local em 04/12/2026.** Os 108 testes de geração, verificação, alertas e restauração passaram em Docker. O watchdog confere o SHA-256 do arquivo cifrado e calcula a idade a partir da mais antiga entre a data de criação do manifesto e a data de modificação do arquivo. Datas futuras ou inválidas provocam falha. Os novos backups têm um identificador único no nome e o arquivo cifrado só é publicado depois do manifesto. As mudanças desta rodada ainda precisam ser publicadas e validadas no Raspberry Pi.
+
+**Ensaio no Pi em 29/11/2026.** O dump `zokyo_zokyo_20261129_151017.sql.gz.enc` foi restaurado em uma instância MariaDB temporária, acessível somente por socket Unix. A instância recuperou 60 tabelas, 8 triggers e a migração `20261120_0069`. O comando `audit-verify` conferiu 82 de 82 eventos, sem inconsistências. O backup `zokyo_uploads_20261129_053805.tar.gz.enc` também foi restaurado separadamente, com 4 arquivos validados. As cópias temporárias foram removidas e o MariaDB de produção permaneceu ativo. O ensaio foi feito no próprio Pi.
+
+**Decisão de 29/11/2026:** manter os backups cifrados no Raspberry Pi, em `/home/tamanini/backups/zokyo`, fora do repositório. Banco, storage e watchdog usam esse diretório, com modo `0700`. A cópia externa fica adiada por decisão do proprietário.
+
 **2026-11-29 — ensaio integrado em Docker:** dados sintéticos em MariaDB 11 e um arquivo privado foram cifrados, copiados via `rclone` para um destino local descartável com os metadados e a âncora, e restaurados a partir dessa cópia. A linha do banco e os bytes do arquivo recuperado conferiram. O fluxo de scripts levou 2,2 s com essa amostra. A homologação com destino externo e dados reais continua pendente.
 
 **2026-11-29:** acesso SSH pela LAN restabelecido. O release ativo era `7028eeb120dbcdf923d055a7b7d051c005d09a8c`; `flask db current` e `flask db heads` apontaram para `20261120_0069`. Zokyo, MariaDB, Redis, Nginx e Cloudflare Tunnel estavam ativos. `/healthz` e `/readyz` responderam HTTP 200 com `status: ok` e `status: ready`, respectivamente, e o readiness retornou `database: ok`.

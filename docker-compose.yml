@@ -27,6 +27,8 @@ services:
 
   app:
     build: .
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       FLASK_ENV: development
       SECRET_KEY: ${SECRET_KEY:-dev-only-0123456789abcdef0123456789abcdef}
@@ -59,7 +61,7 @@ services:
     volumes:
       - uploads_data:/app/instance/uploads
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()"]
       interval: 30s
@@ -69,6 +71,9 @@ services:
   djtech:
     build:
       context: ./dj-tech
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
     environment:
       HOST: 0.0.0.0
       PORT: 5500
@@ -77,7 +82,7 @@ services:
       app:
         condition: service_healthy
     ports:
-      - "5500:5500"
+      - "127.0.0.1:5500:5500"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5500/', timeout=3).read()"]
       interval: 30s

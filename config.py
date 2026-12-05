@@ -59,9 +59,10 @@ class Config:
         "mysql+pymysql://root:@127.0.0.1:3306/zokyo?charset=utf8mb4"
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     if SQLALCHEMY_DATABASE_URI.startswith("sqlite"):
-        SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+        SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "hide_parameters": True}
     else:
         SQLALCHEMY_ENGINE_OPTIONS = {
+            "hide_parameters": True,
             "pool_recycle":  int(os.environ.get("DB_POOL_RECYCLE", "900")),
             "pool_pre_ping": True,
             "pool_use_lifo": True,
@@ -112,6 +113,7 @@ class Config:
     PRIVACY_REQUEST_LIMIT_PER_HOUR = max(1, int(os.environ.get("PRIVACY_REQUEST_LIMIT_PER_HOUR", "10")))
     REDIS_URL = os.environ.get("REDIS_URL", "").strip() or None
     TENANT_BASE_DOMAIN = os.environ.get("TENANT_BASE_DOMAIN", "tamanini.dev.br").strip().lower()
+    PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").strip()
     TENANT_DNS_MODE = os.environ.get("TENANT_DNS_MODE", "manual").strip().lower()
     TENANT_DNS_TARGET = os.environ.get("TENANT_DNS_TARGET", "").strip()
     CLOUDFLARE_API_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip() or None
@@ -126,7 +128,7 @@ class Config:
     SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
     SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "").strip() or None
     SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
-    SMTP_STARTTLS = os.environ.get("SMTP_STARTTLS", "true").lower() in ("1", "true", "yes", "on")
+    SMTP_STARTTLS = os.environ.get("SMTP_STARTTLS", "true").strip().lower() in ("1", "true", "yes", "on")
     MAIL_FROM = os.environ.get("MAIL_FROM", "").strip() or None
     SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip() or None
     SENTRY_TRACES_SAMPLE_RATE = float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0"))

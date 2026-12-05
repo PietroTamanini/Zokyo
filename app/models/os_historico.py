@@ -23,6 +23,7 @@ class OSHistorico(db.Model):
     usuario_id      = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=True)
     status_anterior = db.Column(db.String(30))
     status_novo     = db.Column(db.String(30), nullable=False)
+    justificativa   = db.Column(db.String(500), nullable=True)
     criado_em       = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
     def to_dict(self):

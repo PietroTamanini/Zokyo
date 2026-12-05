@@ -64,6 +64,17 @@ def test_regeneration_rejects_missing_token_at_route_layer(env):
         assert code == 401 and body.json["status"] is False
 
 
+def test_api_login_rejects_non_string_credentials(env, monkeypatch):
+    app, _, _ = env
+    monkeypatch.setattr(auth.time, "sleep", lambda _: None)
+    client = app.test_client()
+    for payload in ({"email": ["user@example.test"], "password": "value"},  # pragma: allowlist secret
+                    {"email": "admin.pages@example.com", "password": ["value"]}):
+        response = client.post("/api/v1/login", json=payload)
+        assert response.status_code == 401
+        assert response.json["status"] is False
+
+
 def test_logout_without_current_user_and_twofactor_get(env):
     import time
 
@@ -90,6 +101,6 @@ def test_regeneration_handles_absent_prior_record_at_route_layer(env, monkeypatc
     with app.test_request_context("/api/v1/reGenToken", method="POST"):
         user = db.session.get(Usuario, 1)
         monkeypatch.setattr("app.utils.auth.authenticate_bearer_session", lambda: user)
-        monkeypatch.setattr("app.services.user_sessions.current_session_record", lambda _: None)
-        response = auth.api_v1_regen_token()
-        assert response.json["status"] is True
+        monkeypatch.setattr("app.services.user_sessions.current_session_record", lambda *_args, **_kwargs: None)
+        response, code = auth.api_v1_regen_token()
+        assert code == 401 and response.json["status"] is False

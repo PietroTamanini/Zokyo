@@ -1,9 +1,13 @@
 import hashlib
+from datetime import datetime, timezone
+
+import pytest
 
 from app import create_app
 from app.extensions import db
 from app.models import Cliente, EventoLog, OrdemServico, Organization, OSHistorico, PortalToken, Transacao, Usuario
-from app.services.portal import criar_link_portal
+from app.services.portal import buscar_token_portal, criar_link_portal, decidir_orcamento
+from app.utils.public_links import public_token_url
 
 
 def make_app():
@@ -35,11 +39,132 @@ def seed(app):
         return user.id, service_order.id
 
 
+def test_links_da_empresa_usam_dominio_canonico():
+    app = make_app()
+    seed(app)
+    app.config.update(PUBLIC_BASE_URL="https://plataforma.example.test", TENANT_BASE_DOMAIN="example.test")
+    with app.test_request_context("/", base_url="https://origem-invalida.example.test"):
+        assert public_token_url("portal.publico", "token-ficticio", 1) == (
+            "https://portal-teste.example.test/portal/os/token-ficticio"
+        )
+        assert public_token_url("usuarios.aceitar_convite", "token-ficticio", 1) == (
+            "https://portal-teste.example.test/convite/token-ficticio"
+        )
+
+
+def test_links_publicos_respeitam_empresa_do_dominio():
+    app = make_app()
+    app.config["TENANT_BASE_DOMAIN"] = "example.test"
+    user_id, order_id = seed(app)
+    with app.app_context():
+        db.session.add(Organization(id=2, nome="Outra", slug="outra", subdomain="outra"))
+        raw = criar_link_portal(db.session.get(OrdemServico, order_id), db.session.get(Usuario, user_id), "tracking")
+        db.session.commit()
+    client = app.test_client()
+    for suffix in ("", "/pdf"):
+        path = f"/portal/os/{raw}{suffix}"
+        assert client.get(path, base_url="https://portal-teste.example.test").status_code == 200
+        assert client.get(path, base_url="https://outra.example.test").status_code == 404
+
+
+def test_decisao_rele_o_token_revogado_antes_de_gravar():
+    app = make_app()
+    user_id, order_id = seed(app)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        raw = criar_link_portal(order, db.session.get(Usuario, user_id), "budget")
+        db.session.commit()
+        token = buscar_token_portal(raw)
+        PortalToken.query.filter_by(id=token.id).update(
+            {"revogado_em": datetime.now(timezone.utc)}, synchronize_session=False,
+        )
+        assert token.revogado_em is None
+        with pytest.raises(ValueError, match="revogado"):
+            decidir_orcamento(token, "approved")
+        assert order.orcamento_status is None
+
+
+def test_decisao_rejeita_token_removido_apos_leitura():
+    app = make_app()
+    user_id, order_id = seed(app)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        raw = criar_link_portal(order, db.session.get(Usuario, user_id), "budget")
+        db.session.commit()
+        token = buscar_token_portal(raw)
+        PortalToken.query.filter_by(id=token.id).delete(synchronize_session=False)
+        with pytest.raises(ValueError, match="não foi encontrado"):
+            decidir_orcamento(token, "approved")
+        assert order.orcamento_status is None
+
+
+def test_portal_retorna_404_se_token_some_durante_decisao(monkeypatch):
+    app = make_app()
+    user_id, order_id = seed(app)
+    with app.app_context():
+        raw = criar_link_portal(db.session.get(OrdemServico, order_id), db.session.get(Usuario, user_id), "budget")
+        db.session.commit()
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_csrf_token"] = "portal-csrf"
+
+    def withdraw(token, *_args, **_kwargs):
+        monkeypatch.setattr("app.routes.portal.buscar_token_portal", lambda *_: None)
+        raise ValueError("fixture token became unavailable")
+
+    monkeypatch.setattr("app.routes.portal.decidir_orcamento", withdraw)
+    response = client.post(f"/portal/os/{raw}", data={"decisao": "approved", "_csrf_token": "portal-csrf"})
+    assert response.status_code == 404
+
+
+def test_link_publico_nao_exibe_os_excluida():
+    app = make_app()
+    user_id, order_id = seed(app)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        raw = criar_link_portal(order, db.session.get(Usuario, user_id), "budget")
+        order.deletado_em = datetime.now(timezone.utc)
+        db.session.commit()
+        with pytest.raises(ValueError, match="encontrada"):
+            criar_link_portal(order, db.session.get(Usuario, user_id), "tracking")
+    client = app.test_client()
+    assert client.get(f"/portal/os/{raw}").status_code == 404
+    invalid_pdf = client.get(f"/portal/os/{raw}/pdf")
+    assert invalid_pdf.status_code == 404
+    assert invalid_pdf.cache_control.no_store
+    assert invalid_pdf.headers["Referrer-Policy"] == "no-referrer"
+
+
+@pytest.mark.parametrize("disabled", ["cliente", "empresa"])
+def test_cadastro_inativo_bloqueia_acesso_a_links_publicos(disabled):
+    app = make_app()
+    user_id, order_id = seed(app)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        user = db.session.get(Usuario, user_id)
+        raw = criar_link_portal(order, user, "budget")
+        db.session.commit()
+        if disabled == "cliente":
+            order.cliente.ativo = False
+        else:
+            db.session.get(Organization, order.organization_id).ativo = False
+        db.session.commit()
+        with pytest.raises(ValueError, match="encontrada"):
+            criar_link_portal(order, user, "tracking")
+    client = app.test_client()
+    assert client.get(f"/portal/os/{raw}").status_code == 404
+    assert client.get(f"/portal/os/{raw}/pdf").status_code == 404
+
+
 def test_portal_armazena_so_hash_e_nao_expoe_dados_internos():
     app = make_app()
     user_id, os_id = seed(app)
     with app.app_context():
         raw = criar_link_portal(db.session.get(OrdemServico, os_id), db.session.get(Usuario, user_id), "budget")
+        db.session.add(OSHistorico(
+            organization_id=1, os_id=os_id, usuario_id=user_id,
+            status_novo="em_reparo", justificativa="JUSTIFICATIVA INTERNA",
+        ))
         db.session.commit()
         stored = PortalToken.query.one()
         assert stored.token_hash == hashlib.sha256(raw.encode()).hexdigest()
@@ -53,11 +178,16 @@ def test_portal_armazena_so_hash_e_nao_expoe_dados_internos():
     assert "SERIE-SECRETA" not in body
     assert "DIAGNOSTICO INTERNO" not in body
     assert "Cliente Sigiloso" not in body
+    assert "JUSTIFICATIVA INTERNA" not in body
+    assert "Em Reparo" in body
     assert "Baixar comprovante" in body
 
     pdf = app.test_client().get(f"/portal/os/{raw}/pdf")
     assert pdf.status_code == 200
     assert pdf.mimetype == "application/pdf"
+    assert pdf.cache_control.no_store and pdf.cache_control.private
+    assert pdf.headers["Referrer-Policy"] == "no-referrer"
+    assert "noindex" in pdf.headers["X-Robots-Tag"]
     assert pdf.data.startswith(b"%PDF")
     assert b"SERIE-SECRETA" not in pdf.data
     assert b"DIAGNOSTICO INTERNO" not in pdf.data
@@ -92,6 +222,15 @@ def test_aprovacao_e_idempotente_e_registra_transicao():
         assert raw not in combined
         assert "Cliente Sigiloso" not in combined
         assert "DIAGNOSTICO INTERNO" not in combined
+        replacement = criar_link_portal(service_order, db.session.get(Usuario, user_id), "budget")
+        db.session.commit()
+
+    assert client.get(f"/portal/os/{replacement}").status_code == 200
+    denied = client.post(f"/portal/os/{replacement}", data={"decisao": "rejected", "_csrf_token": "portal-csrf"})
+    assert denied.status_code == 409
+    with app.app_context():
+        assert db.session.get(OrdemServico, os_id).orcamento_status == "approved"
+        assert OSHistorico.query.filter_by(os_id=os_id, status_novo="em_reparo").count() == 1
 
 
 def test_novo_link_revoga_o_anterior():

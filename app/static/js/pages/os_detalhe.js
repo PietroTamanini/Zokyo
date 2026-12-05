@@ -9,7 +9,7 @@ async function enviarWhatsApp() {
   const btn = document.getElementById('btn-whatsapp');
   if (btn) {
     btn.disabled = true;
-    btn.textContent = '⏳ Enviando...';
+    btn.textContent = 'Enviando...';
   }
 
   try {
@@ -22,7 +22,7 @@ async function enviarWhatsApp() {
       }
     });
 
-    const data = await resp.json();
+    const data = await resp.json().catch(() => ({}));
 
     if (resp.status === 401) {
       showToast('Sessão expirada. Faça login novamente.', 'amber');
@@ -34,8 +34,8 @@ async function enviarWhatsApp() {
       return;
     }
 
-    if (data.erro) {
-      showToast('Erro: ' + data.erro, 'red');
+    if (data.erro || !resp.ok) {
+      showToast('Erro: ' + (data.erro || 'Não foi possível enviar a mensagem.'), 'red');
       return;
     }
 
@@ -50,11 +50,11 @@ async function enviarWhatsApp() {
     }
 
     if (data.link) {
-      window.open(data.link, '_blank');
+      window.open(data.link, '_blank', 'noopener,noreferrer');
       if (data.modo === 'simulacao') {
         showToast('WhatsApp aberto. Clique em Enviar no app.', 'blue');
       } else {
-        showToast('Envio automatico indisponivel. Abrindo wa.me.', 'amber');
+        showToast('Envio automático indisponível. Abrindo wa.me.', 'amber');
       }
     }
 

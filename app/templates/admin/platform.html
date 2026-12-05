@@ -11,6 +11,7 @@
       <p class="page-sub">{% if admin_view == 'overview' %}{{ summary.organizations }} empresas &middot; {{ summary.active_subscriptions }} assinaturas em dia{% elif admin_view == 'organizations' %}{{ result_count }} empresas{% elif admin_view == 'domains' %}{{ base_domain }}{% elif admin_view == 'plans' %}{{ plans|length }} planos cadastrados &middot; {{ plans|selectattr('ativo')|list|length }} ativos{% elif admin_view == 'company' %}{{ org.custom_domain or (org.slug ~ '.' ~ base_domain) }}{% endif %}</p>
     </div>
     <div class="admin-header-actions">
+      <button type="button" class="btn btn-outline" data-action="start-product-tour">Tour guiado</button>
       {% if admin_view in ['company', 'new-company'] %}
       <a class="btn btn-outline" href="{{ url_for('platform.index', view='organizations') }}">Voltar para empresas</a>
       {% else %}
@@ -33,4 +34,10 @@
     {% include 'admin/partials/_organization_actions.html' %}
   {% endif %}
 </div>
+{% set platform_tour = true %}
+{% include 'partials/_product_tour.html' %}
+{% endblock %}
+{% block extra_scripts %}
+{{ super() }}
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/dashboard-tour.js', v='20261129-9') }}"></script>
 {% endblock %}

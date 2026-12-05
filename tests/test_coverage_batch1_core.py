@@ -358,7 +358,7 @@ class Batch1CoreCoverageTests(unittest.TestCase):
             self.assertEqual(order_notifications.queue_order_event(os_sem_cliente, "os_criada", "idem-1"), [])
 
             with self.assertRaises(ValueError):
-                portal.decidir_orcamento(MagicMock(id=99999, purpose="budget"), "approved")
+                portal.decidir_orcamento(MagicMock(id=99999, os_id=99999, organization_id=1, purpose="budget"), "approved")
 
             with patch(
                 "app.services.privacy_encryption_audit.decrypt_value",
@@ -587,6 +587,10 @@ class Batch1CoreCoverageTests(unittest.TestCase):
             audit_integrity.assert_event_chain(record_success=True, anchor_dir=None)
 
     def test_domain_resolution_and_tenant_site_bundle_edges(self):
+        bundle_dir = TemporaryDirectory()
+        self.addCleanup(bundle_dir.cleanup)
+        self.app.config["SITES_UPLOAD_FOLDER"] = bundle_dir.name
+
         self.assertFalse(domain_resolution.is_valid_host(""))
         self.assertIsNone(domain_resolution.resolve_organization_from_host(None))
         self.assertIsNone(domain_resolution.resolve_organization_from_current_request())
@@ -640,6 +644,8 @@ class Batch1CoreCoverageTests(unittest.TestCase):
             self.app.config["SITES_MAX_FILES"] = 2
             with self.assertRaises(tenant_site_bundle.SiteBundleError):
                 tenant_site_bundle.publish_bundle(site, _make_zip({"a.html": "1", "b.html": "2", "c.html": "3"}))
+            with self.assertRaises(tenant_site_bundle.SiteBundleError):
+                tenant_site_bundle.publish_bundle(site, _make_zip({"index.html": "1", "a/": "", "b/": ""}))
             self.app.config["SITES_MAX_FILES"] = 2000
 
             self.app.config["SITES_MAX_BUNDLE_MB"] = 0
@@ -659,9 +665,21 @@ class Batch1CoreCoverageTests(unittest.TestCase):
             with self.assertRaises(tenant_site_bundle.SiteBundleError):
                 tenant_site_bundle.publish_bundle(site, _make_zip({"d1/other.html": "1"}))
 
+            for assets in (
+                {"Assets.js": "1", "assets.js": "2"},
+                {"assets": "1", "assets/app.js": "2"},
+                {"assets/app.js:stream": "1"},
+                {"assets/NUL.txt": "1"},
+            ):
+                with self.subTest(assets=assets):
+                    with self.assertRaises(tenant_site_bundle.SiteBundleError):
+                        tenant_site_bundle.publish_bundle(site, _make_zip({"index.html": "ok", **assets}))
+            self.assertIsNone(site.site_bundle_version)
+            self.assertEqual(list((Path(bundle_dir.name) / str(site.organization_id)).iterdir()), [])
+
             pub_res = tenant_site_bundle.publish_bundle(
                 site,
-                _make_zip({"dist/index.html": "<h1>SPA</h1>", "dist/app.js": "console.log(1);"}),
+                _make_zip({"./": "", "dist/": "", "dist/index.html": "<h1>SPA</h1>", "dist/app.js": "console.log(1);"}),
             )
             self.assertEqual(pub_res["files"], 2)
 
@@ -880,6 +898,12 @@ class Batch1CoreCoverageTests(unittest.TestCase):
             with self.app.test_request_context("/api/os", headers={"Authorization": f"Bearer {raw_tok}"}):
                 authed = auth_utils.authenticate_bearer_session()
                 self.assertEqual(authed.id, 3)
+
+            op_user.must_change_password = True
+            db.session.commit()
+            with self.app.test_request_context("/api/v1/usuarios/alterar-senha", method="POST", headers={"Authorization": f"Bearer {raw_tok}"}):
+                self.assertEqual(auth_utils.authenticate_bearer_session().id, 3)
+            op_user.must_change_password = False
 
             op_user.ativo = False
             db.session.commit()

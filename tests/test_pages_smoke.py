@@ -34,6 +34,153 @@ from app.models import (
 )
 
 
+def _png_upload():
+    from PIL import Image
+
+    image = BytesIO()
+    Image.new("RGB", (80, 60), "blue").save(image, format="PNG")
+    image.seek(0)
+    return image
+
+
+def test_kanban_exige_e_registra_justificativa(tmp_path):
+    from app.models import OSHistorico
+
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    endpoint = f"/os/kanban/{ordem_id}/status"
+    for justification in ({}, {"justificativa": "  "}, {"justificativa": "x" * 501}):
+        response = _post(client, endpoint, {"status": "em_reparo", **justification})
+        assert response.location.endswith("/os/kanban")
+        with app.app_context():
+            assert db.session.get(OrdemServico, ordem_id).status == "recepcao"
+            assert OSHistorico.query.filter_by(os_id=ordem_id, status_novo="em_reparo").count() == 0
+    response = _post(client, endpoint, {"status": "em_reparo", "justificativa": "Cliente autorizou o reparo."})
+    assert response.location.endswith("/os/kanban")
+    repeated = _post(client, endpoint, {"status": "em_reparo", "justificativa": "Reenvio da movimentação."})
+    assert repeated.location.endswith("/os/kanban")
+    with app.app_context():
+        assert db.session.get(OrdemServico, ordem_id).status == "em_reparo"
+        transition = OSHistorico.query.filter_by(os_id=ordem_id, status_novo="em_reparo").one()
+        assert transition.justificativa == "Cliente autorizou o reparo."
+    assert b"Cliente autorizou o reparo." in client.get(f"/os/visualizar/{ordem_id}").data
+
+
+def test_relatorios_aceitam_ultimo_dia_do_calendario(tmp_path):
+    _app, client, _order_id = _make_pages_client(tmp_path)
+    for route in ("/relatorios", "/relatorios/rentabilidade-servicos"):
+        response = client.get(f"{route}?inicio=9999-12-31&fim=9999-12-31")
+        assert response.status_code == 200
+
+
+def test_relatorios_contam_decisoes_do_portal_e_legadas(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        now = datetime.now()
+        order.data_entrada = now
+        order.orcamento_status = "approved"
+        for status in ("approved", "rejected", "aprovado", None):
+            db.session.add(OrdemServico(
+                organization_id=order.organization_id, cliente_id=order.cliente_id,
+                usuario_id=order.usuario_id, tipo_aparelho="Notebook",
+                data_entrada=now, orcamento_status=status,
+            ))
+        db.session.commit()
+    response = client.get(f"/relatorios?inicio={now:%Y-%m-%d}&fim={now:%Y-%m-%d}")
+    assert response.status_code == 200
+    assert b"75.0%" in response.data
+
+
+def test_pdf_de_garantia_e_especifico_para_os_entregue(tmp_path):
+    app, client, ordem_id = _make_pages_client(tmp_path)
+    url = f"/garantias/imprimir/{ordem_id}"
+    assert client.get(url).status_code == 404
+    with app.app_context():
+        ordem = db.session.get(OrdemServico, ordem_id)
+        ordem.status = "entregue"
+        ordem.data_saida = datetime(2020, 11, 29)
+        ordem.garantia_dias = 90
+        db.session.commit()
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+    assert response.data.startswith(b"%PDF")
+    assert b"Termo de Garantia" in response.data
+    assert "Garantia_OS_" in response.headers["Content-Disposition"]
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    anonymous = app.test_client().get(url)
+    assert anonymous.status_code == 302
+    assert "/login" in anonymous.location
+    assert anonymous.mimetype != "application/pdf"
+    assert client.get(f"/garantias/imprimirGarantiaOs/{ordem_id}").status_code == 200
+    with app.app_context():
+        ordem = db.session.get(OrdemServico, ordem_id)
+        ordem.garantia_dias = 2_147_483_647
+        db.session.commit()
+    assert client.get(url).status_code == 200
+    with app.app_context():
+        ordem = db.session.get(OrdemServico, ordem_id)
+        ordem.garantia_dias = 0
+        db.session.commit()
+    assert client.get(url).status_code == 404
+    assert b"PDF da garantia" not in client.get(f"/garantias/visualizar/{ordem_id}").data
+
+
+def test_upload_de_foto_valida_conteudo_e_remove_metadados():
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+    from werkzeug.datastructures import FileStorage
+
+    from app.routes.pages import _validar_fotos
+
+    png = BytesIO()
+    metadata = PngInfo()
+    metadata.add_text("private", "remove")
+    Image.new("RGB", (80, 60), "blue").save(png, format="PNG", pnginfo=metadata)
+    png.seek(0)
+    validos, erros = _validar_fotos([
+        FileStorage(BytesIO(b"<svg></svg>"), filename="falsa.png", content_type="image/png"),
+        FileStorage(png, filename="real.png", content_type="image/png"),
+    ])
+    assert len(erros) == 1 and "falsa.png" in erros[0]
+    assert len(validos) == 1
+    with validos[0].stream as stream, Image.open(stream) as image:
+        assert image.size == (80, 60)
+        assert "private" not in image.info
+
+    app = create_app("development")
+    with app.test_request_context("/arquivos/adicionar", method="POST"):
+        validos, erros = _validar_fotos([
+            FileStorage(BytesIO(png.getvalue()), filename="real.png", content_type="image/png"),
+        ])
+        assert not erros
+        normalized = validos[0].stream
+        assert not normalized.closed
+    assert normalized.closed
+
+
+def test_upload_de_foto_rejeita_limites_antes_e_depois_da_conversao(monkeypatch):
+    from PIL import Image
+    from werkzeug.datastructures import FileStorage
+
+    from app.routes.pages import _validar_fotos
+
+    large = BytesIO()
+    Image.new("RGB", (4097, 1)).save(large, format="PNG")
+    small = BytesIO()
+    Image.new("RGB", (80, 60)).save(small, format="PNG")
+    validas, erros = _validar_fotos([FileStorage(large, filename="grande.png", content_type="image/png")])
+    assert not validas and "imagem inválida" in erros[0]
+    monkeypatch.setattr("app.utils.security.MAX_UPLOAD_BYTES", 1)
+    validas, erros = _validar_fotos([FileStorage(small, filename="foto.png", content_type="image/png")])
+    assert not validas and erros
+    monkeypatch.setattr("app.routes.pages.validar_upload", lambda *_: [])
+    small.seek(0)
+    validas, erros = _validar_fotos([FileStorage(small, filename="foto.png", content_type="image/png")])
+    assert not validas and "imagem inválida" in erros[0]
+
+
 def _make_pages_client(instance_path=None):
     app = create_app("development")
     app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
@@ -152,7 +299,10 @@ def test_os_baixada_some_da_lista_principal_e_pode_restaurar(tmp_path):
 
 
 def test_dashboard_help_menu_and_module_guides_render(tmp_path):
-    _app, client, _order_id = _make_pages_client(tmp_path)
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        db.session.get(OrdemServico, order_id).status = "cancelado"
+        db.session.commit()
     response = client.get("/app")
     assert response.status_code == 200
     html = response.get_data(as_text=True)
@@ -268,6 +418,10 @@ def test_cancelar_os_devolve_pecas_consumidas_ao_estoque(monkeypatch, tmp_path):
     assert canceled.status_code == 302
     with app.app_context():
         assert db.session.get(OrdemServico, order_id).status == "cancelado"
+        assert db.session.get(Peca, part_id).quantidade == 5
+    assert _post(client, f"/os/{order_id}/deletar", {}).status_code == 302
+    with app.app_context():
+        assert db.session.get(OrdemServico, order_id).deletado_em is not None
         assert db.session.get(Peca, part_id).quantidade == 5
 
 
@@ -453,12 +607,17 @@ def test_edicao_de_lancamento_rejeita_campos_invalidos_e_normaliza_status(tmp_pa
     for invalid_data in (
         {"tipo": "receita", "valor": "inválido", "descricao": "Teste"},
         {"tipo": "receita", "valor": "-1", "descricao": "Teste"},
+        {"tipo": "receita", "valor": "NaN", "descricao": "Teste"},
+        {"tipo": "receita", "valor": "10", "descricao": "Teste", "comissao_percentual": "Infinity"},
         {"tipo": "desconhecido", "valor": "10", "descricao": "Teste"},
         {"tipo": "receita", "valor": "10", "descricao": "  "},
         {"tipo": "receita", "valor": "10000000", "descricao": "Teste"},
     ):
         response = _post(client, f"/financeiro/editar/{transaction_id}", invalid_data)
         assert response.status_code == 302
+
+    with app.app_context():
+        assert db.session.get(Transacao, transaction_id).descricao == "Entrada"
 
     updated = _post(client, f"/lancamentos/editar/{transaction_id}", {
         "tipo": "despesa", "valor": "250", "status": "inexistente",
@@ -623,6 +782,29 @@ def test_upload_de_arquivo_recusa_os_ausente_e_foto_invalida(tmp_path):
         assert OSFoto.query.count() == 0
 
 
+def test_upload_de_foto_da_os_envia_stream_quando_storage_esta_ativo(tmp_path, monkeypatch):
+    from PIL import Image
+
+    app, client, order_id = _make_pages_client(tmp_path)
+    image = BytesIO()
+    Image.new("RGB", (80, 60), "red").save(image, format="PNG")
+    image.seek(0)
+    uploaded = []
+
+    def mirror(key, stream, content_type):
+        uploaded.append((key, stream.read(), content_type))
+
+    monkeypatch.setattr("app.services.object_storage.enabled", lambda: True)
+    monkeypatch.setattr("app.services.object_storage.put", mirror)
+    response = client.post("/arquivos/adicionar", data={
+        "_csrf_token": "csrf-pages", "os_id": str(order_id), "fotos": (image, "foto.png"),
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        stored = OSFoto.query.one()
+        assert uploaded == [(stored.filename, (tmp_path / "uploads" / stored.filename).read_bytes(), "image/png")]
+
+
 def test_download_de_foto_da_os_bloqueia_traversal_e_falha_de_storage(monkeypatch, tmp_path):
     app, client, order_id = _make_pages_client(tmp_path)
     with app.app_context():
@@ -634,7 +816,7 @@ def test_download_de_foto_da_os_bloqueia_traversal_e_falha_de_storage(monkeypatc
         )
         stored = OSFoto(
             organization_id=1, os_id=order_id, usuario_id=user_id,
-            filename="missing-image.jpg", original_filename="foto.jpg",
+            filename="missing-image.jpg", original_filename="foto.jpg", mime_type="image/jpeg",
         )
         db.session.add_all([traversal, stored])
         db.session.commit()
@@ -645,6 +827,7 @@ def test_download_de_foto_da_os_bloqueia_traversal_e_falha_de_storage(monkeypatc
 
     from app.services import object_storage
 
+    assert client.get(f"/uploads/os-fotos/{stored_id}").status_code == 404
     monkeypatch.setattr(object_storage, "hydrate", lambda *_args: (_ for _ in ()).throw(OSError("offline")))
     failed = client.get(f"/uploads/os-fotos/{stored_id}")
     assert failed.status_code == 404
@@ -677,6 +860,23 @@ def test_garantia_edicao_rejeita_prazo_e_data_invalidos(tmp_path):
         order = db.session.get(OrdemServico, order_id)
         assert order.garantia_dias == 90
         assert order.status == "recepcao"
+
+
+def test_garantia_nao_entrega_os_sem_permissao_de_gestao(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        user = db.session.get(Usuario, order.usuario_id)
+        user.nivel = "operacional"
+        user.permissoes_negadas = ["os.manage"]
+        db.session.commit()
+    with client.session_transaction() as state:
+        state["nivel"] = "operacional"
+        state["perfil"] = "operacional"
+    response = _post(client, f"/garantias/editar/{order_id}", {"garantia_dias": "30"})
+    assert response.status_code == 403
+    with app.app_context():
+        assert db.session.get(OrdemServico, order_id).status == "recepcao"
 
 
 
@@ -922,7 +1122,9 @@ def test_paginas_principais_autenticadas_renderizam_sem_erro(monkeypatch, tmp_pa
         response = client.get(path, follow_redirects=path in {"/minhaConta", "/alterarSenha"})
         assert response.status_code == 200, f"{path}: {response.status_code} {response.get_data(as_text=True)[:300]}"
 
-    for path in ("/configuracoes", "/configuracoes/notificacoes", "/configurar", "/emitente", "/importacao/bancos", "/privacidade/retencao"):
+    for path in ("/configuracoes", "/configurar", "/emitente"):
+        assert client.get(path, follow_redirects=True).status_code == 200
+    for path in ("/configuracoes/notificacoes", "/importacao/bancos", "/privacidade/retencao"):
         assert client.get(path).status_code in (302, 403)
     assert client.get("/platform").status_code == 403
     global_client = platform_client(_app, "pages-csrf")
@@ -1599,6 +1801,7 @@ def test_api_v1_login_e_regeneracao_token_bearer(tmp_path):
     api = app.test_client()
     login = api.post("/api/v1/login", json={"email": "admin.pages@example.com", "password": "Senha!123"})
     assert login.status_code == 200
+    assert login.cache_control.private and login.cache_control.no_store
     token = login.json["token"]
 
     bearer = {"Authorization": f"Bearer {token}"}
@@ -1608,10 +1811,14 @@ def test_api_v1_login_e_regeneracao_token_bearer(tmp_path):
 
     regen = app.test_client().post("/api/v1/reGenToken", headers=bearer)
     assert regen.status_code == 200
+    assert regen.cache_control.private and regen.cache_control.no_store
     new_token = regen.json["token"]
     assert new_token != token
 
     assert app.test_client().get("/api/v1/conta", headers=bearer).status_code == 401
+    rejected = app.test_client().post("/api/v1/reGenToken", headers=bearer)
+    assert rejected.status_code == 401
+    assert rejected.cache_control.private and rejected.cache_control.no_store
     assert app.test_client().get("/api/v1/conta", headers={"Authorization": f"Bearer {new_token}"}).status_code == 200
     with app.app_context():
         token_event = EventoLog.query.filter_by(modulo="sessoes", tipo="seguranca").one()
@@ -1781,7 +1988,7 @@ def test_formularios_html_principais_executam_fluxos_de_mutacao(tmp_path):
         "modelo": "Modelo",
         "defeito_alegado": "Nao carrega",
         "garantia_dias": "90",
-        "fotos": (BytesIO(b"fake-image"), "foto.png"),
+        "fotos": (_png_upload(), "foto.png"),
     }).status_code == 302
 
 
@@ -1922,8 +2129,6 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
         "/garantias/adicionar",
         f"/garantias/editar/{ordem_id}",
         f"/garantias/visualizar/{ordem_id}",
-        f"/garantias/imprimir/{ordem_id}",
-        f"/garantias/imprimirGarantiaOs/{ordem_id}",
         "/arquivos/",
         "/arquivos/adicionar",
         "/arquivos/download/1",
@@ -2148,6 +2353,9 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
         "observacoes": "Garantia Zokyo",
     })
     assert garantia_post.status_code == 302
+    with app.app_context():
+        event = OSHistorico.query.filter_by(os_id=ordem_id, status_novo="entregue").one()
+        assert event.justificativa == "Entrega registrada na configuração da garantia."
 
     garantia_ver = client.get(f"/garantias/visualizar/{ordem_id}")
     assert garantia_ver.status_code == 200
@@ -2166,8 +2374,8 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
     assert audit_clean.location.endswith("/logs")
     with app.app_context():
         assert db.session.get(EventoLog, evento_id) is not None
-    assert client.get("/zokyo/configurar").status_code == 302
-    assert client.get("/zokyo/emitente").status_code == 302
+    assert client.get("/zokyo/configurar").status_code == 200
+    assert client.get("/zokyo/emitente").status_code == 200
 
     backup_page = client.get("/zokyo/backup")
     assert backup_page.status_code == 200
@@ -2184,7 +2392,7 @@ def test_aliases_zokyo_renderizam_ou_redirecionam_sem_erro(tmp_path):
             "_csrf_token": "csrf-pages",
             "os_id": str(ordem_id),
             "descricao": "Foto teste Zokyo",
-            "fotos": (BytesIO(b"fake-image"), "zokyo-test.png"),
+            "fotos": (_png_upload(), "zokyo-test.png"),
         },
         content_type="multipart/form-data",
         follow_redirects=False,
@@ -2652,7 +2860,7 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
         "modelo": "Modelo",
         "defeito_alegado": "Falha",
         "garantia_dias": "90",
-        "fotos": (BytesIO(b"fake-image"), "foto.png"),
+        "fotos": (_png_upload(), "foto.png"),
     }).status_code == 302
     assert _post(client, "/os/nova", {"cliente_id": str(cliente_id)}).status_code == 400
     monkeypatch.setattr("app.routes.pages._check_order_limit", lambda: None)
@@ -2663,7 +2871,7 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
         "modelo": "Modelo",
         "defeito_alegado": "Falha",
         "garantia_dias": "abc",
-        "fotos": (BytesIO(b"fake-image"), "foto.png"),
+        "fotos": (_png_upload(), "foto.png"),
     }).status_code == 400
     assert _post(client, f"/coletas/{coleta_id}/concluir", {
         "tipo_aparelho": "Notebook",
@@ -2672,7 +2880,7 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
         "defeito_alegado": "Falha",
         "prio": "fora",
         "garantia_dias": "90",
-        "fotos": (BytesIO(b"fake-image"), "foto.png"),
+        "fotos": (_png_upload(), "foto.png"),
     }).status_code == 302
 
     assert client.get("/os?q=47999999999").status_code == 200
@@ -2738,6 +2946,9 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
     assert _post(client, f"/os/{sem_fone_id}/status", {"status": "pronto"}).status_code == 302
     fake_notification.payload["last_result"] = {"sucesso": False, "erro": "fora", "link": "https://wa.me/1"}
     assert _post(client, f"/os/{falha_wpp_id}/status", {"status": "pronto"}).status_code == 302
+    fake_notification.payload["last_result"] = {"sucesso": False, "erro": "fora"}
+    assert _post(client, f"/os/{falha_wpp_id}/status", {"status": "em_reparo"}).status_code == 302
+    assert _post(client, f"/os/{falha_wpp_id}/status", {"status": "pronto"}).status_code == 302
     assert _post(client, f"/os/{entrega_id}/status", {"status": "entregue"}).status_code == 302
 
     monkeypatch.setattr("app.utils.pdf_gen.gerar_pdf_os", lambda _os: b"%PDF-pages")
@@ -2766,7 +2977,12 @@ def test_pages_cobre_bordas_restantes_de_coleta_os_pdf_foto_e_notificacao(monkey
         foto_id = foto.id
 
     assert client.get(f"/uploads/os-fotos/{foto_id}").status_code == 200
+    attachment = f"/api/v1/os/{entrega_id}/anexos/{foto_id}"
+    assert client.get(attachment).status_code == 200
     assert _post(client, f"/os/{entrega_id}/deletar", {}).status_code == 302
+    assert client.get(attachment).status_code == 404
+    assert client.get(f"/uploads/os-fotos/{foto_id}").status_code == 404
+    assert client.get(f"/arquivos/visualizar/{foto_id}").status_code == 302
 
     with app.app_context():
         from flask import session as flask_session

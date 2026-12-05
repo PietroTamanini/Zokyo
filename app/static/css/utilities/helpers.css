@@ -1,4 +1,4 @@
-﻿.chip { display: inline-block; background: var(--surface3); border: 1px solid var(--border2); border-radius: 6px; padding: 2px 8px; font-family: "JetBrains Mono", monospace; font-size: 10px; color: var(--text-2); }
+.chip { display: inline-block; background: var(--surface3); border: 1px solid var(--border2); border-radius: 6px; padding: 2px 8px; font-family: "JetBrains Mono", monospace; font-size: 10px; color: var(--text-2); }
 .flex { display: flex; }
 .items-c { align-items: center; }
 .jbet { justify-content: space-between; }
@@ -17,7 +17,7 @@
 .form-group-compact { margin-bottom: 0; }
 .hidden { display: none; }
 .soft-hidden { display: none; }
-.link-blue { color: var(--blue-lt); }
+.link-blue { color: var(--blue-text); }
 .muted-sm { color: var(--text-2); font-size: 12px; }
 .muted-xs { color: var(--text-3); font-size: 11px; }
 .mono-xs { font-family: "JetBrains Mono", monospace; font-size: 10px; }
@@ -27,12 +27,14 @@
 .btn-full { width: 100%; justify-content: center; }
 .btn-full-start { width: 100%; justify-content: flex-start; }
 .mt4{margin-top:4px} .mt8{margin-top:8px} .mt16{margin-top:16px} .mt20{margin-top:20px}
-.mb16{margin-bottom:16px} .mb20{margin-bottom:20px} .mb24{margin-bottom:24px}
+.mb8{margin-bottom:8px} .mb12{margin-bottom:12px} .mb16{margin-bottom:16px} .mb20{margin-bottom:20px} .mb24{margin-bottom:24px}
+.content-narrow{max-width:680px}
+.input-compact{width:min(110px, 100%)}
 .fw6{font-weight:600} .fw7{font-weight:700} .fw8{font-weight:800}
 .txt-c{text-align:center} .txt-r{text-align:right}
-.txt-blue{color:var(--blue)} .txt-green{color:var(--green)} .txt-red{color:var(--red-text, var(--red))}
-.txt-amber{color:var(--amber)} .txt-dim{color:var(--text-2)} .txt-faint{color:var(--text-3)}
-.txt-overdue{color:var(--red-text, var(--red))}
+.txt-blue{color:var(--blue-text)} .txt-green{color:var(--green-text)} .txt-red{color:var(--red-text)}
+.txt-amber{color:var(--amber-text)} .txt-dim{color:var(--text-2)} .txt-faint{color:var(--text-3)}
+.txt-overdue{color:var(--red-text)}
 .div-line { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
 
 /* ── Scrollbar ── */

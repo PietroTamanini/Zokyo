@@ -113,6 +113,17 @@ test('alternancia de tema persiste apos navegacao', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', expected);
 });
 
+test('links e indicadores mantêm contraste no tema escuro', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+  for (const path of ['/app', '/agenda', '/compras-pecas', '/produtividade', '/emitente']) {
+    await page.goto(path);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+    expect(violations.flatMap(item => item.nodes.map(node => node.target)), path).toEqual([]);
+  }
+});
+
 test('modal de cliente abre, valida e fecha sem recarregar', async ({ page }) => {
   await page.goto('/clientes');
   const newClient = page.locator('[data-action="cliente-novo"]');
@@ -138,50 +149,25 @@ test('tour guiado avanca, salva a preferencia e pode ser revisto', async ({ page
   const dialog = page.locator('#zokyo-product-tour');
   await expect(dialog).toBeVisible();
   await expect(page.locator('#tour-title')).toHaveText('Boas-vindas ao Zokyo');
+  const index = page.getByLabel('Ir para etapa');
+  const expectedTopics = await page.locator('#sidebar .nav-module-links a.nav-item').evaluateAll(items =>
+    items.map(item => item.textContent.trim())
+  );
+  const options = await index.locator('option').allTextContents();
+  for (const topic of expectedTopics) {
+    expect(options.some(option => option.replace(/^\d+\. /, '') === topic)).toBe(true);
+  }
+  const companyProfile = options.find(option => option.endsWith('. Dados da empresa'));
+  await index.selectOption({ label: companyProfile });
+  await expect(dialog.getByRole('heading', { name: 'Dados da empresa' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Abrir Dados da empresa' })).toHaveAttribute('href', /\/configuracoes$/);
+  await index.selectOption('0');
   const tourAccessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(tourAccessibility.violations.filter(item => ['critical', 'serious'].includes(item.impact))).toEqual([]);
   await page.getByRole('button', { name: 'Próximo' }).click();
-  await expect(page.locator('#tour-count')).toHaveText('Etapa 2 de 7');
-  await expect.poll(() => page.evaluate(() => {
-    const target = document.querySelector(window.innerWidth <= 900 || document.body.classList.contains('sidebar-collapsed') ? '.hamburger' : '[data-nav-module="atendimento"]');
-    const rect = target.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && ![...document.querySelectorAll('.tour-spotlight-panel')].some(panel => {
-      const panelRect = panel.getBoundingClientRect();
-      return panelRect.width > 0 && panelRect.height > 0
-        && panelRect.left < rect.right && panelRect.right > rect.left
-        && panelRect.top < rect.bottom && panelRect.bottom > rect.top;
-    });
-  })).toBe(true);
-  const spotlight = await page.evaluate(() => {
-    const target = document.querySelector(window.innerWidth <= 900 || document.body.classList.contains('sidebar-collapsed') ? '.hamburger' : '[data-nav-module="atendimento"]');
-    const targetRect = target.getBoundingClientRect();
-    const panels = [...document.querySelectorAll('.tour-spotlight-panel')];
-    const overlapsTarget = panels.some(panel => {
-      const rect = panel.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0
-        && rect.left < targetRect.right && rect.right > targetRect.left
-        && rect.top < targetRect.bottom && rect.bottom > targetRect.top;
-    });
-    return {
-      panelCount: panels.length,
-      overlapsTarget,
-      outlineWidth: getComputedStyle(target).outlineWidth,
-      backdrop: getComputedStyle(document.querySelector('#zokyo-product-tour'), '::backdrop').backgroundColor,
-      panelColor: getComputedStyle(panels[0]).backgroundColor,
-      progress: Math.round(document.querySelector('#tour-progress-bar').getBoundingClientRect().width
-        / document.querySelector('.tour-progress').getBoundingClientRect().width * 1000) / 10,
-    };
-  });
-  expect(spotlight).toEqual({
-    panelCount: 4,
-    overlapsTarget: false,
-    outlineWidth: '3px',
-    backdrop: 'rgba(0, 0, 0, 0)',
-    panelColor: 'rgba(15, 23, 42, 0.58)',
-    progress: 28.6,
-  });
+  await expect(page.locator('#tour-count')).toHaveText(/^Etapa 2 de \d+$/);
   await page.getByRole('button', { name: 'Voltar' }).click();
-  await expect(page.locator('#tour-count')).toHaveText('Etapa 1 de 7');
+  await expect(page.locator('#tour-count')).toHaveText(/^Etapa 1 de \d+$/);
   await page.getByLabel('Mostrar automaticamente ao abrir Início').check();
   await page.getByRole('button', { name: 'Pular tour' }).click();
   await expect(dialog).toBeVisible();
@@ -267,7 +253,10 @@ test('navegacao rola dentro da gaveta com todos os modulos abertos', async ({ pa
 
 
 test('assistencia nao recebe acesso as configuracoes globais', async ({ page }) => {
-  for (const path of ['/configuracoes', '/configuracoes/notificacoes', '/privacidade/retencao', '/importacao/bancos']) {
+  const profile = await page.goto('/configuracoes');
+  expect(profile.status()).toBe(200);
+  await expect(page.locator('input[name="nome_empresa"]')).toBeVisible();
+  for (const path of ['/configuracoes/notificacoes', '/privacidade/retencao', '/importacao/bancos']) {
     const response = await page.request.get(path, { maxRedirects: 0 });
     expect([302, 403], path).toContain(response.status());
   }

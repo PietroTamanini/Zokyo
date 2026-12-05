@@ -15,7 +15,7 @@ V-02 FIX: register_fail usa INSERT … ON DUPLICATE KEY UPDATE atômico no MySQL
 """
 import hmac
 from datetime import datetime, timedelta, timezone
-from functools import wraps
+from functools import lru_cache, wraps
 from hashlib import sha256
 from time import sleep
 
@@ -191,6 +191,13 @@ def _api_rate_key(ip: str) -> str:
     return "ar:" + digest[:40]
 
 
+@lru_cache(maxsize=4)
+def _redis_client(url: str):
+    import redis
+
+    return redis.Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1)
+
+
 def hit_rate_limit(ip: str, endpoint: str, max_hits: int, window_seconds: int) -> int:
     """Registra um hit. Retorna 0 se permitido ou segundos de espera se bloqueado."""
     endpoint = _endpoint_key(endpoint or "unknown")
@@ -202,15 +209,22 @@ def hit_rate_limit(ip: str, endpoint: str, max_hits: int, window_seconds: int) -
     if redis_url:
         try:
             import redis
-            client = redis.Redis.from_url(redis_url, socket_connect_timeout=1, socket_timeout=1)
-            bucket = int(now.timestamp()) // window_seconds
+            client = _redis_client(redis_url)
+            bucket, elapsed = divmod(int(now.timestamp()), window_seconds)
+            remaining = window_seconds - elapsed
             key = f"zokyo:rate:{endpoint}:{sha256(ip.encode()).hexdigest()[:24]}:{bucket}"
-            hits = client.incr(key)
-            if hits == 1:
-                client.expire(key, window_seconds + 2)
+            hits = client.eval(
+                """
+                local hits = redis.call('INCR', KEYS[1])
+                if redis.call('TTL', KEYS[1]) == -1 then
+                    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+                end
+                return hits
+                """,
+                1, key, remaining + 2,
+            )
             if hits > max_hits:
-                ttl = client.ttl(key)
-                return max(1, ttl if ttl > 0 else window_seconds)
+                return remaining
             return 0
         except (redis.RedisError, OSError):
             # O banco continua sendo o backend seguro quando o Redis falha.
@@ -247,6 +261,9 @@ def hit_rate_limit(ip: str, endpoint: str, max_hits: int, window_seconds: int) -
         while True:
             try:
                 db.session.execute(statement, params)
+                db.session.expire_all()
+                rec = ApiRateLimit.query.filter_by(ip=ip, endpoint=endpoint).one()
+                ji = rec.janela_inicio if rec.hits > max_hits else None
                 db.session.commit()
                 break
             except OperationalError as exc:
@@ -259,11 +276,8 @@ def hit_rate_limit(ip: str, endpoint: str, max_hits: int, window_seconds: int) -
                 # limitada preserva a requisicao sem esconder outros erros.
                 sleep(0.002 * (attempt + 1))
                 attempt += 1
-        db.session.expire_all()
-        rec = ApiRateLimit.query.filter_by(ip=ip, endpoint=endpoint).one()
-        if rec.hits <= max_hits:
+        if ji is None:
             return 0
-        ji = rec.janela_inicio
         if ji.tzinfo is None:
             ji = ji.replace(tzinfo=timezone.utc)
         return max(1, int((ji + window - now).total_seconds()))
@@ -334,32 +348,10 @@ def rate_limit_route(max_hits: int = 30, window_seconds: int = 60,
         def wrapped(*args, **kwargs):
             if methods is not None and request.method not in methods:
                 return f(*args, **kwargs)
-            ip       = _api_rate_key(request.remote_addr or "unknown")
-            endpoint = request.endpoint or "unknown"
-            now      = _now()
-            window   = timedelta(seconds=window_seconds)
-
-            rec = ApiRateLimit.query.filter_by(ip=ip, endpoint=endpoint).first()
-            if not rec:
-                rec = ApiRateLimit(ip=ip, endpoint=endpoint,
-                                   hits=1, janela_inicio=now)
-                db.session.add(rec)
-                db.session.commit()
-                return f(*args, **kwargs)
-
-            ji = rec.janela_inicio
-            if ji.tzinfo is None:
-                ji = ji.replace(tzinfo=timezone.utc)
-
-            if now - ji > window:
-                # Nova janela
-                rec.hits = 1
-                rec.janela_inicio = now
-                db.session.commit()
-                return f(*args, **kwargs)
-
-            if rec.hits >= max_hits:
-                remaining = int((ji + window - now).total_seconds())
+            remaining = hit_rate_limit(
+                request.remote_addr or "unknown", request.endpoint or "unknown", max_hits, window_seconds,
+            )
+            if remaining:
                 if abort_code == 429:
                     resp = jsonify({
                         "status": False,
@@ -371,8 +363,6 @@ def rate_limit_route(max_hits: int = 30, window_seconds: int = 60,
                     return resp
                 abort(abort_code)
 
-            rec.hits += 1
-            db.session.commit()
             return f(*args, **kwargs)
         return wrapped
     return decorator

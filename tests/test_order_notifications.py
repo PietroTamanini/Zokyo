@@ -1,6 +1,11 @@
+from datetime import datetime, timezone
+
+import pytest
+
 from app import create_app
 from app.extensions import db
 from app.models import Cliente, Configuracao, Notification, OrdemServico, Organization, Usuario
+from app.services import notifications
 from app.services.order_notifications import queue_order_event
 
 
@@ -55,6 +60,37 @@ def test_evento_de_os_enfileira_canais_com_contexto_e_idempotencia():
         assert "0012" in email.payload["subject"]
         assert "Ana" in email.payload["message"]
         assert "0012" in whatsapp.payload["message"]
+
+
+@pytest.mark.parametrize("change", ["deleted", "inactive", "contacts", "company"])
+def test_notificacoes_na_fila_bloqueiam_destinatario_indisponivel(monkeypatch, change):
+    app, order_id = _make_app()
+    sent = []
+    monkeypatch.setattr(notifications, "send_email", lambda *args: sent.append(args) or {"sucesso": True})
+    monkeypatch.setattr(notifications, "enviar_whatsapp", lambda *args, **kwargs: sent.append(args))
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        queue_order_event(order, "os_status_pronto", f"os-ready-{order_id}")
+        pending = Notification.query.filter_by(os_id=order_id).all()
+        assert len(pending) == 2
+        if change == "deleted":
+            order.deletado_em = datetime.now(timezone.utc)
+        elif change == "inactive":
+            order.cliente.ativo = False
+        elif change == "company":
+            db.session.get(Organization, order.organization_id).ativo = False
+        else:
+            order.cliente.email = "novo@example.test"
+            order.cliente.telefone = "47988888888"
+        db.session.commit()
+        for item in pending:
+            with pytest.raises(ValueError, match="indisponível"):
+                notifications.retry_notification(item.id, 1)
+            with pytest.raises(ValueError, match="indisponível"):
+                notifications.resend_order_notification(item.id, 1, order_id)
+            assert notifications.process_notification(item.id).status == "superseded"
+        assert Notification.query.filter_by(os_id=order_id).count() == 2
+        assert sent == []
 
 
 def test_evento_sem_destinatarios_nao_cria_notificacao():

@@ -15,8 +15,8 @@
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/icons/zokyo-icon-192.png') }}">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/zokyo-favicon.svg') }}">
   <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/zokyo.css', v='20261128-1') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/unslop.css', v='20261105-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/zokyo.css', v='20261129-15') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/unslop.css', v='20261129-1') }}">
   <style nonce="{{ csp_nonce }}">[data-theme="dark"],[data-theme="light"]{--blue:{{ PRIMARY_COLOR }};--indigo:{{ ACCENT_COLOR }};}</style>
   {% block extra_css %}{% endblock %}
 </head>
@@ -50,6 +50,16 @@
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></symbol>
+  <symbol id="i-kanban" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="9.5" y="4" width="5" height="11" rx="1"/><rect x="16" y="4" width="5" height="14" rx="1"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2 6h12v10H2z"/><path d="M14 9h4l3 3v4h-7V9z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></symbol>
+  <symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+  <symbol id="i-check-square" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6V3Z"/><path d="M15 3v4h4M9 11h6M9 15h6M9 19h4"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20 13 11 22l-9-9V3h10l8 10Z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-2.5-1.5L14 21l-2-1.5L10 21l-2.5-1.5L5 21V3Z"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/></symbol>
 </svg>
 <a class="skip-link" href="#content">Ir para o conteúdo principal</a>
 
@@ -90,8 +100,8 @@
         <details>
           <summary aria-label="Perfil"><svg class="ui-icon" aria-hidden="true"><use href="#i-user"></use></svg></summary>
           <div class="topbar-dropdown">
-            {% if can_permission('portal_cliente.manage') %}<a href="{{ url_for('pages.zokyo_area_cliente') }}">Área do cliente</a>{% endif %}
-            <a href="{{ url_for('pages.zokyo_minha_conta') }}">Meu perfil</a>
+            {% if can_permission('portal_cliente.manage') %}<a href="{{ url_for('pages.zokyo_area_cliente') }}" data-tour-description="Acesse a área que gerencia o acompanhamento de atendimentos pelo cliente. Na OS, confira o acesso do cliente antes de compartilhar o acompanhamento.">Área do cliente</a>{% endif %}
+            <a href="{{ url_for('pages.zokyo_minha_conta') }}" data-tour-description="Abra as opções da conta para revisar sessões e acompanhar a segurança do acesso. Encerre as sessões que você não reconhecer.">Meu perfil</a>
             <form method="POST" action="{{ url_for('auth.logout') }}" class="topbar-dropdown-form">
               <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
               <button type="submit">Sair do sistema</button>
@@ -109,9 +119,9 @@
           <div class="topbar-dropdown">
             {% if can_permission('usuarios.manage') %}<a href="{{ url_for('usuarios.usuarios_page') }}">Usuários</a>{% endif %}
             {% if can_permission('usuarios.manage') %}<a href="{{ url_for('pages.zokyo_permissoes') }}">Permissões</a>{% endif %}
-            {% if can_permission('logs.view') %}<a href="{{ url_for('platform.audit') if current_user and not current_user.organization_id else url_for('logs.index') }}">Auditoria</a>{% endif %}
+            {% if can_permission('logs.view') %}<a href="{{ url_for('platform.audit') if current_user and not current_user.organization_id else url_for('logs.index') }}" {% if current_user and current_user.organization_id %}data-tour-description="Consulte o histórico de ações da sua assistência. Use os filtros para localizar a alteração, o módulo e a conta responsável."{% endif %}>Auditoria</a>{% endif %}
             {% if can_permission('mensagens.manage') and not (current_user and current_user.organization_id) %}<a href="{{ url_for('configuracoes.notificacoes') }}">E-mails</a>{% endif %}
-            {% if can_permission('backup.manage') %}<a href="{{ url_for('pages.zokyo_backup') }}">Backup</a>{% endif %}
+            {% if can_permission('backup.manage') %}<a href="{{ url_for('pages.zokyo_backup') }}" data-tour-description="Consulte o estado dos dados e das rotinas de cópia da assistência. Use as opções disponíveis nesta tela para verificar ou exportar os dados autorizados.">Backup</a>{% endif %}
           </div>
         </details>{% endif %}
       </nav>
@@ -134,45 +144,52 @@
 {% include 'partials/_modal.html' %}
 {% include 'partials/_pwa_install.html' %}
 
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/masks.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/masks.js', v='20261129-1') }}"></script>
 <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/validators.js') }}"></script>
 <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/password-policy.js', v='20261105-1') }}"></script>
 <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/viacep.js') }}"></script>
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/ui.js') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/ui.js', v='20261129-1') }}"></script>
 <script src="{{ url_for('static', filename='js/api.js') }}" nonce="{{ csp_nonce }}"></script>
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pwa-install.js', v='20261102-3') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pwa-install.js', v='20261129-1') }}"></script>
 <script nonce="{{ csp_nonce }}">
+function readLocal(key) {
+  try { return localStorage.getItem(key); } catch (_) { return null; }
+}
+function writeLocal(key, value) {
+  try { localStorage.setItem(key, value); } catch (_) {}
+}
+
 // ── Sidebar drawer ──────────────────────────────────────────
 function openSidebar() {
   const sidebar = document.getElementById('sidebar');
+  if (!sidebar) return;
   sidebar.inert = false;
   if (window.innerWidth > 900) {
     document.body.classList.remove('sidebar-collapsed');
-    localStorage.setItem('sidebar-collapsed', 'false');
+    writeLocal('sidebar-collapsed', 'false');
     updateSidebarTrigger(true);
     return;
   }
   sidebar.classList.add('open');
   const ov = document.getElementById('sidebar-overlay');
-  requestAnimationFrame(() => ov.classList.add('show'));
+  requestAnimationFrame(() => ov?.classList.add('show'));
   document.body.classList.add('body-lock');
-  const trigger = document.querySelector('.hamburger');
   updateSidebarTrigger(true);
   requestAnimationFrame(() => sidebar.querySelector('.sidebar-close')?.focus());
 }
 function closeSidebar() {
   const sidebar = document.getElementById('sidebar');
-  const trigger = document.querySelector('.hamburger');
+  if (!sidebar) return;
   const shouldRestoreFocus = sidebar.classList.contains('open') || Boolean(document.activeElement?.closest('#sidebar'));
   if (window.innerWidth > 900) {
     document.body.classList.add('sidebar-collapsed');
-    localStorage.setItem('sidebar-collapsed', 'true');
+    writeLocal('sidebar-collapsed', 'true');
     updateSidebarTrigger(false);
     return;
   }
   sidebar.classList.remove('open');
   const ov = document.getElementById('sidebar-overlay');
-  ov.classList.remove('show');
+  ov?.classList.remove('show');
   document.body.classList.remove('body-lock');
   updateSidebarTrigger(false);
   if (window.innerWidth <= 900) sidebar.inert = true;
@@ -181,7 +198,7 @@ function closeSidebar() {
 function updateSidebarTrigger(expanded) {
   const trigger = document.querySelector('.hamburger');
   trigger?.setAttribute('aria-expanded', String(expanded));
-  trigger?.setAttribute('aria-label', expanded ?'Guardar menu' : 'Abrir menu');
+  trigger?.setAttribute('aria-label', expanded ? 'Guardar menu' : 'Abrir menu');
 }
 function restoreSidebarTriggerFocus() {
   const focusTrigger = () => document.querySelector('.hamburger')?.focus();
@@ -192,15 +209,15 @@ function restoreSidebarTriggerFocus() {
 }
 function toggleSidebar() {
   const expanded = window.innerWidth > 900
-    ?!document.body.classList.contains('sidebar-collapsed')
-    : document.getElementById('sidebar').classList.contains('open');
-  expanded ?closeSidebar() : openSidebar();
+    ? !document.body.classList.contains('sidebar-collapsed')
+    : Boolean(document.getElementById('sidebar')?.classList.contains('open'));
+  expanded ? closeSidebar() : openSidebar();
 }
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   const sidebar = document.getElementById('sidebar');
   const drawerWasOpen = Boolean(sidebar?.classList.contains('open'));
-  closeSidebar();
+  if (drawerWasOpen) closeSidebar();
   closeModal();
   if (drawerWasOpen) restoreSidebarTriggerFocus();
 });
@@ -214,7 +231,7 @@ function syncSidebarMode() {
     sidebar.inert = false;
     sidebar.classList.remove('open');
     document.body.classList.remove('body-lock');
-    const collapsed = localStorage.getItem('sidebar-collapsed') === 'true';
+    const collapsed = readLocal('sidebar-collapsed') === 'true';
     document.body.classList.toggle('sidebar-collapsed', collapsed);
     updateSidebarTrigger(!collapsed);
   } else if (!sidebar.classList.contains('open')) {
@@ -226,20 +243,22 @@ function syncSidebarMode() {
 syncSidebarMode();
 window.addEventListener('resize', syncSidebarMode);
 
-document.querySelectorAll('.nav-module').forEach((module, index) => {
+document.querySelectorAll('.nav-module').forEach((module) => {
   const button = module.querySelector('.nav-group-toggle');
   const panel = module.querySelector('.nav-module-links');
+  if (!button || !panel) return;
   const key = module.dataset.navModule;
   const active = Boolean(panel.querySelector('.nav-item.active'));
-  const saved = localStorage.getItem(`nav-module-${key}`);
-  const expanded = active || (saved === null ?true : saved === 'true');
+  module.classList.toggle('has-active', active);
+  const saved = readLocal(`nav-module-${key}`);
+  const expanded = active || (saved === null ? true : saved === 'true');
   button.setAttribute('aria-expanded', String(expanded));
   panel.hidden = !expanded;
   button.addEventListener('click', () => {
     const next = button.getAttribute('aria-expanded') !== 'true';
     button.setAttribute('aria-expanded', String(next));
     panel.hidden = !next;
-    localStorage.setItem(`nav-module-${key}`, String(next));
+    writeLocal(`nav-module-${key}`, String(next));
   });
 });
 
@@ -286,16 +305,17 @@ restoreSidebarScroll();
 function toggleTheme() {
   const html = document.documentElement;
   const cur = html.getAttribute('data-theme');
-  const next = cur === 'dark' ?'light' : 'dark';
+  const next = cur === 'dark' ? 'light' : 'dark';
   html.setAttribute('data-theme', next);
-  localStorage.setItem('theme', next);
-  document.getElementById('theme-btn-el').textContent = next === 'dark' ?'Tema claro' : 'Tema escuro';
+  writeLocal('theme', next);
+  const btn = document.getElementById('theme-btn-el');
+  if (btn) btn.textContent = next === 'dark' ? 'Tema claro' : 'Tema escuro';
 }
 (function(){
-  const t = localStorage.getItem('theme') || 'light';
+  const t = readLocal('theme') || 'light';
   document.documentElement.setAttribute('data-theme', t);
   const btn = document.getElementById('theme-btn-el');
-  if (btn) btn.textContent = t === 'dark' ?'Tema claro' : 'Tema escuro';
+  if (btn) btn.textContent = t === 'dark' ? 'Tema claro' : 'Tema escuro';
 })();
 
 // ── Date + Clock ─────────────────────────────────────────────
@@ -313,6 +333,7 @@ function toggleTheme() {
   document.addEventListener('keydown', (event) => {
     const tag = (event.target?.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable) return;
+    if (document.getElementById('modal')?.classList.contains('show') || document.querySelector('dialog[open]')) return;
     const target = shortcuts[event.key];
     if (!target) return;
     event.preventDefault();
@@ -324,7 +345,7 @@ function toggleTheme() {
 (function(){
   const el = document.getElementById('td-date');
   if (!el) return;
-  const dias = ['Dom','Seg','Ter','Qua','Qui','Sex','Sab'];
+  const dias = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
   function atualizar() {
     const d = new Date();
     const data = dias[d.getDay()] + ' ' + d.toLocaleDateString('pt-BR');
