@@ -8,7 +8,42 @@ import secrets
 import pyotp
 import qrcode
 from cryptography.fernet import Fernet, InvalidToken
-from flask import current_app
+from flask import current_app, request
+from itsdangerous import BadData, URLSafeTimedSerializer
+
+TRUSTED_BROWSER_COOKIE = "zokyo_2fa_browser"
+TRUSTED_BROWSER_SECONDS = 24 * 60 * 60
+
+
+def _browser_serializer():
+    return URLSafeTimedSerializer(current_app.secret_key, salt="zokyo-2fa-browser")
+
+
+def _browser_identity(user):
+    secret_fingerprint = hashlib.sha256(user.totp_secret_encrypted.encode()).hexdigest()
+    return [user.id, user.security_version, secret_fingerprint]
+
+
+def browser_2fa_verified(user):
+    token = request.cookies.get(TRUSTED_BROWSER_COOKIE)
+    if not token or not user.totp_secret_encrypted:
+        return False
+    try:
+        identity = _browser_serializer().loads(token, max_age=TRUSTED_BROWSER_SECONDS)
+    except BadData:
+        return False
+    return identity == _browser_identity(user)
+
+
+def remember_browser_2fa(response, user):
+    response.set_cookie(
+        TRUSTED_BROWSER_COOKIE,
+        _browser_serializer().dumps(_browser_identity(user)),
+        max_age=TRUSTED_BROWSER_SECONDS,
+        secure=current_app.config["SESSION_COOKIE_SECURE"],
+        httponly=True,
+        samesite=current_app.config["SESSION_COOKIE_SAMESITE"],
+    )
 
 
 def _fernet() -> Fernet:

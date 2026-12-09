@@ -9,7 +9,7 @@ from zokyo_test_support import platform_client
 from app import create_app
 from app.extensions import db
 from app.models import Configuracao, Notification, Organization, PasswordResetToken, UserSession, Usuario
-from app.services.two_factor import decrypt_secret, encrypt_secret, generate_recovery_codes
+from app.services.two_factor import TRUSTED_BROWSER_COOKIE, decrypt_secret, encrypt_secret, generate_recovery_codes
 from app.utils import whatsapp
 
 
@@ -81,6 +81,65 @@ def _json(client, path, payload=None):
     with client.session_transaction() as session:
         session["_csrf_token"] = "edge-csrf"
     return client.post(path, json=payload or {}, headers={"X-CSRFToken": "edge-csrf"})
+
+
+def test_2fa_lembra_navegador_por_um_dia_e_sessao_expira_em_15_minutos(monkeypatch):
+    app, admin_id, _ = _app_with_users()
+    started = now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    secret = pyotp.random_base32()
+    with app.app_context():
+        admin = db.session.get(Usuario, admin_id)
+        admin.totp_enabled = True
+        admin.totp_secret_encrypted = encrypt_secret(secret)
+        db.session.commit()
+
+    browser = app.test_client()
+    assert _login(browser).location.endswith("/2fa")
+    verified = _form(browser, "/2fa", {"codigo": pyotp.TOTP(secret).now()})
+    token = browser.get_cookie(TRUSTED_BROWSER_COOKIE, domain="example.test").value
+    cookie = next(header for header in verified.headers.getlist("Set-Cookie") if header.startswith(TRUSTED_BROWSER_COOKIE))
+    assert "Max-Age=86400" in cookie and "HttpOnly" in cookie and "SameSite=Lax" in cookie
+
+    now = started + 899
+    browser.get("/api/whatsapp/status")
+    with browser.session_transaction() as state:
+        assert state["_last_active"] == started
+    now = started + 900
+    assert browser.get("/login").location.endswith("/login")
+    with browser.session_transaction() as state:
+        assert "usuario_id" not in state
+    assert _login(browser, senha="incorreta").status_code == 200
+    assert not _login(browser).location.endswith("/2fa")
+    with browser.session_transaction() as state:
+        assert state["usuario_id"] == admin_id
+    assert browser.get_cookie(TRUSTED_BROWSER_COOKIE, domain="example.test").value == token
+    assert _login(app.test_client()).location.endswith("/2fa")
+
+    now = started + 24 * 60 * 60 + 1
+    assert _login(browser).location.endswith("/2fa")
+    assert _form(browser, "/2fa", {"codigo": pyotp.TOTP(secret).now()}).status_code == 302
+    assert _form(browser, "/logout").status_code == 302
+    assert browser.get_cookie(TRUSTED_BROWSER_COOKIE, domain="example.test") is None
+    assert _login(browser).location.endswith("/2fa")
+
+
+def test_2fa_lembrete_perde_validade_ao_mudar_versao_de_seguranca():
+    app, admin_id, _ = _app_with_users()
+    secret = pyotp.random_base32()
+    with app.app_context():
+        admin = db.session.get(Usuario, admin_id)
+        admin.totp_enabled = True
+        admin.totp_secret_encrypted = encrypt_secret(secret)
+        db.session.commit()
+    browser = app.test_client()
+    assert _login(browser).location.endswith("/2fa")
+    assert _form(browser, "/2fa", {"codigo": pyotp.TOTP(secret).now()}).status_code == 302
+    with app.app_context():
+        admin = db.session.get(Usuario, admin_id)
+        admin.security_version += 1
+        db.session.commit()
+    assert _login(browser).location.endswith("/2fa")
 
 
 def test_auth_fluxos_de_erro_2fa_sessoes_reset_e_primeiro_acesso(monkeypatch):
