@@ -1525,6 +1525,24 @@ def zokyo_relatorios_alias():
 # ══════════════════════════════════════════════════════════════
 # OS
 # ══════════════════════════════════════════════════════════════
+def _os_list_order(status_map, priority_map):
+    key, _, direction = request.args.get("ordem", "").partition("-")
+    if key not in {"numero", "status", "prioridade"} or direction not in {"asc", "desc"}:
+        return "", ()
+
+    if key == "numero":
+        column = func.coalesce(func.nullif(OrdemServico.numero, 0), OrdemServico.id)
+    elif key == "status":
+        ranks = {status: index for index, status in enumerate(status_map)}
+        column = case(ranks, value=OrdemServico.status, else_=len(ranks))
+    else:
+        standard = ("baixa", "normal", "alta", "urgente", "critico")
+        ranks = {priority: index for index, priority in enumerate(standard)}
+        ranks.update({priority: -index for index, priority in enumerate(priority_map, 1) if priority not in ranks})
+        column = case(ranks, value=func.coalesce(OrdemServico.prio, "normal"), else_=-len(priority_map) - 1)
+    return f"{key}-{direction}", (column.asc() if direction == "asc" else column.desc(),)
+
+
 @pages_bp.route("/os")
 @pages_bp.route("/os/")
 @login_required
@@ -1567,8 +1585,9 @@ def os_lista():
         query = query.join(Cliente).filter(db.or_(
             *filtros
         ))
+    sort_order, ordering = _os_list_order(status_map, priority_map)
     pag = query.order_by(
-        OrdemServico.data_entrada.desc()).paginate(
+        *ordering, OrdemServico.data_entrada.desc(), OrdemServico.id.desc()).paginate(
         page=page, per_page=25, error_out=False)
 
     pipeline_os = {st: 0 for st in status_map}
@@ -1587,7 +1606,7 @@ def os_lista():
         status_map=status_map, priority_options=priority_options,
         priority_map=priority_map, attendance_options=attendance_options,
         attendance_map=attendance_map, hoje_dt=_now_db(), pipeline_os=pipeline_os,
-        baixadas=False)
+        baixadas=False, sort_order=sort_order)
 
 
 @pages_bp.route("/os/baixadas")
@@ -1629,7 +1648,9 @@ def os_baixadas():
                 Cliente.telefone.ilike(f"%{digitos}%"),
             ])
         query = query.join(Cliente).filter(db.or_(*filtros))
-    pag = query.order_by(OrdemServico.baixada_em.desc(), OrdemServico.data_entrada.desc()).paginate(
+    sort_order, ordering = _os_list_order(status_map, priority_map)
+    pag = query.order_by(
+        *ordering, OrdemServico.baixada_em.desc(), OrdemServico.data_entrada.desc(), OrdemServico.id.desc()).paginate(
         page=page, per_page=25, error_out=False)
     pipeline_os = {st: 0 for st in status_map}
     pipeline_os.update({
@@ -1646,7 +1667,7 @@ def os_baixadas():
         status_map=status_map, priority_options=priority_options,
         priority_map=priority_map, attendance_options=attendance_options,
         attendance_map=attendance_map, hoje_dt=_now_db(), pipeline_os=pipeline_os,
-        baixadas=True)
+        baixadas=True, sort_order=sort_order)
 
 
 @pages_bp.route("/os/kanban")

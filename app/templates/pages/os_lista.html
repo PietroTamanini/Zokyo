@@ -3,7 +3,27 @@
 {% block breadcrumb %}{{ 'OS Baixadas' if baixadas else 'Ordens de Serviço' }}{% endblock %}
 {% block topbar_action %}{% if nivel_usuario in ('admin', 'operacional') %}<a href="{{ url_for('pages.os_nova') }}" class="btn btn-primary btn-sm">Abrir OS</a>{% endif %}{% endblock %}
 
+{% block extra_css %}
+<style nonce="{{ csp_nonce }}">
+  .os-sort-link { color: inherit; white-space: nowrap; }
+  .os-sort-link:hover, .os-sort-link:focus-visible { text-decoration: underline; }
+  .os-sort-select { display: none; }
+  @media (max-width: 640px) { .os-sort-select { display: block; } }
+</style>
+{% endblock %}
+
 {% block content %}
+{% set list_endpoint = 'pages.os_baixadas' if baixadas else 'pages.os_lista' %}
+{% macro sort_header(key, label, first_direction, class_name='') %}
+  {% set ascending = sort_order == key ~ '-asc' %}
+  {% set descending = sort_order == key ~ '-desc' %}
+  {% set direction = 'desc' if ascending else 'asc' if descending else first_direction %}
+  <th scope="col"{% if class_name %} class="{{ class_name }}"{% endif %}{% if ascending or descending %} aria-sort="{{ 'ascending' if ascending else 'descending' }}"{% endif %}>
+    <a class="os-sort-link" href="{{ url_for(list_endpoint, q=q or none, status=status_filtro or none, prio=prio_filtro or none, atendimento=atendimento_filtro or none, ordem=key ~ '-' ~ direction) }}">
+      {{ label }} <span aria-hidden="true">{{ '↑' if ascending else '↓' if descending else '↕' }}</span>
+    </a>
+  </th>
+{% endmacro %}
 <div class="page-header">
   <div>
     <div class="page-title">{{ 'OS baixadas' if baixadas else 'Ordens de serviço' }}</div>
@@ -29,7 +49,7 @@
 <!-- Pipeline -->
 <div class="pipeline mb20">
   {% for key, label in status_map.items() %}
-  <a href="{{ url_for('pages.os_baixadas' if baixadas else 'pages.os_lista', status=key) }}" class="pipe-step {{ 'pi' if status_filtro == key }}">
+  <a href="{{ url_for(list_endpoint, status=key, ordem=sort_order or none) }}" class="pipe-step {{ 'pi' if status_filtro == key }}">
     <div class="pipe-num">
       {{ pipeline_os.get(key, 0) if pipeline_os is defined else '—' }}
     </div>
@@ -60,9 +80,22 @@
     <option value="{{ item.key }}" {{ 'selected' if atendimento_filtro == item.key }}>{{ item.label }}</option>
     {% endfor %}
   </select>
+  <select name="ordem" class="select-auto os-sort-select" aria-label="Ordenar OS" data-auto-submit>
+    <option value="">Ordem padrão</option>
+    {% for value, label in [
+      ('numero-desc', '#OS: maior primeiro'), ('numero-asc', '#OS: menor primeiro'),
+      ('status-asc', 'Status: início do fluxo primeiro'), ('status-desc', 'Status: fim do fluxo primeiro'),
+      ('prioridade-desc', 'Prioridade: maior primeiro'), ('prioridade-asc', 'Prioridade: menor primeiro')
+    ] %}
+    <option value="{{ value }}" {{ 'selected' if sort_order == value }}>{{ label }}</option>
+    {% endfor %}
+  </select>
   <button type="submit" class="btn btn-ghost btn-sm">Aplicar filtros</button>
+  {% if sort_order %}
+  <a href="{{ url_for(list_endpoint, q=q or none, status=status_filtro or none, prio=prio_filtro or none, atendimento=atendimento_filtro or none) }}" class="btn btn-ghost btn-sm">Ordem padrão</a>
+  {% endif %}
   {% if q or status_filtro or prio_filtro or atendimento_filtro %}
-  <a href="{{ url_for('pages.os_baixadas' if baixadas else 'pages.os_lista') }}" class="btn btn-ghost btn-sm">Limpar filtros</a>
+  <a href="{{ url_for(list_endpoint, ordem=sort_order or none) }}" class="btn btn-ghost btn-sm">Limpar filtros</a>
   {% endif %}
 </form>
 
@@ -118,12 +151,12 @@
     <table>
       <thead>
         <tr>
-          <th>#OS</th>
+          {{ sort_header('numero', '#OS', 'desc') }}
           <th>Cliente</th>
           <th>Equipamento</th>
           <th class="th-hide-sm">Defeito</th>
-          <th>Status</th>
-          <th class="th-hide-sm">Prioridade</th>
+          {{ sort_header('status', 'Status', 'asc') }}
+          {{ sort_header('prioridade', 'Prioridade', 'desc', 'th-hide-sm') }}
           <th class="th-hide-sm">Entrada</th>
           <th class="th-hide-sm">Previsão</th>
           <th>Total</th>
@@ -187,17 +220,17 @@
       </tbody>
     </table>
   </div>
-
-  {% if paginacao.pages > 1 %}
-  <div class="card-body pagination">
-    {% if paginacao.has_prev %}
-    <a href="{{ url_for('pages.os_baixadas' if baixadas else 'pages.os_lista', page=paginacao.prev_num, q=q, status=status_filtro, prio=prio_filtro, atendimento=atendimento_filtro) }}" class="btn btn-ghost btn-sm">Anterior</a>
-    {% endif %}
-    <span class="pagination-label">{{ paginacao.page }}/{{ paginacao.pages }}</span>
-    {% if paginacao.has_next %}
-    <a href="{{ url_for('pages.os_baixadas' if baixadas else 'pages.os_lista', page=paginacao.next_num, q=q, status=status_filtro, prio=prio_filtro, atendimento=atendimento_filtro) }}" class="btn btn-ghost btn-sm">Próximo</a>
-    {% endif %}
-  </div>
-  {% endif %}
 </div>
+
+{% if paginacao.pages > 1 %}
+<nav class="card-body pagination" aria-label="Páginas de ordens de serviço">
+  {% if paginacao.has_prev %}
+  <a href="{{ url_for(list_endpoint, page=paginacao.prev_num, q=q, status=status_filtro, prio=prio_filtro, atendimento=atendimento_filtro, ordem=sort_order or none) }}" class="btn btn-ghost btn-sm">Anterior</a>
+  {% endif %}
+  <span class="pagination-label">{{ paginacao.page }}/{{ paginacao.pages }}</span>
+  {% if paginacao.has_next %}
+  <a href="{{ url_for(list_endpoint, page=paginacao.next_num, q=q, status=status_filtro, prio=prio_filtro, atendimento=atendimento_filtro, ordem=sort_order or none) }}" class="btn btn-ghost btn-sm">Próximo</a>
+  {% endif %}
+</nav>
+{% endif %}
 {% endblock %}
