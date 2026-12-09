@@ -615,6 +615,25 @@ def test_empresa_configura_status_e_seleciona_checklist_na_os(tmp_path):
         assert [(order.checklist_template_id, order.checklist_snapshot) for order in orders] == [
             (None, []), (template_id, ["Fonte"]),
         ]
+        collection = ColetaAgendada(organization_id=1, cliente_id=customer_id, usuario_id=orders[0].usuario_id)
+        db.session.add(collection)
+        db.session.commit()
+        collection_id = collection.id
+
+    collection_url = f"/coletas/{collection_id}/concluir"
+    assert b'<option value="">Sem checklist</option>' in client.get(collection_url).data
+    invalid = _post(client, collection_url, {
+        **payload, "checklist_template_id": "invalido", "fotos": (_png_upload(), "equipamento.png"),
+    })
+    assert invalid.status_code == 400
+    assert b"Selecione um checklist ativo" in invalid.data
+    assert _post(client, collection_url, {
+        **payload, "checklist_template_id": str(template_id), "fotos": (_png_upload(), "equipamento.png"),
+    }).status_code == 302
+    with app.app_context():
+        order = db.session.get(ColetaAgendada, collection_id).os
+        assert order.checklist_template_id == template_id
+        assert order.checklist_snapshot == ["Fonte"]
 
 
 def test_checklist_page_cria_versao_e_desativa_a_anterior(tmp_path):
