@@ -21,7 +21,7 @@ from flask import (
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import Transacao
+from app.models import Configuracao, Transacao
 from app.models.ordem_servico import STATUS_OS_LABELS
 from app.services.client_portal import (
     CLIENT_SESSION_SECONDS,
@@ -76,7 +76,7 @@ def home():
     page = _page()
     orders = client_orders(customer).paginate(page=page, per_page=20, error_out=False)
     return _render("home", customer=customer, organization=organization, orders=orders,
-        overdue=overdue_client_total(customer), status_labels=STATUS_OS_LABELS)
+        overdue=overdue_client_total(customer), status_labels={**STATUS_OS_LABELS, **Configuracao.get(g.organization_id).get_os_status_map()})
 
 
 @client_portal_bp.route("/cliente/acesso/<token>")
@@ -117,7 +117,7 @@ def detail(id):
     order = _order(id)
     payments = client_transactions(g.portal_customer).filter(Transacao.os_id == order.id).all()
     return _render("detail", order=order, payments=payments, customer=g.portal_customer,
-        organization=g.portal_organization, status_labels=STATUS_OS_LABELS)
+        organization=g.portal_organization, status_labels={**STATUS_OS_LABELS, **Configuracao.get(g.organization_id).get_os_status_map()})
 
 
 @client_portal_bp.route("/cliente/cobrancas")

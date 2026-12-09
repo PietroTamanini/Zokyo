@@ -27,21 +27,6 @@ DEFAULT_ATTENDANCE_TYPE_OPTIONS = [
     {"key": "coleta", "label": "Coleta"},
 ]
 
-DEFAULT_ENTRY_CHECKLIST_OPTIONS = [
-    {"key": "liga", "label": "Liga"},
-    {"key": "touch", "label": "Touch"},
-    {"key": "camera", "label": "Câmera"},
-    {"key": "botoes", "label": "Botões"},
-    {"key": "wifi_rede", "label": "Wi-Fi / Rede"},
-    {"key": "outro", "label": "Outro"},
-    {"key": "tela", "label": "Tela"},
-    {"key": "audio", "label": "Áudio"},
-    {"key": "conectores", "label": "Conectores"},
-    {"key": "carregamento", "label": "Carregamento"},
-    {"key": "bateria", "label": "Bateria"},
-]
-
-
 def _options_from_json(raw_value, defaults):
     if not raw_value:
         return list(defaults)
@@ -161,7 +146,7 @@ class Configuracao(db.Model):
         return _options_map(self.get_attendance_type_options())
 
     def get_entry_checklist_options(self):
-        return _options_from_json(self.entry_checklist_options, DEFAULT_ENTRY_CHECKLIST_OPTIONS)
+        return _options_from_json(self.entry_checklist_options, [])
 
     def set_entry_checklist_options(self, options):
         self.entry_checklist_options = _options_to_json(options)

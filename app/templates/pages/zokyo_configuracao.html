@@ -106,7 +106,15 @@
     </div>
   </div>
 </div>
-{% endblock %}
 
-{% block extra_scripts %}
+<section class="card mt16" id="opcoes-da-os">
+  <div class="card-header"><h2 class="card-title">Opções das ordens de serviço</h2></div>
+  <div class="card-body">
+    {% set settings_os_action = url_for('configuracoes.salvar_os_opcoes') %}
+    {% include 'partials/_company_os_options.html' %}
+    {% if can_permission('checklists.view') %}
+    <a class="btn btn-outline btn-sm mt8" href="{{ url_for('pages.checklists_tecnicos') }}">Modelos de checklist</a>
+    {% endif %}
+  </div>
+</section>
 {% endblock %}

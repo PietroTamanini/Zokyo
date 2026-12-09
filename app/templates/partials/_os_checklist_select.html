@@ -1,0 +1,11 @@
+{% if checklist_templates %}
+<div class="form-group">
+  <label for="checklist-template-id">Checklist de entrada</label>
+  <select id="checklist-template-id" name="checklist_template_id" class="{{ 'input-error' if fe.get('checklist_template_id') }}">
+    <option value="">Sem checklist</option>
+    {% for item in checklist_templates %}
+    <option value="{{ item.id }}" {{ 'selected' if fd.get('checklist_template_id')|string == item.id|string }}>{{ item.category }} (v{{ item.version }})</option>
+    {% endfor %}
+  </select>
+</div>
+{% endif %}

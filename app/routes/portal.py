@@ -5,7 +5,7 @@ from flask import Blueprint, abort, g, make_response, redirect, render_template,
 from sqlalchemy import select
 
 from app.extensions import db
-from app.models import OrdemServico, OSHistorico, Usuario, registrar
+from app.models import Configuracao, OrdemServico, OSHistorico, Usuario, registrar
 from app.models.ordem_servico import STATUS_OS_LABELS
 from app.services.customer_feedback import feedback_already_received, submit_customer_feedback
 from app.services.portal import buscar_token_portal, criar_link_portal, decidir_orcamento
@@ -44,7 +44,7 @@ def _portal_context(portal_token, **extra):
         "portal_token": portal_token,
         "os": portal_token.os,
         "historico": historico,
-        "status_labels": STATUS_OS_LABELS,
+        "status_labels": {**STATUS_OS_LABELS, **Configuracao.get(portal_token.organization_id).get_os_status_map()},
     }
     context.update(extra)
     return context
@@ -71,9 +71,10 @@ def _pdf_publico_os(portal_token) -> bytes:
     doc = SimpleDocTemplate(output, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=16 * mm)
     styles = getSampleStyleSheet()
     equipamento = " ".join(part for part in [os_obj.tipo_aparelho, os_obj.marca, os_obj.modelo] if part) or "-"
+    status_labels = Configuracao.get(os_obj.organization_id).get_os_status_map()
     rows = [
         ["OS", f"#{os_obj.id:04d}"],
-        ["Status", STATUS_OS_LABELS.get(os_obj.status, os_obj.status)],
+        ["Status", status_labels.get(os_obj.status, STATUS_OS_LABELS.get(os_obj.status, os_obj.status))],
         ["Equipamento", equipamento],
         ["Entrada", os_obj.data_entrada.strftime("%d/%m/%Y") if os_obj.data_entrada else "-"],
         ["Previsão", os_obj.data_prev.strftime("%d/%m/%Y") if os_obj.data_prev else "-"],

@@ -18,7 +18,7 @@ from app.utils.validators import validar_cnpj, validar_email, validar_telefone
 
 cfg_bp = Blueprint("configuracoes", __name__)
 
-PROTECTED_STATUS_KEYS = {"recepcao", "entregue", "cancelado"}
+PROTECTED_STATUS_KEYS = ("recepcao", "entregue", "cancelado")
 
 
 def _configuration_entry():
@@ -86,9 +86,10 @@ def _parse_options(prefix: str, *, protected_keys=()):
     labels = request.form.getlist(f"{prefix}_label[]")
     options = []
     seen = set()
+    key_limit = {"status": 30, "priority": 20}.get(prefix, 50)
     for raw_key, raw_label in zip(keys, labels):
         label = sanitize_text(raw_label, max_length=80)
-        key = _slug_option(raw_key) or _slug_option(label)
+        key = (_slug_option(raw_key) or _slug_option(label))[:key_limit].rstrip("_")
         if not key or not label or key in seen:
             continue
         options.append({"key": key, "label": label})
@@ -272,9 +273,9 @@ def salvar_dashboard():
 
 
 @cfg_bp.route("/configuracoes/os-opcoes", methods=["POST"])
-@configuration_page_required
+@company_profile_required
 def salvar_os_opcoes():
-    cfg = Configuracao.get()
+    cfg = Configuracao.get(g.organization_id)
     status_options = _parse_options("status", protected_keys=PROTECTED_STATUS_KEYS)
     priority_options = _parse_options("priority")
     attendance_options = _parse_options("attendance")
@@ -286,17 +287,17 @@ def salvar_os_opcoes():
     if not attendance_options:
         flash("Informe pelo menos um tipo de atendimento.", "error")
         return _settings_redirect()
-    if not checklist_options:
-        flash("Informe pelo menos um item no checklist de entrada.", "error")
-        return _settings_redirect()
     cfg.set_os_status_options(status_options)
     cfg.set_os_priority_options(priority_options)
     cfg.set_attendance_type_options(attendance_options)
-    cfg.set_entry_checklist_options(checklist_options)
+    if "entry_checklist_label[]" in request.form:
+        cfg.set_entry_checklist_options(checklist_options)
     registrar("edicao", "configuracoes", "Opções de OS salvas")
     db.session.commit()
     flash("Opções de OS salvas.", "success")
-    return _settings_redirect()
+    if getattr(g, "platform_settings_organization_id", None):
+        return _settings_redirect()
+    return redirect(url_for("pages.zokyo_configurar", _anchor="opcoes-da-os"))
 
 
 @cfg_bp.route("/api/whatsapp/status")

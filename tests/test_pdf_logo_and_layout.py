@@ -44,7 +44,7 @@ def setup(tmp_path, monkeypatch):
         )
         db.session.add(cfg)
         db.session.commit()
-        labels = [item["label"] for item in cfg.get_entry_checklist_options()]
+        labels = ["Liga", "Tela"]
         order = SimpleNamespace(
             id=1,
             data_entrada=datetime(2026, 1, 2),
@@ -67,6 +67,7 @@ def setup(tmp_path, monkeypatch):
             valor_pecas=2,
             desconto=0,
             valor_total=12,
+            checklist_snapshot=labels,
             checklist_answers={labels[0]: False, labels[1]: True},
         )
         yield app, cfg, order, texts, images, tmp_path
@@ -86,8 +87,12 @@ def test_long_text_contacts_and_missing_customer_render_valid_pdf(setup):
     assert any("(11) 3333-4444" in text for text in texts)
     assert "12345678000100" in texts
     assert "02/01/2026" in texts
+    assert "CHECKLIST DE ENTRADA" in texts
+    texts.clear()
     order.cliente = None
+    order.checklist_snapshot = []
     assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
+    assert "CHECKLIST DE ENTRADA" not in texts
 
 
 @pytest.mark.parametrize("kind", ["static", "instance", "outside", "corrupt"])

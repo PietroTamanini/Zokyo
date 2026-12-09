@@ -73,6 +73,7 @@ from app.models import (
     registrar,
 )
 from app.models.ordem_servico import STATUS_OS, STATUS_OS_LABELS, parse_warranty_days
+from app.models.service_checklist import selected_checklist
 from app.routes.configuracoes import company_profile_required
 from app.services.billing import assert_limit, assert_write_allowed
 from app.services.collection_notifications import queue_collection_event
@@ -122,7 +123,6 @@ def _check_order_limit():
     assert_limit(user.organization_id, "max_open_orders", open_count)
 
 pages_bp = Blueprint("pages", __name__)
-STATUS_MAP = STATUS_OS_LABELS
 
 
 def _configured_status_map():
@@ -618,7 +618,7 @@ def _os_form_context(os_obj=None, form_data=None, form_errors=None, active="os",
     status_map = _configured_status_map()
     priority_options = _configured_priority_options()
     attendance_options = _configured_attendance_options()
-    checklist_templates = _active_checklist_templates()
+    checklist_templates = _active_checklist_templates() if os_obj is None else []
     return dict(
         active=active,
         os=os_obj,
@@ -631,6 +631,7 @@ def _os_form_context(os_obj=None, form_data=None, form_errors=None, active="os",
         priority_map={item["key"]: item["label"] for item in priority_options},
         attendance_options=attendance_options,
         attendance_map={item["key"]: item["label"] for item in attendance_options},
+        checklist_templates=checklist_templates,
         checklist_templates_json=_safe_json([
             {
                 "id": item.id,
@@ -670,19 +671,6 @@ def _active_checklist_templates():
         .filter_by(organization_id=g.organization_id, active=True)
         .order_by(ServiceChecklistTemplate.category.asc(), ServiceChecklistTemplate.version.desc())
         .all()
-    )
-
-
-def _active_checklist_for_category(category):
-    category = sanitize_text(category or "", max_length=100).lower()
-    if not category:
-        return None
-    return (
-        ServiceChecklistTemplate.query
-        .filter_by(organization_id=g.organization_id, active=True)
-        .filter(func.lower(ServiceChecklistTemplate.category) == category)
-        .order_by(ServiceChecklistTemplate.version.desc())
-        .first()
     )
 
 
@@ -894,7 +882,7 @@ def dashboard():
         estoque_critico=estoque_critico,
         alertas=alertas, pct_meta=pct_meta,
         pipeline_counts=pipeline_counts,
-        ultimas_os=ultimas_os, status_map=STATUS_MAP,
+        ultimas_os=ultimas_os, status_map=_configured_status_map(),
         servicos_top=most_used_parts_for_period(g.organization_id, start, end, limit=5) if dashboard_stock else [],
     )
 
@@ -1511,11 +1499,12 @@ def zokyo_relatorios_alias():
         for item in _servicos_ativos_query().order_by(DefeitoPadrao.tipo_aparelho, DefeitoPadrao.sintoma).all():
             writer.writerow([item.id, safe_spreadsheet_text(item.tipo_aparelho), safe_spreadsheet_text(item.sintoma), safe_spreadsheet_text(item.causa), safe_spreadsheet_text(item.solucao)])
     elif tipo == "os":
+        status_map = {**STATUS_OS_LABELS, **_configured_status_map()}
         writer.writerow(["OS", "Cliente", "Equipamento", "Status", "Técnico", "Entrada", "Total"])
         ordens = OrdemServico.query.filter(OrdemServico.deletado_em.is_(None)).options(joinedload(OrdemServico.cliente)).order_by(OrdemServico.data_entrada.desc()).all()
         for item in ordens:
             equipamento = " ".join(part for part in [item.tipo_aparelho, item.marca, item.modelo] if part)
-            writer.writerow([item.id, safe_spreadsheet_text(item.cliente.nome if item.cliente else ""), safe_spreadsheet_text(equipamento), safe_spreadsheet_text(STATUS_MAP.get(item.status, item.status)), safe_spreadsheet_text(item.tecnico_nome), item.data_entrada.strftime("%d/%m/%Y") if item.data_entrada else "", f"{item.valor_total:.2f}"])
+            writer.writerow([item.id, safe_spreadsheet_text(item.cliente.nome if item.cliente else ""), safe_spreadsheet_text(equipamento), safe_spreadsheet_text(status_map.get(item.status, item.status)), safe_spreadsheet_text(item.tecnico_nome), item.data_entrada.strftime("%d/%m/%Y") if item.data_entrada else "", f"{item.valor_total:.2f}"])
     elif tipo in {"vendas", "financeiro", "receitasBrutasMei"}:
         writer.writerow(["ID", "Tipo", "Categoria", "Descrição", "Status", "Vencimento", "Pagamento", "Valor"])
         query = Transacao.query
@@ -2093,6 +2082,7 @@ def coleta_concluir(id):
         status_map=_configured_status_map(),
         priority_options=_configured_priority_options(),
         attendance_options=_configured_attendance_options(),
+        checklist_templates=_active_checklist_templates(),
         form_data={},
         form_errors={},
         hoje_iso=_today(),
@@ -2109,6 +2099,7 @@ def _render_coleta_concluir_error(coleta_obj, form_data, form_errors):
         status_map=_configured_status_map(),
         priority_options=_configured_priority_options(),
         attendance_options=_configured_attendance_options(),
+        checklist_templates=_active_checklist_templates(),
         form_data=form_data,
         form_errors=form_errors,
         hoje_iso=_today(),
@@ -2178,7 +2169,10 @@ def coleta_concluir_post(id):
         flash(str(exc), "error")
         return redirect(url_for("pages.coleta"))
 
-    checklist_template = _active_checklist_for_category(tipo_aparelho)
+    try:
+        checklist_template = selected_checklist(data.get("checklist_template_id"), g.organization_id)
+    except ValueError as exc:
+        return _render_coleta_concluir_error(coleta_obj, data, {"checklist_template_id": str(exc)})
     os_obj = OrdemServico(
         numero=proximo_numero_os(g.organization_id),
         organization_id=g.organization_id,
@@ -2291,7 +2285,10 @@ def os_criar():
     tipo_aparelho = _normalizar_tipo_aparelho(data)
     if not tipo_aparelho:
         return _render_os_form_error("Informe o tipo do equipamento.", "tipo_aparelho", data)
-    checklist_template = _active_checklist_for_category(tipo_aparelho)
+    try:
+        checklist_template = selected_checklist(data.get("checklist_template_id"), g.organization_id)
+    except ValueError as exc:
+        return _render_os_form_error(str(exc), "checklist_template_id", data)
     os_obj = OrdemServico(
         equipamento_id=equipment.id if equipment else None,
         numero=proximo_numero_os(g.organization_id),
@@ -2918,7 +2915,8 @@ def os_status(id):
         return redirect(destination)
 
     # Bug #6: rejeitar status inválido
-    if novo_st and novo_st not in _configured_status_keys():
+    status_map = _configured_status_map()
+    if novo_st and novo_st not in status_map:
         flash(f"Status inválido: '{novo_st}'.", "error")
         return redirect(destination)
 
@@ -2964,7 +2962,7 @@ def os_status(id):
         context = {
             "cliente": os_obj.cliente.nome if os_obj.cliente else "cliente",
             "os_id": f"{os_obj.id:04d}",
-            "status": STATUS_OS_LABELS.get(novo_st, novo_st),
+            "status": status_map.get(novo_st, novo_st),
             "equipamento": " ".join(filter(None, [os_obj.tipo_aparelho, os_obj.marca, os_obj.modelo])),
             "total": f"R$ {os_obj.valor_total:.2f}",
             "empresa": Configuracao.get().nome_empresa,
@@ -2977,7 +2975,7 @@ def os_status(id):
                 default_subject=f"Atualizacao da OS #{os_obj.id:04d}",
                 default_body=(
                     f"Ola, {os_obj.cliente.nome}.\n\n"
-                    f"A OS #{os_obj.id:04d} agora esta em: {STATUS_OS_LABELS.get(novo_st, novo_st)}.\n"
+                    f"A OS #{os_obj.id:04d} agora esta em: {status_map.get(novo_st, novo_st)}.\n"
                     "Entre em contato com a assistencia em caso de duvidas."
                 ),
             )
@@ -3031,7 +3029,7 @@ def os_status(id):
             else:
                 flash("Status atualizado! (Cliente sem telefone cadastrado)", "success")
         else:
-            flash(f"Status: {STATUS_MAP.get(novo_st, novo_st)}", "success")
+            flash(f"Status: {status_map.get(novo_st, novo_st)}", "success")
 
     return redirect(destination)
 

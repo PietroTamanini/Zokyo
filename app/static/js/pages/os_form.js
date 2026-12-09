@@ -11,6 +11,7 @@ const equipmentTypeSelect = document.querySelector('select[name="tipo_aparelho"]
 const equipmentOtherInput = document.querySelector('input[name="tipo_aparelho_outro"]');
 const defectTextarea = document.querySelector('textarea[name="defeito_alegado"]');
 const defectSuggestions = document.getElementById('defect-suggestions');
+const entryChecklistSelect = document.getElementById('checklist-template-id');
 const entryChecklistPreview = document.getElementById('entry-checklist-preview');
 const clienteCache = new Map();
 const pecaCache = new Map();
@@ -109,11 +110,6 @@ function sugestoesParaTipo(tipo) {
   return DEFECT_SUGGESTIONS[tipo] || DEFECT_SUGGESTIONS.Outros;
 }
 
-function checklistParaTipo(tipo) {
-  const normalized = String(tipo || '').trim().toLowerCase();
-  return (CHECKLISTS_DATA || []).find(item => String(item.categoria || '').trim().toLowerCase() === normalized);
-}
-
 function renderDefectSuggestions() {
   if (!defectSuggestions) return;
   const tipo = tipoEquipamentoAtual();
@@ -127,15 +123,10 @@ function renderDefectSuggestions() {
 
 function renderEntryChecklistPreview() {
   if (!entryChecklistPreview) return;
-  const tipo = tipoEquipamentoAtual();
-  const checklist = checklistParaTipo(tipo);
-  if (!checklist || !Array.isArray(checklist.itens) || !checklist.itens.length) {
-    entryChecklistPreview.innerHTML = `
-      <div class="entry-checklist-empty">
-        Nenhum checklist ativo para ${_safe(tipo)}.
-        <a href="/checklists">Cadastrar modelo</a>
-      </div>
-    `;
+  const checklist = CHECKLISTS_DATA.find(item => String(item.id) === entryChecklistSelect?.value);
+  entryChecklistPreview.hidden = !checklist?.itens?.length;
+  if (entryChecklistPreview.hidden) {
+    entryChecklistPreview.replaceChildren();
     return;
   }
   entryChecklistPreview.innerHTML = `
@@ -540,19 +531,18 @@ document.addEventListener('input', (e) => {
   if (e.target && e.target.matches('[data-action="os-total-recalc"]')) calcTotal();
   if (e.target && e.target.matches('input[name="tipo_aparelho_outro"]')) {
     renderDefectSuggestions();
-    renderEntryChecklistPreview();
   }
 });
 document.addEventListener('DOMContentLoaded', preencherClienteSelecionadoInicial);
 document.addEventListener('DOMContentLoaded', renderDefectSuggestions);
 document.addEventListener('DOMContentLoaded', renderEntryChecklistPreview);
+entryChecklistSelect?.addEventListener('change', renderEntryChecklistPreview);
 document.addEventListener('DOMContentLoaded', () => {
   updateFastbarTime();
   updateFastbarProgress();
 });
 equipmentTypeSelect?.addEventListener('change', () => {
   renderDefectSuggestions();
-  renderEntryChecklistPreview();
   updateFastbarProgress();
 });
 

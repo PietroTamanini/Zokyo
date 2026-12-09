@@ -117,7 +117,10 @@
             <input type="text" name="numero_serie" value="{{ fd.get('numero_serie', os.numero_serie if os else '') }}" placeholder="Opcional">
           </div>
         </div>
-        <div id="entry-checklist-preview" class="entry-checklist-preview" aria-live="polite"></div>
+        {% if checklist_templates %}
+        {% include 'partials/_os_checklist_select.html' %}
+        <div id="entry-checklist-preview" class="entry-checklist-preview" aria-live="polite" hidden></div>
+        {% endif %}
       </div>
     </div>
 

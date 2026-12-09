@@ -166,7 +166,7 @@ def _pdf_via_reportlab(os_obj) -> bytes:
             candidate = Path(current_app.static_folder) / unquote(parsed.path.removeprefix("/static/"))
         elif raw.startswith("/static/"):
             candidate = Path(current_app.static_folder) / unquote(raw.removeprefix("/static/"))
-        elif not parsed.scheme:
+        elif not parsed.scheme or Path(raw).is_absolute():
             candidate = (Path(current_app.root_path) / raw).resolve()
         if not candidate or not candidate.is_file():
             return None
@@ -230,20 +230,13 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         c.setFillColor(ink)
         draw_fit_text(x + 5, y + 3, law_notice, width - 10, size=5.4, min_size=4.2)
 
-    checklist_labels = [item["label"] for item in cfg.get_entry_checklist_options()]
+    checklist_labels = getattr(os_obj, "checklist_snapshot", None) or []
     checklist_answers = getattr(os_obj, "checklist_answers", None) or {}
-
-    def checklist_answer(label):
-        norm = label.lower()
-        for key, value in checklist_answers.items():
-            if norm in str(key).lower() and value in (True, False):
-                return value
-        return None
 
     def draw_yes_no_item(x, y, label):
         c.setFillColor(ink)
         draw_fit_text(x, y - 5, label, 86, size=6.1, min_size=4.8)
-        answer = checklist_answer(label)
+        answer = checklist_answers.get(label)
         for idx, option in enumerate((("Sim", True), ("Não", False))):
             box_x = x + 93 + idx * 31
             c.setFillColor(paper)
@@ -375,14 +368,17 @@ def _pdf_via_reportlab(os_obj) -> bytes:
     draw_footer(left_x, bottom, copy_w)
 
     right_top = draw_common_copy(right_x, bottom, copy_w, copy_h, "Técnico")
-    split = right_x + copy_w * 0.48
+    split = right_x + copy_w * 0.48 if checklist_labels else right_x
     c.setStrokeColor(hairline)
-    c.line(split, bottom + 42, split, right_top - 303)
+    if checklist_labels:
+        c.line(split, bottom + 42, split, right_top - 303)
     c.setFillColor(panel)
     c.setStrokeColor(hairline)
-    c.roundRect(right_x + 6, bottom + 47, split - right_x - 12, right_top - bottom - 355, 4, stroke=1, fill=1)
+    if checklist_labels:
+        c.roundRect(right_x + 6, bottom + 47, split - right_x - 12, right_top - bottom - 355, 4, stroke=1, fill=1)
     c.roundRect(split + 6, bottom + 47, right_x + copy_w - split - 12, right_top - bottom - 355, 4, stroke=1, fill=1)
-    section_title(right_x + 10, right_top - 317, split - right_x - 20, "Checklist de entrada")
+    if checklist_labels:
+        section_title(right_x + 10, right_top - 317, split - right_x - 20, "Checklist de entrada")
     col1_x = right_x + 12
     start_y = right_top - 336
     checklist_spacing = min(13, max(9, 135 / max(len(checklist_labels) - 1, 1)))

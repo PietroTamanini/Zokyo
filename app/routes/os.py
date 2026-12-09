@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from flask import Blueprint, g, jsonify, request, send_file, session
-from sqlalchemy import func, text
+from sqlalchemy import text
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
@@ -36,6 +36,7 @@ from app.models import (
     registrar,
 )
 from app.models.ordem_servico import parse_warranty_days
+from app.models.service_checklist import selected_checklist
 from app.services.billing import assert_limit, assert_write_allowed
 from app.services.equipment import equipment_for_order
 from app.services.inventory import cancel_reservation, consume_reservation, record_movement, reserve_stock
@@ -79,18 +80,6 @@ def _attendance_keys():
 
 def _now(): return datetime.now(timezone.utc)
 
-
-def _active_checklist_for_category(category, organization_id):
-    category = sanitize_text(category or "", max_length=100).lower()
-    if not category:
-        return None
-    return (
-        ServiceChecklistTemplate.query
-        .filter_by(organization_id=organization_id, active=True)
-        .filter(func.lower(ServiceChecklistTemplate.category) == category)
-        .order_by(ServiceChecklistTemplate.version.desc())
-        .first()
-    )
 
 def _parse_date(valor):
     if not valor:
@@ -315,8 +304,10 @@ def criar():
             return jsonify({"erro": "O equipamento deve ser o mesmo da OS de garantia."}), 400
         equipment_id = equipment.id
 
-    category = sanitize_text(data.get("tipo_aparelho", ""), max_length=100) or "geral"
-    checklist_template = _active_checklist_for_category(category, user.organization_id)
+    try:
+        checklist_template = selected_checklist(data.get("checklist_template_id"), user.organization_id)
+    except ValueError as exc:
+        return jsonify({"erro": str(exc)}), 400
     os_obj = OrdemServico(
         numero=proximo_numero_os(user.organization_id),
         organization_id=user.organization_id,

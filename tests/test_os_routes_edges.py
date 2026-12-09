@@ -63,6 +63,7 @@ def _make_client(tmp_path):
         ids = {
             "admin": admin.id,
             "client": client.id,
+            "checklist": checklist.id,
             "no_phone_order": no_phone_order.id,
             "order": order.id,
             "part": part.id,
@@ -247,7 +248,7 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
         origin = db.session.get(OrdemServico, ids["order"])
         origin.deletado_em = None
         db.session.commit()
-    warranty = _json(browser, "POST", "/api/os", warranty_payload)
+    warranty = _json(browser, "POST", "/api/os", {**warranty_payload, "checklist_template_id": ids["checklist"]})
     assert warranty.status_code == 201
     warranty_id = warranty.get_json()["id"]
     assert warranty.get_json()["checklist_snapshot"] == ["Fonte", "Cabo"]
