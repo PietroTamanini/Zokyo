@@ -47,6 +47,7 @@ class ZokyoFlask(Flask):
 
 def create_app(config_name="default"):
     app = ZokyoFlask(__name__)
+    app.jinja_options = {**app.jinja_options, "finalize": lambda value: "" if value is None else value}
     cfg_obj = config_map[config_name]
     app.config.from_object(cfg_obj)
 

@@ -265,6 +265,23 @@ def _make_pages_client(instance_path=None):
     return app, client, ordem_id
 
 
+def test_edicao_de_os_mostra_campos_ausentes_em_branco(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        order = db.session.get(OrdemServico, order_id)
+        order.garantia_dias = 0
+        db.session.commit()
+
+    response = client.get(f"/os/editar/{order_id}")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    for field in ("defeito_encontrado", "solucao", "observacoes"):
+        assert re.search(rf'<textarea name="{field}"[^>]*></textarea>', html)
+    assert 'name="numero_serie" value=""' in html
+    assert 'name="garantia_dias" value="0"' in html
+    assert "Nao liga</textarea>" in html
+
+
 def test_os_ordena_colunas_antes_de_paginar_e_preserva_filtros(tmp_path):
     app, client, order_id = _make_pages_client(tmp_path)
     with app.app_context():
