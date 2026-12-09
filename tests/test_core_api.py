@@ -324,8 +324,13 @@ def test_checklist_versionado_snapshot_e_aceite_da_os():
     })
     assert template.status_code == 201
     customer = request_json(client, "POST", "/api/clientes", {"nome": "Cliente Checklist"}).get_json()
+    payload = {"cliente_id": customer["id"], "tipo_aparelho": "Notebook", "defeito_alegado": "Nao liga"}
+    without_selection = request_json(client, "POST", "/api/os", payload)
+    assert without_selection.status_code == 201
+    assert without_selection.get_json()["checklist_snapshot"] == []
+    assert request_json(client, "POST", "/api/os", {**payload, "checklist_template_id": 999999}).status_code == 400
     order = request_json(client, "POST", "/api/os", {
-        "cliente_id": customer["id"], "tipo_aparelho": "Notebook", "defeito_alegado": "Nao liga",
+        **payload, "checklist_template_id": template.get_json()["id"],
     }).get_json()
     assert order["checklist_snapshot"] == ["Carcaca sem avarias", "Fonte recebida"]
     result = request_json(client, "PUT", f"/api/os/{order['id']}/checklist", {

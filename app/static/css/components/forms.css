@@ -59,6 +59,14 @@ input.input-error, select.input-error, textarea.input-error {
 .strength-5 { color:var(--password-strength-5); }
 .field-autofilled { background:var(--green-g) !important; transition:background .4s; }
 
+.settings-option-column {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.settings-option-column legend { margin-bottom: 8px; font-weight: 600; }
+
 .option-list {
   display: grid;
   gap: 8px;
@@ -66,7 +74,7 @@ input.input-error, select.input-error, textarea.input-error {
 
 .option-row {
   display: grid;
-  grid-template-columns: minmax(92px, 0.75fr) minmax(140px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
 }

@@ -1,0 +1,35 @@
+<form method="POST" action="{{ settings_os_action }}" data-company-os-options>
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <div class="form-row fr3">
+    {% for group, title, options, add_label in [
+      ('status', 'Status', cfg.get_os_status_options(), 'Adicionar status'),
+      ('priority', 'Prioridades', cfg.get_os_priority_options(), 'Adicionar prioridade'),
+      ('attendance', 'Tipos de atendimento', cfg.get_attendance_type_options(), 'Adicionar tipo')
+    ] %}
+    <fieldset class="form-group settings-option-column">
+      <legend>{{ title }}</legend>
+      <div class="option-list" data-options-list="{{ group }}">
+        {% for item in options %}
+        <div class="option-row">
+          <input type="hidden" name="{{ group }}_key[]" value="{{ item.key }}">
+          <input type="text" name="{{ group }}_label[]" value="{{ item.label }}" aria-label="Nome exibido" maxlength="80" required>
+          {% if group != 'status' or item.key not in ('recepcao', 'entregue', 'cancelado') %}
+          <button type="button" class="btn btn-ghost btn-xs" data-option-remove>Remover</button>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <button type="button" class="btn btn-outline btn-sm mt8" data-option-add="{{ group }}">{{ add_label }}</button>
+    </fieldset>
+    {% endfor %}
+  </div>
+  <div class="settings-save"><button type="submit" class="btn btn-primary">Salvar opções de OS</button></div>
+  <template>
+    <div class="option-row">
+      <input type="hidden" value="">
+      <input type="text" aria-label="Nome exibido" placeholder="Nome exibido" maxlength="80" required>
+      <button type="button" class="btn btn-ghost btn-xs" data-option-remove>Remover</button>
+    </div>
+  </template>
+</form>
+<script src="{{ url_for('static', filename='js/pages/company_os_options.js') }}" defer></script>

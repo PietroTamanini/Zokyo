@@ -8,7 +8,7 @@ from sqlalchemy import case, func
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
-from app.models import Cliente, OrdemServico, SavedReport, Transacao, registrar
+from app.models import Cliente, Configuracao, OrdemServico, SavedReport, Transacao, registrar
 from app.models.ordem_servico import STATUS_OS_LABELS
 from app.services.customer_feedback import satisfaction_summary
 from app.services.financial_analytics import _financial_rows_for_orders, _normalized_now, compare_financial_periods
@@ -112,7 +112,7 @@ def _dados():
 @permission_required("relatorios.view", api=False)
 def index():
     return render_template(
-        "pages/relatorios.html", active="relatorios", dados=_dados(), status_labels=STATUS_OS_LABELS,
+        "pages/relatorios.html", active="relatorios", dados=_dados(), status_labels={**STATUS_OS_LABELS, **Configuracao.get().get_os_status_map()},
         saved_reports=SavedReport.query.filter_by(user_id=session["usuario_id"]).order_by(SavedReport.name).all(),
     )
 
@@ -186,6 +186,7 @@ def delete_saved_report(report_id):
 @permission_required("relatorios.export", api=False)
 def ordens_csv():
     dados = _dados()
+    status_labels = {**STATUS_OS_LABELS, **Configuracao.get().get_os_status_map()}
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";")
     writer.writerow(["OS", "Entrada", "Cliente", "Equipamento", "Status", "Técnico", "Total"])
@@ -194,7 +195,7 @@ def ordens_csv():
             order.id, order.data_entrada.strftime("%d/%m/%Y") if order.data_entrada else "",
             order.cliente.nome if order.cliente else "",
             " ".join(filter(None, [order.tipo_aparelho, order.marca, order.modelo])),
-            STATUS_OS_LABELS.get(order.status, order.status), order.tecnico_nome, f"{order.valor_total:.2f}",
+            status_labels.get(order.status, order.status), order.tecnico_nome, f"{order.valor_total:.2f}",
         ]
         writer.writerow([safe_spreadsheet_text(value) for value in values])
     return Response(
@@ -210,6 +211,7 @@ def gerencial_xlsx():
     from openpyxl.styles import Font
 
     dados = _dados()
+    status_labels = {**STATUS_OS_LABELS, **Configuracao.get().get_os_status_map()}
     workbook = Workbook()
     summary = workbook.active
     summary.title = "Resumo"
@@ -241,7 +243,7 @@ def gerencial_xlsx():
             order.id, order.data_entrada.date() if order.data_entrada else None,
             safe_spreadsheet_text(order.cliente.nome if order.cliente else ""),
             safe_spreadsheet_text(" ".join(filter(None, [order.tipo_aparelho, order.marca, order.modelo]))),
-            safe_spreadsheet_text(STATUS_OS_LABELS.get(order.status, order.status)), safe_spreadsheet_text(order.tecnico_nome), order.valor_total,
+            safe_spreadsheet_text(status_labels.get(order.status, order.status)), safe_spreadsheet_text(order.tecnico_nome), order.valor_total,
         ])
     output = io.BytesIO()
     workbook.save(output)
@@ -262,6 +264,7 @@ def gerencial_pdf():
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     dados = _dados()
+    status_labels = {**STATUS_OS_LABELS, **Configuracao.get().get_os_status_map()}
     output = io.BytesIO()
     document = SimpleDocTemplate(output, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm)
     styles = getSampleStyleSheet()
@@ -269,7 +272,7 @@ def gerencial_pdf():
     for order in dados["ordens"][:500]:
         rows.append([
             str(order.id), order.data_entrada.strftime("%d/%m/%Y") if order.data_entrada else "",
-            (order.cliente.nome if order.cliente else "")[:45], STATUS_OS_LABELS.get(order.status, order.status),
+            (order.cliente.nome if order.cliente else "")[:45], status_labels.get(order.status, order.status),
             f"R$ {order.valor_total:.2f}",
         ])
     table = Table(rows, colWidths=[18 * mm, 28 * mm, 72 * mm, 38 * mm, 28 * mm], repeatRows=1)

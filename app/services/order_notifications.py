@@ -10,10 +10,11 @@ def _context(order) -> dict:
     config = Configuracao.query.execution_options(include_all_tenants=True).filter_by(
         organization_id=order.organization_id,
     ).first()
+    status_labels = config.get_os_status_map() if config else STATUS_OS_LABELS
     return {
         "cliente": customer.nome if customer else "cliente",
         "os_id": order.codigo_os,
-        "status": STATUS_OS_LABELS.get(order.status, order.status),
+        "status": status_labels.get(order.status, order.status),
         "equipamento": " ".join(filter(None, [order.tipo_aparelho, order.marca, order.modelo])),
         "total": f"R$ {order.valor_total:.2f}",
         "empresa": config.nome_empresa if config else "Zokyo",

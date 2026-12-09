@@ -69,6 +69,7 @@
             <input type="text" name="modelo" value="{{ fd.get('modelo', '') }}" class="{{ 'input-error' if fe.get('modelo') }}" required>
           </div>
         </div>
+        {% include 'partials/_os_checklist_select.html' %}
       </div>
     </div>
 

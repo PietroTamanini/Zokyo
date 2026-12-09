@@ -10,7 +10,7 @@ from werkzeug.exceptions import Forbidden
 
 from app.extensions import db
 from app.models import DefeitoPadrao, EventoLog, OrdemServico, OSFoto, Peca, Transacao
-from app.routes import os as os_routes
+from app.models.service_checklist import selected_checklist
 from app.routes import pages
 
 
@@ -38,8 +38,7 @@ def test_pure_form_helpers_and_expression_contracts(env, monkeypatch):
     assert pages._order_waiting_days(SimpleNamespace(data_entrada=None)) == 0
     assert pages._normalizar_tipo_aparelho({"tipo_aparelho": "Outros", "tipo_aparelho_outro": "Console"}) == "Console"
     with app.test_request_context("/", data={"bad": "abc"}):
-        assert pages._active_checklist_for_category("") is None
-        assert os_routes._active_checklist_for_category("", 1) is None
+        assert selected_checklist("", 1) is None
         assert pages._form_int("bad", default=7) == 7
         assert pages._form_float("bad", default=8) == 8
         assert pages._form_float("missing", default=9) == 9

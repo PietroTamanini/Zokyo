@@ -573,6 +573,69 @@ def test_upload_de_foto_de_usuario_legado_redireciona_para_cadastro(tmp_path):
     assert response.location.endswith("/usuarios")
 
 
+def test_empresa_configura_status_e_seleciona_checklist_na_os(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        db.session.add(Organization(id=2, nome="Outra empresa", slug="outra-empresa"))
+        db.session.add(Configuracao(organization_id=2, nome_empresa="Outra empresa"))
+        customer_id = db.session.get(OrdemServico, order_id).cliente_id
+        db.session.commit()
+
+    assert b"Adicionar status" in client.get("/configuracoes", follow_redirects=True).data
+    assert _post(client, "/configuracoes/os-opcoes", {
+        "status_key[]": "", "status_label[]": "Em teste final",
+        "priority_key[]": "normal", "priority_label[]": "Normal",
+        "attendance_key[]": "balcao", "attendance_label[]": "Balcão",
+    }).status_code == 302
+    with app.app_context():
+        assert Configuracao.get(1).get_os_status_map()["em_teste_final"] == "Em teste final"
+        assert "em_teste_final" not in Configuracao.get(2).get_os_status_map()
+    assert b'name="checklist_template_id"' not in client.get("/os/nova").data
+
+    assert _post(client, "/checklists/criar", {"category": "Notebook", "items[]": "Fonte"}).status_code == 302
+    with app.app_context():
+        active = ServiceChecklistTemplate.query.one()
+        template_id = active.id
+        foreign = ServiceChecklistTemplate(
+            organization_id=2, category="Notebook", version=1, items=["Tela"], active=True,
+        )
+        db.session.add(foreign)
+        db.session.commit()
+        foreign_id = foreign.id
+    form = client.get("/os/nova")
+    assert b"Em teste final" in form.data
+    assert b'<option value="">Sem checklist</option>' in form.data
+    payload = {"cliente_id": str(customer_id), "tipo_aparelho": "Notebook", "marca": "Marca",
+               "modelo": "Modelo", "defeito_alegado": "Teste", "status": "em_teste_final"}
+    assert _post(client, "/os/nova", {**payload, "checklist_template_id": str(foreign_id)}).status_code == 400
+    assert _post(client, "/os/nova", payload).status_code == 302
+    assert _post(client, "/os/nova", {**payload, "checklist_template_id": str(template_id)}).status_code == 302
+    with app.app_context():
+        orders = OrdemServico.query.filter_by(status="em_teste_final").order_by(OrdemServico.id).all()
+        assert [(order.checklist_template_id, order.checklist_snapshot) for order in orders] == [
+            (None, []), (template_id, ["Fonte"]),
+        ]
+        collection = ColetaAgendada(organization_id=1, cliente_id=customer_id, usuario_id=orders[0].usuario_id)
+        db.session.add(collection)
+        db.session.commit()
+        collection_id = collection.id
+
+    collection_url = f"/coletas/{collection_id}/concluir"
+    assert b'<option value="">Sem checklist</option>' in client.get(collection_url).data
+    invalid = _post(client, collection_url, {
+        **payload, "checklist_template_id": "invalido", "fotos": (_png_upload(), "equipamento.png"),
+    })
+    assert invalid.status_code == 400
+    assert b"Selecione um checklist ativo" in invalid.data
+    assert _post(client, collection_url, {
+        **payload, "checklist_template_id": str(template_id), "fotos": (_png_upload(), "equipamento.png"),
+    }).status_code == 302
+    with app.app_context():
+        order = db.session.get(ColetaAgendada, collection_id).os
+        assert order.checklist_template_id == template_id
+        assert order.checklist_snapshot == ["Fonte"]
+
+
 def test_checklist_page_cria_versao_e_desativa_a_anterior(tmp_path):
     app, client, _ordem_id = _make_pages_client(tmp_path)
     assert client.post("/checklists/criar", data={

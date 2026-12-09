@@ -278,8 +278,8 @@
   gap: 6px;
 }
 
-.entry-checklist-items span,
-.entry-checklist-empty {
+.entry-checklist-items span {
+  padding: 5px 8px;
   max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -287,20 +287,6 @@
   color: var(--text-2);
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-
-.entry-checklist-items span {
-  padding: 5px 8px;
-}
-
-.entry-checklist-empty {
-  padding: 10px 12px;
-  line-height: 1.45;
-}
-
-.entry-checklist-empty a {
-  color: var(--blue-text);
-  font-weight: 800;
 }
 
 .client-dropdown {
