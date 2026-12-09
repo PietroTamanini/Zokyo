@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime, timedelta
 from io import BytesIO
 from urllib.parse import quote_plus
@@ -262,6 +263,52 @@ def _make_pages_client(instance_path=None):
         session["_last_active"] = 9999999999
         session["_csrf_token"] = "csrf-pages"
     return app, client, ordem_id
+
+
+def test_os_ordena_colunas_antes_de_paginar_e_preserva_filtros(tmp_path):
+    app, client, order_id = _make_pages_client(tmp_path)
+    with app.app_context():
+        first = db.session.get(OrdemServico, order_id)
+        first.prio = "baixa"
+        cfg = Configuracao.get()
+        cfg.set_os_status_options([
+            {"key": "recepcao", "label": "Recepção"},
+            {"key": "em_teste", "label": "Em teste"},
+            {"key": "pronto", "label": "Pronto"},
+        ])
+        for number in range(2, 28):
+            db.session.add(OrdemServico(
+                organization_id=1, numero=number, cliente_id=first.cliente_id,
+                usuario_id=first.usuario_id, prio="critico" if number == 2 else "normal",
+                status="em_teste" if number == 2 else "pronto", marca="Marca",
+            ))
+        db.session.commit()
+
+    def numbers(html):
+        return [int(n) for n in re.findall(r'<td class="td-blue fw7">#(\d+)</td>', html)]
+
+    page_one = client.get("/os/", query_string={"ordem": "numero-asc", "q": "Marca"})
+    page_one_html = page_one.get_data(as_text=True)
+    assert numbers(page_one_html) == list(range(1, 26))
+    assert 'aria-sort="ascending"' in page_one_html
+    assert "ordem=numero-desc" in page_one_html
+    assert "page=2&amp;q=Marca" in page_one_html
+    assert "ordem=numero-asc" in page_one_html
+    assert numbers(client.get("/os/", query_string={
+        "ordem": "numero-asc", "q": "Marca", "page": 2,
+    }).get_data(as_text=True)) == [26, 27]
+    assert numbers(client.get("/os/?ordem=numero-desc").get_data(as_text=True))[:3] == [27, 26, 25]
+    assert numbers(client.get("/os/?ordem=status-asc").get_data(as_text=True))[:2] == [1, 2]
+    assert numbers(client.get("/os/?ordem=prioridade-desc").get_data(as_text=True))[0] == 2
+    assert numbers(client.get("/os/?ordem=prioridade-asc").get_data(as_text=True))[0] == 1
+    assert numbers(client.get("/os/?ordem=numero-invalido").get_data(as_text=True)) == numbers(
+        client.get("/os/").get_data(as_text=True),
+    )
+
+    with app.app_context():
+        OrdemServico.query.filter(OrdemServico.numero.in_([1, 2])).update({"baixada_em": datetime.now()})
+        db.session.commit()
+    assert numbers(client.get("/os/baixadas?ordem=numero-desc").get_data(as_text=True)) == [2, 1]
 
 
 def test_os_baixada_some_da_lista_principal_e_pode_restaurar(tmp_path):
