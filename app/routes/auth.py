@@ -22,6 +22,8 @@ from app.services.password_reset import (
     localizar_token,
 )
 from app.services.two_factor import (
+    TRUSTED_BROWSER_COOKIE,
+    browser_2fa_verified,
     consume_recovery_code,
     decrypt_secret,
     encrypt_secret,
@@ -29,6 +31,7 @@ from app.services.two_factor import (
     new_secret,
     provisioning_uri,
     qr_data_uri,
+    remember_browser_2fa,
     verify_totp,
 )
 from app.utils.auth import (
@@ -136,7 +139,7 @@ def _login_post(area="tenant"):
         time.sleep(0.3)
         return _login_page(area, email=email)
     clear_fails(ip)
-    if usuario.nivel == "admin" and usuario.totp_enabled:
+    if usuario.nivel == "admin" and usuario.totp_enabled and not browser_2fa_verified(usuario):
         session.clear()
         session["2fa_user_id"] = usuario.id
         session["2fa_expires"] = time.time() + 300
@@ -263,7 +266,9 @@ def two_factor_challenge():
         if verify_totp(secret, code) or consume_recovery_code(usuario, code):
             registrar("login", "sistema", "Segundo fator validado.", usuario_id=usuario.id, usuario_nome=usuario.nome, organization_id=usuario.organization_id)
             db.session.commit()
-            return _login_user(usuario, area)
+            response = _login_user(usuario, area)
+            remember_browser_2fa(response, usuario)
+            return response
         registrar("falha_login", "sistema", "Segundo fator inválido.", usuario_id=usuario.id, usuario_nome=usuario.nome, organization_id=usuario.organization_id)
         db.session.commit()
         flash("Código inválido.", "error")
@@ -332,7 +337,12 @@ def logout():
                   organization_id=usuario.organization_id if usuario else None)
         db.session.commit()
     session.clear()
-    return redirect(url_for("auth.platform_login_page" if area == "platform" else "auth.login_page"))
+    response = redirect(url_for("auth.platform_login_page" if area == "platform" else "auth.login_page"))
+    response.delete_cookie(
+        TRUSTED_BROWSER_COOKIE, secure=current_app.config["SESSION_COOKIE_SECURE"],
+        httponly=True, samesite=current_app.config["SESSION_COOKIE_SAMESITE"],
+    )
+    return response
 
 
 @auth_bp.route("/primeiro-login/senha", methods=["GET", "POST"])

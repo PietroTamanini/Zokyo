@@ -7,7 +7,7 @@ Fixes aplicados:
   H02 — HSTS em produção
   H03 — Rate limiting em todos os blueprints via before_request global
   M02 — Lock de mutex para primeiro acesso (evita race condition)
-  M06 — Timeout de inatividade de sessão (30 min sem atividade)
+  M06 — Timeout de inatividade de sessão (15 min sem atividade)
   V-03 — CSP via nonce por request (g.csp_nonce) em vez de unsafe-inline
   V-05 — verificar_usuario_ativo() relê papel e ativo do banco a cada request
   V-06 — APScheduler limpa tabelas de rate limit a cada 24h
@@ -308,16 +308,18 @@ def create_app(config_name="default"):
 
     @app.before_request
     def verificar_inatividade():
-        """M06: invalida sessão após 30 minutos de inatividade."""
-        INACTIVITY_SECONDS = 30 * 60
-        if (request.endpoint or "").startswith("client_portal.") or "usuario_id" not in session:
+        """Invalida a sessão após 15 minutos sem atividade autenticada."""
+        endpoint = request.endpoint or ""
+        if "usuario_id" not in session or endpoint.startswith(("client_portal.", "static")) or endpoint == "auth.logout":
             return
         last_active = session.get("_last_active", 0)
         now = time.time()
-        if now - last_active > INACTIVITY_SECONDS:
+        if now - last_active >= 15 * 60:
+            platform = session.get("auth_area") == "platform"
             session.clear()
-            return redirect(url_for("auth.login_page"))
-        session["_last_active"] = now
+            return redirect(url_for("auth.platform_login_page" if platform else "auth.login_page"))
+        if endpoint != "configuracoes.whatsapp_status":
+            session["_last_active"] = now
 
     @app.before_request
     def verificar_usuario_ativo():
