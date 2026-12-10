@@ -5,7 +5,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import contains_eager, load_only
 
 from app.extensions import db
-from app.models import InventoryLot, OrdemServico, Peca, Transacao, os_pecas
+from app.models import InventoryLot, OrdemServico, OSPartAvulsa, Peca, Transacao, os_pecas
 
 
 def operational_priorities(organization_id: int, now: datetime) -> dict:
@@ -48,16 +48,27 @@ def executive_financial_summary(organization_id: int, start: datetime, end: date
     ).select_from(os_pecas.join(Peca, os_pecas.c.peca_id == Peca.id)).where(
         Peca.organization_id == organization_id, os_pecas.c.os_id.in_(order_ids),
     ).group_by(os_pecas.c.os_id).subquery()
+    custom_costs = select(
+        OSPartAvulsa.os_id,
+        func.sum(OSPartAvulsa.quantidade * OSPartAvulsa.valor_unitario).label("total"),
+    ).join(OrdemServico, OrdemServico.id == OSPartAvulsa.os_id).where(
+        OrdemServico.organization_id == organization_id, OSPartAvulsa.os_id.in_(order_ids),
+    ).group_by(OSPartAvulsa.os_id
+    ).subquery()
     commissions = select(
         Transacao.os_id, func.sum(Transacao.comissao_valor).label("total"),
     ).where(
         Transacao.organization_id == organization_id, Transacao.os_id.in_(order_ids),
         Transacao.tipo == "receita", Transacao.status == "pago",
     ).group_by(Transacao.os_id).subquery()
-    rows = db.session.query(OrdemServico, costs.c.total, commissions.c.total).options(load_only(
+    rows = db.session.query(
+        OrdemServico, func.coalesce(costs.c.total, 0) + func.coalesce(custom_costs.c.total, 0), commissions.c.total,
+    ).options(load_only(
         OrdemServico.valor_servico, OrdemServico.valor_pecas, OrdemServico.desconto,
         OrdemServico.horas_trabalho, OrdemServico.custo_hora,
     )).outerjoin(costs, costs.c.os_id == OrdemServico.id).outerjoin(
+        custom_costs, custom_costs.c.os_id == OrdemServico.id,
+    ).outerjoin(
         commissions, commissions.c.os_id == OrdemServico.id,
     ).filter(*period_filters).yield_per(128)
     billed_cents = profit_cents = order_count = 0

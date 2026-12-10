@@ -2607,7 +2607,11 @@ def _recalcular_valor_pecas(os_obj):
         ),
         {"o": os_obj.id, "org": g.organization_id},
     ).scalar()
-    os_obj.valor_pecas = total_pecas or 0
+    total_avulsas = db.session.execute(
+        text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
+        {"o": os_obj.id},
+    ).scalar() or 0
+    os_obj.valor_pecas = (total_pecas or 0) + total_avulsas
 
 
 def _os_pagamentos_info(os_obj):
@@ -3677,14 +3681,28 @@ def estoque_movimentacoes():
 def peca_criar():
     data = request.form
     try:
+        os_id = int(request.form.get("os_id")) if request.form.get("os_id") else None
+    except (TypeError, ValueError):
+        flash("Ordem de serviço inválida.", "error")
+        return redirect(url_for("pages.estoque"))
+    retorno_estoque = url_for("pages.os_editar", id=os_id) if os_id else url_for("pages.estoque")
+    os_obj = None
+    if os_id:
+        os_obj = OrdemServico.query.filter_by(id=os_id, organization_id=g.organization_id).filter(
+            OrdemServico.deletado_em.is_(None),
+        ).first()
+        if not os_obj:
+            flash("Ordem de serviço não encontrada.", "error")
+            return redirect(url_for("pages.estoque"))
+    try:
         location = location_values(data)
     except ValueError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("pages.estoque"))
+        return redirect(retorno_estoque)
     nome_peca = sanitize_text(data.get("nome", ""), max_length=200)
     if not nome_peca or len(nome_peca) < 2:
         flash("Nome da peça é obrigatório.", "error")
-        return redirect(url_for("pages.estoque"))
+        return redirect(retorno_estoque)
     try:
         qtd = int(data.get("quantidade") or 0)
         est_min = int(data.get("estoque_minimo") or 5)
@@ -3692,10 +3710,10 @@ def peca_criar():
         margem_v = float(data.get("margem") or 0)
     except (ValueError, TypeError):
         flash("Valores numéricos inválidos.", "error")
-        return redirect(url_for("pages.estoque"))
+        return redirect(retorno_estoque)
     if qtd < 0 or custo_v < 0 or margem_v < 0:
         flash("Valores numéricos não podem ser negativos.", "error")
-        return redirect(url_for("pages.estoque"))
+        return redirect(retorno_estoque)
     p = Peca(
         nome=nome_peca,
         **location,
@@ -3711,10 +3729,45 @@ def peca_criar():
     db.session.flush()
     if qtd:
         record_movement(p, session["usuario_id"], "initial", 0, qtd, "Estoque inicial")
+    if os_id:
+        if os_obj:
+            try:
+                quantidade_os = int(data.get("quantidade_os") or 1)
+                valor_os = float(data.get("valor_unitario_os") or p.preco_venda or p.custo or 0)
+                link_os = _form_purchase_link("link_compra_os")
+            except (TypeError, ValueError):
+                db.session.rollback()
+                flash("Quantidade, valor ou link da peça para a OS inválido.", "error")
+                return redirect(retorno_estoque)
+            if quantidade_os <= 0 or valor_os < 0:
+                db.session.rollback()
+                flash("Quantidade ou valor da peça para a OS inválido.", "error")
+                return redirect(retorno_estoque)
+            if not math.isfinite(valor_os):
+                db.session.rollback()
+                flash("Valor da peça para a OS inválido.", "error")
+                return redirect(retorno_estoque)
+            if qtd < quantidade_os:
+                db.session.rollback()
+                flash(f"Informe estoque inicial suficiente para a OS. Disponível: {qtd}.", "error")
+                return redirect(retorno_estoque)
+            db.session.add(StockReservation(
+                organization_id=os_obj.organization_id, part_id=p.id, order_id=os_obj.id,
+                user_id=session["usuario_id"], quantity=quantidade_os,
+            ))
+            antes = p.quantidade
+            p.quantidade -= quantidade_os
+            record_movement(p, session["usuario_id"], "order_consumption", antes, p.quantidade, f"Consumo na OS #{os_obj.id}", order_id=os_obj.id)
+            db.session.execute(
+                text("INSERT INTO os_pecas (os_id, peca_id, quantidade, valor_unitario, custo_unitario, link_compra) VALUES (:o,:p,:q,:v,:c,:l)"),
+                {"o": os_obj.id, "p": p.id, "q": quantidade_os, "v": valor_os, "c": float(p.custo or 0), "l": link_os or None},
+            )
+            os_obj.desconto = 0
+            _recalcular_valor_pecas(os_obj)
     registrar("criacao", "estoque", f"Peça criada: {nome_peca}")
     db.session.commit()
-    flash("Peça salva!", "success")
-    return redirect(url_for("pages.estoque"))
+    flash("Peça salva e adicionada à OS!" if os_id else "Peça salva!", "success")
+    return redirect(retorno_estoque)
 
 
 @pages_bp.route("/produtos/editar/<int:id>", methods=["POST"])

@@ -27,7 +27,7 @@ from .laudo import (
 from .message_template import MessageTemplate
 from .notification import Notification
 from .operational import OperationalAlert, OperationalHeartbeat
-from .ordem_servico import STATUS_OS, STATUS_OS_LABELS, OrdemServico, os_pecas, proximo_numero_os
+from .ordem_servico import STATUS_OS, STATUS_OS_LABELS, OrdemServico, OSPartAvulsa, os_pecas, proximo_numero_os
 from .order_signature import OrderSignature
 from .os_foto import OSFoto
 from .os_historico import OSHistorico
@@ -56,6 +56,7 @@ from .usuario import PERFIS, PERFIS_LABELS, Usuario
 __all__ = [
     "Usuario","PERFIS","PERFIS_LABELS",
     "Cliente","OrdemServico","os_pecas","STATUS_OS","STATUS_OS_LABELS","proximo_numero_os",
+    "OSPartAvulsa",
     "ColetaAgendada","STATUS_COLETA","STATUS_COLETA_LABELS","OSFoto",
     "Peca","Fornecedor","Transacao","DefeitoPadrao","OSHistorico",
     "Configuracao","EventoLog","registrar",
