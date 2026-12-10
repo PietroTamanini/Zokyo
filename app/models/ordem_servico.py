@@ -171,6 +171,7 @@ class OrdemServico(db.Model):
 
     # Relacionamentos
     pecas   = db.relationship("Peca", secondary=os_pecas, backref=db.backref("ordens", lazy=True))
+    pecas_avulsas = db.relationship("OSPartAvulsa", back_populates="ordem", cascade="all, delete-orphan", lazy=True)
     usuario = db.relationship("Usuario", foreign_keys=[usuario_id], backref=db.backref("ordens", lazy=True))
     tecnico = db.relationship("Usuario", foreign_keys=[tecnico_id], backref=db.backref("ordens_atribuidas", lazy=True))
     baixada_por = db.relationship("Usuario", foreign_keys=[baixada_por_id])
@@ -216,18 +217,31 @@ class OrdemServico(db.Model):
         # Fix #02: lê quantidade e valor_unitario reais da tabela os_pecas
         assoc = db.session.execute(
             text(
-                "SELECT op.peca_id, op.quantidade, op.valor_unitario, op.link_compra "
-                "FROM os_pecas op "
-                "JOIN ordens_servico o ON o.id = op.os_id "
-                "JOIN pecas p ON p.id = op.peca_id "
-                "WHERE op.os_id = :id AND o.organization_id = :org "
-                "AND p.organization_id = :org"
-            ),
-            {"id": self.id, "org": self.organization_id},
+                "SELECT p.id, p.nome, p.codigo, p.custo, op.quantidade, op.valor_unitario, op.link_compra "
+                "FROM os_pecas op JOIN pecas p ON p.id=op.peca_id "
+                "WHERE op.os_id=:id AND p.organization_id=:org"
+            ), {"id": self.id, "org": self.organization_id},
         ).fetchall()
-        assoc_map = {row.peca_id: row for row in assoc}
-
         active_signature = next((item for item in sorted(self.signatures, key=lambda value: value.created_at, reverse=True) if item.revoked_at is None), None)
+        pecas_dict = [
+            {
+                "id": row.id, "nome": row.nome, "codigo": row.codigo or "",
+                "quantidade": row.quantidade,
+                "valor_unitario": float(row.valor_unitario or row.custo or 0),
+                "link_compra": row.link_compra or "",
+                "subtotal": round(row.quantidade * float(row.valor_unitario or row.custo or 0), 2),
+                "avulsa": False,
+            }
+            for row in assoc
+        ]
+        avulsas = OSPartAvulsa.query.join(OrdemServico).filter(
+            OSPartAvulsa.os_id == self.id, OrdemServico.organization_id == self.organization_id,
+        ).all()
+        pecas_dict.extend({
+            "id": item.id, "nome": item.nome, "codigo": "", "quantidade": item.quantidade,
+            "valor_unitario": float(item.valor_unitario or 0), "link_compra": item.link_compra or "",
+            "subtotal": round(item.quantidade * float(item.valor_unitario or 0), 2), "avulsa": True,
+        } for item in avulsas)
         return {
             "id":                  self.id,
             "numero":              self.numero_display,
@@ -276,24 +290,9 @@ class OrdemServico(db.Model):
             "data_saida":          self.data_saida.isoformat()   if self.data_saida   else None,
             "data_prev":           self.data_prev.isoformat()    if self.data_prev    else None,
             # Fix #02: quantidade e valor_unitario corretos por peça
-            "pecas": [
-                {
-                    "id":            p.id,
-                    "nome":          p.nome,
-                    "codigo":        p.codigo or "",
-                    "quantidade":    assoc_map[p.id].quantidade if p.id in assoc_map else 1,
-                    "valor_unitario": float(assoc_map[p.id].valor_unitario or p.custo or 0)
-                                      if p.id in assoc_map else float(p.custo or 0),
-                    "link_compra":    assoc_map[p.id].link_compra if p.id in assoc_map else "",
-                    "subtotal":      round(
-                        (assoc_map[p.id].quantidade if p.id in assoc_map else 1) *
-                        float(assoc_map[p.id].valor_unitario or p.custo or 0)
-                        if p.id in assoc_map else float(p.custo or 0), 2
-                    ),
-                }
-                for p in (self.pecas or [])
-            ],
+            "pecas": sorted(pecas_dict, key=lambda item: (item["nome"] or "").lower()),
         }
+
 
     def to_summary_dict(self):
         return {
@@ -325,6 +324,18 @@ class OrdemServico(db.Model):
         }
 
 
+class OSPartAvulsa(db.Model):
+    __tablename__ = "os_pecas_avulsas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    os_id = db.Column(db.Integer, db.ForeignKey("ordens_servico.id", ondelete="CASCADE"), nullable=False, index=True)
+    nome = db.Column(db.String(200), nullable=False)
+    quantidade = db.Column(db.Integer, nullable=False, default=1)
+    valor_unitario = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    link_compra = db.Column(db.String(1000))
+    criado_em = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    ordem = db.relationship("OrdemServico", back_populates="pecas_avulsas")
 @event.listens_for(OrdemServico, "after_insert")
 def _sincronizar_sequencia_os(mapper, connection, order):
     """Keep imports and direct inserts from leaving the tenant sequence behind."""

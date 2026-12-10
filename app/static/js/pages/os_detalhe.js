@@ -67,3 +67,28 @@ async function enviarWhatsApp() {
     }
   }
 }
+
+window.removerPecaOS = async function removerPecaOS(osId, pecaId, triggerBtn = null) {
+  if (!confirm('Remover esta peça da OS?')) return;
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const tipo = triggerBtn?.dataset.tipo;
+    const response = await fetch(`/api/os/${osId}/pecas/${pecaId}${tipo === 'avulsa' ? '?tipo=avulsa' : ''}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
+      },
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      showToast(data.erro || 'Não foi possível remover a peça.', 'red');
+      return;
+    }
+    location.reload();
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}

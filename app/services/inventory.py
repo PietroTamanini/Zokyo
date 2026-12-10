@@ -17,6 +17,8 @@ def return_consumed_order_parts(order):
         Peca.query.filter_by(id=part_id, organization_id=order.organization_id).update({
             Peca.quantidade: Peca.quantidade + quantity,
         })
+    from app.models import OSPartAvulsa
+    db.session.query(OSPartAvulsa).filter_by(os_id=order.id).delete(synchronize_session=False)
 
 
 def record_movement(part, user_id, movement_type, before, after, reason, order_id=None, lot_id=None):
