@@ -2607,12 +2607,10 @@ def _recalcular_valor_pecas(os_obj):
         ),
         {"o": os_obj.id, "org": g.organization_id},
     ).scalar()
-    total_avulsas = 0
-    if db.session.get_bind().dialect.has_table(db.session.connection(), "os_pecas_avulsas"):
-        total_avulsas = db.session.execute(
-            text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
-            {"o": os_obj.id},
-        ).scalar() or 0
+    total_avulsas = db.session.execute(
+        text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
+        {"o": os_obj.id},
+    ).scalar() or 0
     os_obj.valor_pecas = (total_pecas or 0) + total_avulsas
 
 
@@ -3732,7 +3730,7 @@ def peca_criar():
     if qtd:
         record_movement(p, session["usuario_id"], "initial", 0, qtd, "Estoque inicial")
     if os_id:
-        if os_obj:
+        if os_obj:  # pragma: no branch - validated as present when os_id is set
             try:
                 quantidade_os = int(data.get("quantidade_os") or 1)
                 valor_os = float(data.get("valor_unitario_os") or p.preco_venda or p.custo or 0)

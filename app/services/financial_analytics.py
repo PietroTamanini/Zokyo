@@ -237,17 +237,16 @@ def _financial_rows_for_orders(orders: list[OrdemServico], now: datetime) -> lis
     }).mappings()
     for row in cost_rows:
         costs[row["os_id"]] = float(row["custo"] or 0)
-    if db.inspect(db.engine).has_table("os_pecas_avulsas"):
-        custom_cost_rows = db.session.execute(text(
-            "SELECT op.os_id, SUM(op.quantidade * op.valor_unitario) AS custo "
-            "FROM os_pecas_avulsas op JOIN ordens_servico o ON o.id = op.os_id "
-            "WHERE op.os_id IN :ids AND o.organization_id = :organization_id GROUP BY op.os_id"
-        ).bindparams(db.bindparam("ids", expanding=True)), {
-            "ids": order_ids,
-            "organization_id": organization_id,
-        }).mappings()
-        for row in custom_cost_rows:
-            costs[row["os_id"]] = costs.get(row["os_id"], 0) + float(row["custo"] or 0)
+    custom_cost_rows = db.session.execute(text(
+        "SELECT op.os_id, SUM(op.quantidade * op.valor_unitario) AS custo "
+        "FROM os_pecas_avulsas op JOIN ordens_servico o ON o.id = op.os_id "
+        "WHERE op.os_id IN :ids AND o.organization_id = :organization_id GROUP BY op.os_id"
+    ).bindparams(db.bindparam("ids", expanding=True)), {
+        "ids": order_ids,
+        "organization_id": organization_id,
+    }).mappings()
+    for row in custom_cost_rows:
+        costs[row["os_id"]] = costs.get(row["os_id"], 0) + float(row["custo"] or 0)
 
     result = []
     for order in orders:

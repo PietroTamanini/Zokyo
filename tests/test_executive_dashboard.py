@@ -5,7 +5,7 @@ import pytest
 from test_completion_routes import env as env
 
 from app.extensions import db
-from app.models import Configuracao, OrdemServico, Organization, Peca, Transacao, Usuario, os_pecas
+from app.models import Configuracao, OrdemServico, Organization, OSPartAvulsa, Peca, Transacao, Usuario, os_pecas
 from app.services.executive_dashboard import executive_financial_summary, operational_priorities
 
 NOW = datetime(2026, 11, 14, 12, tzinfo=timezone.utc)
@@ -25,6 +25,7 @@ def test_projected_margin_preserves_historical_costs_and_calendar_scope(env):
             quantidade=2, valor_unitario=25, custo_unitario=20))
         db.session.add(Transacao(organization_id=1, os_id=order_id, tipo="receita",
             status="pago", valor=80, comissao_valor=8))
+        db.session.add(OSPartAvulsa(os_id=order_id, nome="Cabo avulso", quantidade=2, valor_unitario=5.5))
         for number, date, status, deleted in [
             (2, END, "recepcao", None),
             (3, START - timedelta(seconds=1), "recepcao", None),
@@ -40,7 +41,7 @@ def test_projected_margin_preserves_historical_costs_and_calendar_scope(env):
             usuario_id=order.usuario_id, data_entrada=START, valor_servico=9999))
         db.session.commit()
         result = executive_financial_summary(1, START, END, NOW)
-        assert result == {"billed": 200, "projected_profit": 92, "projected_margin": 46,
+        assert result == {"billed": 200, "projected_profit": 81, "projected_margin": 40.5,
             "overdue": 0, "order_count": 1}
         assert executive_financial_summary(999, START, END, NOW) == {
             "billed": 0, "projected_profit": 0, "projected_margin": 0,

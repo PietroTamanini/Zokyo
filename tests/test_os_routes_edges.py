@@ -2,6 +2,7 @@ import io
 from datetime import datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 
 from app import create_app
 from app.extensions import db
@@ -12,6 +13,7 @@ from app.models import (
     OrdemServico,
     OrderSignature,
     Organization,
+    OSPartAvulsa,
     Peca,
     PortalToken,
     ServiceChecklistTemplate,
@@ -360,6 +362,9 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     assert adicionada.status_code == 200
     assert adicionada.get_json()["pecas"][0]["link_compra"] == "https://fornecedor.example/tela"
     assert _json(browser, "POST", f"/api/os/{ids['order']}/pecas", {
+        "peca_id": ids["part"], "quantidade": 2, "valor_unitario": 80,
+    }).status_code == 200
+    assert _json(browser, "POST", f"/api/os/{ids['order']}/pecas", {
         "peca_id": ids["part"],
         "quantidade": 2,
         "valor_unitario": 80,
@@ -400,6 +405,7 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     assert _json(browser, "POST", f"/api/os/{ids['order']}/reservas", {"peca_id": ids["part"], "quantidade": 99}).status_code == 400
     assert _json(browser, "DELETE", f"/api/os/{ids['order']}/reservas/{cancelable_id}").status_code == 200
     assert _json(browser, "DELETE", f"/api/os/{ids['order']}/pecas/{ids['part']}").status_code == 200
+    assert _json(browser, "DELETE", f"/api/os/{ids['order']}/pecas/9999").status_code == 200
     assert _json(browser, "DELETE", f"/api/os/{ids['order']}/reservas/{reservation_id}").status_code in {200, 404}
 
     assert browser.post(f"/api/os/{ids['order']}/assinatura", data={"_csrf_token": "os-csrf"}, headers={"X-CSRFToken": "os-csrf"}).status_code == 400
@@ -469,3 +475,92 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
         assert "Falha intermitente" not in combined
         assert "Observacao tecnica" not in combined
         assert "Retorno garantia" not in combined
+
+
+def test_pecas_avulsas_ficam_so_na_os_e_podem_ser_removidas(tmp_path):
+    app, browser, ids = _make_client(tmp_path)
+    url = f"/api/os/{ids['order']}/pecas"
+
+    assert _json(browser, "POST", url, {"modo": "avulsa", "nome": "P", "quantidade": 1}).status_code == 400
+    assert _json(browser, "POST", url, {"modo": "avulsa", "nome": "Peça teste", "quantidade": "x"}).status_code == 400
+    assert _json(browser, "POST", url, {"modo": "avulsa", "nome": "Peça teste", "quantidade": 0}).status_code == 400
+    assert _json(browser, "POST", url, {"modo": "avulsa", "nome": "Peça teste", "valor_unitario": -1}).status_code == 400
+    assert _json(browser, "POST", url, {"modo": "avulsa", "nome": "Peça teste", "valor_unitario": "nan"}).status_code == 400
+    assert _json(browser, "POST", url, {
+        "modo": "avulsa", "nome": "Peça teste", "link_compra": "file:///tmp/peca",
+    }).status_code == 400
+
+    with app.app_context():
+        original_stock = db.session.get(Peca, ids["part"]).quantidade
+        original_catalog_size = Peca.query.count()
+    response = _json(browser, "POST", url, {
+        "modo": "avulsa", "nome": "Peça de uso único", "quantidade": 2,
+        "valor_unitario": 15.5, "link_compra": "https://fornecedor.example/peca",
+    })
+    assert response.status_code == 200
+    item = response.get_json()["pecas"][0]
+    assert item["avulsa"] is True
+    assert item["quantidade"] == 2
+    assert item["subtotal"] == 31
+    assert item["link_compra"] == "https://fornecedor.example/peca"
+    with app.app_context():
+        assert Peca.query.count() == original_catalog_size
+        assert db.session.get(Peca, ids["part"]).quantidade == original_stock
+        avulsa_id = OSPartAvulsa.query.filter_by(os_id=ids["order"]).one().id
+    removed = browser.open(
+        f"/api/os/{ids['order']}/pecas/{avulsa_id}?tipo=avulsa", method="DELETE",
+        headers={"X-CSRFToken": "os-csrf"},
+    )
+    assert removed.status_code == 200
+    assert removed.get_json()["pecas"] == []
+
+
+def test_nova_peca_pode_ser_criada_e_consumida_direto_na_os(tmp_path):
+    app, browser, ids = _make_client(tmp_path)
+
+    def post_form(**values):
+        return browser.post("/estoque/nova", data={"_csrf_token": "os-csrf", **values})
+
+    assert post_form(os_id="invalido").status_code == 302
+    assert post_form(os_id="99999").status_code == 302
+    assert post_form(os_id=ids["order"], nome="Peça", quantidade=2, corredor="X" * 51).status_code == 302
+    assert post_form(os_id=ids["order"], nome="", quantidade=2).status_code == 302
+    assert post_form(os_id=ids["order"], nome="Peça válida", quantidade="x").status_code == 302
+    assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=-1).status_code == 302
+    assert post_form(
+        os_id=ids["order"], nome="Peça válida", quantidade=3, quantidade_os="x",
+    ).status_code == 302
+    assert post_form(
+        os_id=ids["order"], nome="Peça válida", quantidade=3, quantidade_os=0,
+    ).status_code == 302
+    assert post_form(
+        os_id=ids["order"], nome="Peça válida", quantidade=3, quantidade_os=1,
+        valor_unitario_os="nan",
+    ).status_code == 302
+    assert post_form(
+        os_id=ids["order"], nome="Peça válida", quantidade=1, quantidade_os=2,
+    ).status_code == 302
+
+    response = post_form(
+        os_id=ids["order"], nome="Peça nova para OS", quantidade=4,
+        quantidade_os=2, valor_unitario_os="80", custo=25, margem=10,
+        link_compra_os="https://fornecedor.example/nova",
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        part = Peca.query.filter_by(nome="Peça nova para OS").one()
+        order = db.session.get(OrdemServico, ids["order"])
+        assert part.quantidade == 2
+        assert order.valor_pecas == 160
+        line = db.session.execute(
+            text("SELECT quantidade, valor_unitario, link_compra FROM os_pecas WHERE os_id=:o AND peca_id=:p"),
+            {"o": ids["order"], "p": part.id},
+        ).one()
+        assert tuple(line) == (2, 80, "https://fornecedor.example/nova")
+        reservation = StockReservation.query.filter_by(part_id=part.id, order_id=order.id).one()
+        assert reservation.status == "consumed"
+
+    assert post_form(nome="Produto de estoque", quantidade=0).status_code == 302
+    with app.app_context():
+        part = Peca.query.filter_by(nome="Produto de estoque").one()
+        assert part.quantidade == 0

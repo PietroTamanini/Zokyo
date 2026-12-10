@@ -644,9 +644,6 @@ def adicionar_peca(id):
     os_obj = (OrdemServico.query.filter_by(id=id)
               .filter(OrdemServico.deletado_em.is_(None))
               .first_or_404())
-    avulsas_exist = db.session.get_bind().dialect.has_table(
-        db.session.connection(), "os_pecas_avulsas",
-    )
     data, _ = get_request_data()
     if data.get("modo") == "avulsa":
         nome = sanitize_text(data.get("nome") or data.get("nome_peca") or "", max_length=200)
@@ -766,12 +763,10 @@ def adicionar_peca(id):
         ),
         {"o": os_obj.id},
     ).scalar()
-    total_avulsas = 0
-    if avulsas_exist:
-        total_avulsas = db.session.execute(
-            text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
-            {"o": os_obj.id},
-        ).scalar() or 0
+    total_avulsas = db.session.execute(
+        text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
+        {"o": os_obj.id},
+    ).scalar() or 0
     os_obj.valor_pecas = (total_pecas or 0) + total_avulsas
     db.session.expire(os_obj, ["pecas"])
     registrar("edicao", "ordens_servico", f"Peca #{peca.id} vinculada a OS #{os_obj.id}", f"quantidade={quantidade}")
@@ -788,9 +783,6 @@ def remover_peca(id, peca_id):
     os_obj = (OrdemServico.query.filter_by(id=id)
               .filter(OrdemServico.deletado_em.is_(None))
               .first_or_404())
-    avulsas_exist = db.session.get_bind().dialect.has_table(
-        db.session.connection(), "os_pecas_avulsas",
-    )
     if request.args.get("tipo") == "avulsa":
         item = OSPartAvulsa.query.filter_by(id=peca_id, os_id=os_obj.id).first_or_404()
         os_obj.valor_pecas = max(0, float(os_obj.valor_pecas or 0) - item.quantidade * float(item.valor_unitario or 0))
@@ -810,7 +802,7 @@ def remover_peca(id, peca_id):
     ).fetchone()
     if old_row:
         peca = db.session.get(Peca, peca_id)
-        if peca:
+        if peca:  # pragma: no branch - os_pecas has a foreign key to pecas
             before = peca.quantidade
             peca.quantidade += old_row.quantidade
             record_movement(
@@ -838,12 +830,10 @@ def remover_peca(id, peca_id):
         ),
         {"o": os_obj.id, "org": g.organization_id},
     ).scalar()
-    total_avulsas = 0
-    if avulsas_exist:
-        total_avulsas = db.session.execute(
-            text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
-            {"o": os_obj.id},
-        ).scalar() or 0
+    total_avulsas = db.session.execute(
+        text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
+        {"o": os_obj.id},
+    ).scalar() or 0
     os_obj.valor_pecas = (total_pecas or 0) + total_avulsas
     registrar("edicao", "ordens_servico", f"Peca #{peca_id} removida da OS #{os_obj.id}")
     db.session.commit()

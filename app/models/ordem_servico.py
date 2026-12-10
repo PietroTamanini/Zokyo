@@ -215,7 +215,6 @@ class OrdemServico(db.Model):
 
     def to_dict(self):
         # Fix #02: lê quantidade e valor_unitario reais da tabela os_pecas
-        avulsas_exist = db.session.get_bind().dialect.has_table(db.session.connection(), "os_pecas_avulsas")
         assoc = db.session.execute(
             text(
                 "SELECT p.id, p.nome, p.codigo, p.custo, op.quantidade, op.valor_unitario, op.link_compra "
@@ -237,7 +236,7 @@ class OrdemServico(db.Model):
         ]
         avulsas = OSPartAvulsa.query.join(OrdemServico).filter(
             OSPartAvulsa.os_id == self.id, OrdemServico.organization_id == self.organization_id,
-        ).all() if avulsas_exist else []
+        ).all()
         pecas_dict.extend({
             "id": item.id, "nome": item.nome, "codigo": "", "quantidade": item.quantidade,
             "valor_unitario": float(item.valor_unitario or 0), "link_compra": item.link_compra or "",
