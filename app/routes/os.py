@@ -33,6 +33,7 @@ from app.models import (
     StockReservation,
     Transacao,
     Usuario,
+    os_pecas,
     proximo_numero_os,
     registrar,
 )
@@ -643,6 +644,9 @@ def adicionar_peca(id):
     os_obj = (OrdemServico.query.filter_by(id=id)
               .filter(OrdemServico.deletado_em.is_(None))
               .first_or_404())
+    avulsas_exist = db.session.get_bind().dialect.has_table(
+        db.session.connection(), "os_pecas_avulsas",
+    )
     data, _ = get_request_data()
     if data.get("modo") == "avulsa":
         nome = sanitize_text(data.get("nome") or data.get("nome_peca") or "", max_length=200)
@@ -662,6 +666,7 @@ def adicionar_peca(id):
             valor_unitario=valor_unitario, link_compra=link_compra or None,
         ))
         db.session.flush()
+        db.session.expire(os_obj, ["pecas"])
         os_obj.valor_pecas = float(os_obj.valor_pecas or 0) + quantidade * valor_unitario
         os_obj.desconto = 0
         registrar("edicao", "ordens_servico", f"Peça avulsa adicionada à OS #{os_obj.id}", f"nome={nome}; quantidade={quantidade}")
@@ -747,36 +752,30 @@ def adicionar_peca(id):
         )
         consume_reservation(peca.id, os_obj.id, quantidade)
         db.session.execute(
-            text(
-                "INSERT INTO os_pecas "
-                "(os_id,peca_id,quantidade,valor_unitario,custo_unitario,link_compra) "
-                "SELECT :o,:p,:q,:v,:c,:l "
-                "FROM ordens_servico o, pecas p "
-                "WHERE o.id=:o AND p.id=:p AND o.organization_id=:org "
-                "AND p.organization_id=:org"
-            ),
-            {"o": os_obj.id, "p": peca_id,
-             "q": quantidade, "v": valor_unitario, "c": float(peca.custo or 0),
-             "l": link_compra or None, "org": g.organization_id},
+            os_pecas.insert().values(
+                os_id=os_obj.id, peca_id=peca.id, quantidade=quantidade,
+                valor_unitario=valor_unitario, custo_unitario=float(peca.custo or 0),
+                link_compra=link_compra or None,
+            )
         )
 
     total_pecas = db.session.execute(
         text(
             "SELECT COALESCE(SUM(op.quantidade*op.valor_unitario),0) "
-            "FROM os_pecas op "
-            "JOIN ordens_servico o ON o.id = op.os_id "
-            "JOIN pecas p ON p.id = op.peca_id "
-            "WHERE op.os_id=:o AND o.organization_id=:org "
-            "AND p.organization_id=:org"
+            "FROM os_pecas op WHERE op.os_id=:o"
         ),
-        {"o": os_obj.id, "org": g.organization_id},
-    ).scalar()
-    total_avulsas = db.session.execute(
-        text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
         {"o": os_obj.id},
-    ).scalar() or 0
+    ).scalar()
+    total_avulsas = 0
+    if avulsas_exist:
+        total_avulsas = db.session.execute(
+            text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
+            {"o": os_obj.id},
+        ).scalar() or 0
     os_obj.valor_pecas = (total_pecas or 0) + total_avulsas
+    db.session.expire(os_obj, ["pecas"])
     registrar("edicao", "ordens_servico", f"Peca #{peca.id} vinculada a OS #{os_obj.id}", f"quantidade={quantidade}")
+    db.session.flush()
     db.session.commit()
     return jsonify(os_obj.to_dict()), 200
 
@@ -789,6 +788,9 @@ def remover_peca(id, peca_id):
     os_obj = (OrdemServico.query.filter_by(id=id)
               .filter(OrdemServico.deletado_em.is_(None))
               .first_or_404())
+    avulsas_exist = db.session.get_bind().dialect.has_table(
+        db.session.connection(), "os_pecas_avulsas",
+    )
     if request.args.get("tipo") == "avulsa":
         item = OSPartAvulsa.query.filter_by(id=peca_id, os_id=os_obj.id).first_or_404()
         os_obj.valor_pecas = max(0, float(os_obj.valor_pecas or 0) - item.quantidade * float(item.valor_unitario or 0))
@@ -836,10 +838,12 @@ def remover_peca(id, peca_id):
         ),
         {"o": os_obj.id, "org": g.organization_id},
     ).scalar()
-    total_avulsas = db.session.execute(
-        text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
-        {"o": os_obj.id},
-    ).scalar() or 0
+    total_avulsas = 0
+    if avulsas_exist:
+        total_avulsas = db.session.execute(
+            text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
+            {"o": os_obj.id},
+        ).scalar() or 0
     os_obj.valor_pecas = (total_pecas or 0) + total_avulsas
     registrar("edicao", "ordens_servico", f"Peca #{peca_id} removida da OS #{os_obj.id}")
     db.session.commit()

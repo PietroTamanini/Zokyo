@@ -2607,10 +2607,12 @@ def _recalcular_valor_pecas(os_obj):
         ),
         {"o": os_obj.id, "org": g.organization_id},
     ).scalar()
-    total_avulsas = db.session.execute(
-        text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
-        {"o": os_obj.id},
-    ).scalar() or 0
+    total_avulsas = 0
+    if db.session.get_bind().dialect.has_table(db.session.connection(), "os_pecas_avulsas"):
+        total_avulsas = db.session.execute(
+            text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:o"),
+            {"o": os_obj.id},
+        ).scalar() or 0
     os_obj.valor_pecas = (total_pecas or 0) + total_avulsas
 
 
@@ -3754,6 +3756,7 @@ def peca_criar():
             db.session.add(StockReservation(
                 organization_id=os_obj.organization_id, part_id=p.id, order_id=os_obj.id,
                 user_id=session["usuario_id"], quantity=quantidade_os,
+                status="consumed", closed_at=datetime.now(timezone.utc),
             ))
             antes = p.quantidade
             p.quantidade -= quantidade_os
@@ -3762,6 +3765,7 @@ def peca_criar():
                 text("INSERT INTO os_pecas (os_id, peca_id, quantidade, valor_unitario, custo_unitario, link_compra) VALUES (:o,:p,:q,:v,:c,:l)"),
                 {"o": os_obj.id, "p": p.id, "q": quantidade_os, "v": valor_os, "c": float(p.custo or 0), "l": link_os or None},
             )
+            db.session.expire(os_obj, ["pecas"])
             os_obj.desconto = 0
             _recalcular_valor_pecas(os_obj)
     registrar("criacao", "estoque", f"Peça criada: {nome_peca}")

@@ -218,28 +218,22 @@ class OrdemServico(db.Model):
         avulsas_exist = db.session.get_bind().dialect.has_table(db.session.connection(), "os_pecas_avulsas")
         assoc = db.session.execute(
             text(
-                "SELECT op.peca_id, op.quantidade, op.valor_unitario, op.link_compra "
-                "FROM os_pecas op "
-                "JOIN ordens_servico o ON o.id = op.os_id "
-                "JOIN pecas p ON p.id = op.peca_id "
-                "WHERE op.os_id = :id AND o.organization_id = :org "
-                "AND p.organization_id = :org"
-            ),
-            {"id": self.id, "org": self.organization_id},
+                "SELECT p.id, p.nome, p.codigo, p.custo, op.quantidade, op.valor_unitario, op.link_compra "
+                "FROM os_pecas op JOIN pecas p ON p.id=op.peca_id "
+                "WHERE op.os_id=:id AND p.organization_id=:org"
+            ), {"id": self.id, "org": self.organization_id},
         ).fetchall()
-        assoc_map = {row.peca_id: row for row in assoc}
-
         active_signature = next((item for item in sorted(self.signatures, key=lambda value: value.created_at, reverse=True) if item.revoked_at is None), None)
         pecas_dict = [
             {
-                "id": p.id, "nome": p.nome, "codigo": p.codigo or "",
-                "quantidade": assoc_map[p.id].quantidade if p.id in assoc_map else 1,
-                "valor_unitario": float(assoc_map[p.id].valor_unitario or p.custo or 0) if p.id in assoc_map else float(p.custo or 0),
-                "link_compra": assoc_map[p.id].link_compra if p.id in assoc_map else "",
-                "subtotal": round((assoc_map[p.id].quantidade if p.id in assoc_map else 1) * (float(assoc_map[p.id].valor_unitario or p.custo or 0) if p.id in assoc_map else float(p.custo or 0)), 2),
+                "id": row.id, "nome": row.nome, "codigo": row.codigo or "",
+                "quantidade": row.quantidade,
+                "valor_unitario": float(row.valor_unitario or row.custo or 0),
+                "link_compra": row.link_compra or "",
+                "subtotal": round(row.quantidade * float(row.valor_unitario or row.custo or 0), 2),
                 "avulsa": False,
             }
-            for p in (self.pecas or [])
+            for row in assoc
         ]
         avulsas = OSPartAvulsa.query.join(OrdemServico).filter(
             OSPartAvulsa.os_id == self.id, OrdemServico.organization_id == self.organization_id,
@@ -249,19 +243,6 @@ class OrdemServico(db.Model):
             "valor_unitario": float(item.valor_unitario or 0), "link_compra": item.link_compra or "",
             "subtotal": round(item.quantidade * float(item.valor_unitario or 0), 2), "avulsa": True,
         } for item in avulsas)
-        part_cost_rows = db.session.execute(
-            text(
-                "SELECT COALESCE(SUM(op.quantidade * COALESCE(op.custo_unitario, p.custo, 0)),0) "
-                "FROM os_pecas op JOIN pecas p ON p.id = op.peca_id "
-                "WHERE op.os_id = :id AND p.organization_id = :org"
-            ),
-            {"id": self.id, "org": self.organization_id},
-        ).scalar() or 0
-        if avulsas_exist:
-            part_cost_rows += db.session.execute(
-                text("SELECT COALESCE(SUM(quantidade*valor_unitario),0) FROM os_pecas_avulsas WHERE os_id=:id"),
-                {"id": self.id},
-            ).scalar() or 0
         return {
             "id":                  self.id,
             "numero":              self.numero_display,
@@ -285,7 +266,6 @@ class OrdemServico(db.Model):
             "observacoes":         self.observacoes,
             "valor_servico":       float(self.valor_servico or 0),
             "valor_pecas":         float(self.valor_pecas   or 0),
-            "custo_pecas":         float(part_cost_rows),
             "desconto":            float(self.desconto      or 0),
             "valor_total":         self.valor_total,
             "horas_trabalho":      float(self.horas_trabalho or 0),
