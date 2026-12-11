@@ -3711,6 +3711,9 @@ def peca_criar():
     except (ValueError, TypeError):
         flash("Valores numéricos inválidos.", "error")
         return redirect(retorno_estoque)
+    if not all(math.isfinite(value) for value in (custo_v, margem_v)) or margem_v > 100_000:
+        flash("Valores numéricos devem ser finitos.", "error")
+        return redirect(retorno_estoque)
     if qtd < 0 or custo_v < 0 or margem_v < 0:
         flash("Valores numéricos não podem ser negativos.", "error")
         return redirect(retorno_estoque)
@@ -3733,19 +3736,18 @@ def peca_criar():
         if os_obj:  # pragma: no branch - validated as present when os_id is set
             try:
                 quantidade_os = int(data.get("quantidade_os") or 1)
-                valor_os = float(data.get("valor_unitario_os") or p.preco_venda or p.custo or 0)
+                submitted_price = float(data.get("valor_unitario_os") or 0)
+                valor_os = round(float(p.custo or 0) * (1 + float(p.margem or 0) / 100), 2)
+                if not math.isfinite(submitted_price) or submitted_price < 0 or not math.isfinite(valor_os):
+                    raise ValueError("preço de venda inválido")
                 link_os = _form_purchase_link("link_compra_os")
             except (TypeError, ValueError):
                 db.session.rollback()
                 flash("Quantidade, valor ou link da peça para a OS inválido.", "error")
                 return redirect(retorno_estoque)
-            if quantidade_os <= 0 or valor_os < 0:
+            if quantidade_os <= 0:
                 db.session.rollback()
                 flash("Quantidade ou valor da peça para a OS inválido.", "error")
-                return redirect(retorno_estoque)
-            if not math.isfinite(valor_os):
-                db.session.rollback()
-                flash("Valor da peça para a OS inválido.", "error")
                 return redirect(retorno_estoque)
             if qtd < quantidade_os:
                 db.session.rollback()

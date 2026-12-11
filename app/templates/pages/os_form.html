@@ -327,14 +327,22 @@
               <input type="number" id="os-peca-qtd" min="1" value="1" data-os-part-field="estoque avulsa nova">
             </div>
             <div class="form-group form-group-compact">
-              <label>Valor unit.</label>
-              <input type="number" id="os-peca-vlr" step="0.01" min="0" value="0.00" data-os-part-field="estoque avulsa">
+              <label>Preço de custo da peça</label>
+              <input type="number" id="os-peca-custo" step="0.01" min="0" value="0.00" data-os-part-field="estoque avulsa nova">
+            </div>
+            <div class="form-group form-group-compact">
+              <label>Lucro (%)</label>
+              <input type="number" id="os-peca-margem" step="0.01" min="0" value="0" data-os-part-field="estoque avulsa nova">
+            </div>
+            <div class="form-group form-group-compact">
+              <label>Preço de venda unitário</label>
+              <output id="os-peca-preco-calculado" class="form-control" aria-live="polite">R$ 0,00</output>
             </div>
             <div class="form-group form-group-compact" data-os-part-field="avulsa nova">
               <label>Nome da peça</label>
               <input type="text" id="os-peca-nome" maxlength="200" placeholder="Ex.: cabo flat">
             </div>
-            <div class="form-group form-group-compact parts-link-field" data-os-part-field="estoque avulsa">
+            <div class="form-group form-group-compact parts-link-field" data-os-part-field="estoque avulsa nova">
               <label>Link de compra <span class="parts-link-optional">opcional</span></label>
               <div class="parts-link-control">
                 <span class="parts-link-icon" aria-hidden="true">
@@ -348,14 +356,6 @@
               Adicionar peça
             </button>
           </div>
-          <form id="os-peca-nova-form" method="post" action="{{ url_for('pages.peca_criar') }}" class="is-hidden">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="os_id" value="{{ os.id }}">
-            <input type="hidden" name="nome"><input type="hidden" name="quantidade" value="0">
-            <input type="hidden" name="estoque_minimo" value="0"><input type="hidden" name="custo" value="0">
-            <input type="hidden" name="margem" value="0"><input type="hidden" name="quantidade_os">
-            <input type="hidden" name="valor_unitario_os"><input type="hidden" name="link_compra_os">
-          </form>
         </div>
         {% endif %}
 
@@ -371,6 +371,21 @@
 </div>
 </form>
 
+{% if os and nivel_usuario in ('admin', 'operacional') %}
+<form id="os-peca-nova-form" method="post" action="{{ url_for('pages.peca_criar') }}" class="is-hidden">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="os_id" value="{{ os.id }}">
+  <input type="hidden" name="nome">
+  <input type="hidden" name="quantidade" value="0">
+  <input type="hidden" name="estoque_minimo" value="0">
+  <input type="hidden" name="custo" value="0">
+  <input type="hidden" name="margem" value="0">
+  <input type="hidden" name="quantidade_os">
+  <input type="hidden" name="valor_unitario_os">
+  <input type="hidden" name="link_compra_os">
+</form>
+{% endif %}
+
 <script nonce="{{ csp_nonce }}">
 const CLIENTES_DATA = {{ clientes_json | safe }};
 const CHECKLISTS_DATA = {{ checklist_templates_json | safe }};
@@ -381,6 +396,8 @@ const PECAS_DATA = [
     nome: {{ (p.nome or '')|tojson }},
     codigo: {{ (p.codigo or '')|tojson }},
     quantidade: {{ p.quantidade or 0 }},
+    custo: {{ '%.2f'|format(p.custo or 0) }},
+    margem: {{ '%.2f'|format(p.margem or 0) }},
     preco: {{ '%.2f'|format(p.preco_venda or 0) }}
   }{{ ',' if not loop.last }}
   {% endfor %}
@@ -389,5 +406,5 @@ const PECAS_DATA = [
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261129-1') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261211-2') }}"></script>
 {% endblock %}

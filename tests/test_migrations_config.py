@@ -172,5 +172,5 @@ def test_migrations_criam_schema_completo_em_banco_vazio(tmp_path):
     assert notification_column_types["payload"] == "TEXT"
     assert "ix_coletas_org_status_agendada_criado" in collection_indexes
     assert any(row[2] == "organizations" and row[3] == "organization_id" for row in counter_foreign_keys)
-    assert revision == "20261210_0071"
+    assert revision == "20261211_0072"
     assert {"provider_message_id", "delivery_status", "delivery_updated_at"} <= notification_columns

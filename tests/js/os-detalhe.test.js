@@ -16,9 +16,10 @@ function loadOsDetalhe({ fetchImpl, osData = { id: 15 } } = {}) {
     get textContent() { return this._text; },
     set textContent(v) { this._text = v; btnStates.push(v); },
   };
-  const loc = { pathname: '/os/15', href: '/os/15' };
+  const loc = { pathname: '/os/15', href: '/os/15', reloaded: 0, reload() { this.reloaded += 1; } };
   const context = vm.createContext({
     OS_DATA: osData,
+    confirm: () => true,
     document: {
       getElementById: (id) => (id === 'btn-whatsapp' ? btn : null),
       querySelector: (sel) => (sel === 'meta[name="csrf-token"]' ? { content: 'csrf-os' } : null),
@@ -82,4 +83,31 @@ test('enviarWhatsApp lida com sucesso Meta Cloud, revisão manual e resposta HTM
   assert.equal(badGateway.toasts[0].color, 'red');
   assert.match(badGateway.toasts[0].msg, /Não foi possível enviar/);
   assert.equal(badGateway.btn.disabled, false);
+});
+
+test('os_detalhe remove peças de estoque e avulsas sem onclick inline bloqueado por CSP', async () => {
+  const detailTemplate = readFileSync(resolve(__dirname, '../../app/templates/pages/os_detalhe.html'), 'utf8');
+  assert.doesNotMatch(detailTemplate, /\sonclick=/i);
+  assert.match(detailTemplate, /window\.removerPecaOS/);
+
+  const calls = [];
+  const env = loadOsDetalhe({
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  });
+
+  const avulsaBtn = { disabled: false, dataset: { tipo: 'avulsa' } };
+  await env.context.window.removerPecaOS(15, 9, avulsaBtn);
+  assert.equal(calls[0].url, '/api/os/15/pecas/9?tipo=avulsa');
+  assert.equal(calls[0].options.method, 'DELETE');
+  assert.equal(calls[0].options.headers['X-CSRFToken'], 'csrf-os');
+  assert.equal(avulsaBtn.disabled, false);
+  assert.equal(env.loc.reloaded, 1);
+
+  const stockBtn = { disabled: false, dataset: { tipo: 'estoque' } };
+  await env.context.window.removerPecaOS(15, 4, stockBtn);
+  assert.equal(calls[1].url, '/api/os/15/pecas/4');
+  assert.equal(stockBtn.disabled, false);
 });

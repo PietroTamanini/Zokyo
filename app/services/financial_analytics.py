@@ -7,7 +7,7 @@ from sqlalchemy import case, func, text
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
-from app.models import OrdemServico, Peca, Transacao
+from app.models import OrdemServico, OSPartAvulsa, Peca, Transacao
 from app.models.ordem_servico import os_pecas
 
 
@@ -164,9 +164,20 @@ def period_financial_summary(organization_id: int, start: datetime, end: datetim
         OrdemServico.data_entrada >= start,
         OrdemServico.data_entrada < end,
         OrdemServico.deletado_em.is_(None),
+        Peca.organization_id == organization_id,
+    ).scalar() or 0
+    avulsa_custos = db.session.query(func.coalesce(func.sum(
+        OSPartAvulsa.quantidade * OSPartAvulsa.custo_unitario
+    ), 0)).select_from(OrdemServico).join(
+        OSPartAvulsa, OSPartAvulsa.os_id == OrdemServico.id
+    ).filter(
+        OrdemServico.organization_id == organization_id,
+        OrdemServico.data_entrada >= start,
+        OrdemServico.data_entrada < end,
+        OrdemServico.deletado_em.is_(None),
     ).scalar() or 0
 
-    lucro_bruto = round(float(receitas) - float(peca_custos), 2)
+    lucro_bruto = round(float(receitas) - float(peca_custos) - float(avulsa_custos), 2)
     margem = round((lucro_bruto / float(receitas) * 100) if float(receitas) > 0 else 0, 2)
 
     return {
@@ -238,7 +249,7 @@ def _financial_rows_for_orders(orders: list[OrdemServico], now: datetime) -> lis
     for row in cost_rows:
         costs[row["os_id"]] = float(row["custo"] or 0)
     custom_cost_rows = db.session.execute(text(
-        "SELECT op.os_id, SUM(op.quantidade * op.valor_unitario) AS custo "
+        "SELECT op.os_id, SUM(op.quantidade * op.custo_unitario) AS custo "
         "FROM os_pecas_avulsas op JOIN ordens_servico o ON o.id = op.os_id "
         "WHERE op.os_id IN :ids AND o.organization_id = :organization_id GROUP BY op.os_id"
     ).bindparams(db.bindparam("ids", expanding=True)), {

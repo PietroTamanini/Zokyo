@@ -217,7 +217,8 @@ class OrdemServico(db.Model):
         # Fix #02: lê quantidade e valor_unitario reais da tabela os_pecas
         assoc = db.session.execute(
             text(
-                "SELECT p.id, p.nome, p.codigo, p.custo, op.quantidade, op.valor_unitario, op.link_compra "
+                "SELECT p.id, p.nome, p.codigo, p.custo, op.quantidade, op.valor_unitario, "
+                "op.custo_unitario, op.link_compra "
                 "FROM os_pecas op JOIN pecas p ON p.id=op.peca_id "
                 "WHERE op.os_id=:id AND p.organization_id=:org"
             ), {"id": self.id, "org": self.organization_id},
@@ -227,6 +228,7 @@ class OrdemServico(db.Model):
             {
                 "id": row.id, "nome": row.nome, "codigo": row.codigo or "",
                 "quantidade": row.quantidade,
+                "custo_unitario": float(row.custo_unitario if row.custo_unitario is not None else row.custo or 0),
                 "valor_unitario": float(row.valor_unitario or row.custo or 0),
                 "link_compra": row.link_compra or "",
                 "subtotal": round(row.quantidade * float(row.valor_unitario or row.custo or 0), 2),
@@ -239,6 +241,8 @@ class OrdemServico(db.Model):
         ).all()
         pecas_dict.extend({
             "id": item.id, "nome": item.nome, "codigo": "", "quantidade": item.quantidade,
+            "custo_unitario": float(item.custo_unitario or 0),
+            "margem": float(item.margem_percentual or 0),
             "valor_unitario": float(item.valor_unitario or 0), "link_compra": item.link_compra or "",
             "subtotal": round(item.quantidade * float(item.valor_unitario or 0), 2), "avulsa": True,
         } for item in avulsas)
@@ -331,6 +335,8 @@ class OSPartAvulsa(db.Model):
     os_id = db.Column(db.Integer, db.ForeignKey("ordens_servico.id", ondelete="CASCADE"), nullable=False, index=True)
     nome = db.Column(db.String(200), nullable=False)
     quantidade = db.Column(db.Integer, nullable=False, default=1)
+    custo_unitario = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    margem_percentual = db.Column(db.Numeric(7, 2), nullable=False, default=0)
     valor_unitario = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     link_compra = db.Column(db.String(1000))
     criado_em = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)

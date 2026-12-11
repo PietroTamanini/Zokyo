@@ -25,7 +25,8 @@ def test_projected_margin_preserves_historical_costs_and_calendar_scope(env):
             quantidade=2, valor_unitario=25, custo_unitario=20))
         db.session.add(Transacao(organization_id=1, os_id=order_id, tipo="receita",
             status="pago", valor=80, comissao_valor=8))
-        db.session.add(OSPartAvulsa(os_id=order_id, nome="Cabo avulso", quantidade=2, valor_unitario=5.5))
+        db.session.add(OSPartAvulsa(os_id=order_id, nome="Cabo avulso", quantidade=2,
+            custo_unitario=3, valor_unitario=5.5))
         for number, date, status, deleted in [
             (2, END, "recepcao", None),
             (3, START - timedelta(seconds=1), "recepcao", None),
@@ -41,7 +42,7 @@ def test_projected_margin_preserves_historical_costs_and_calendar_scope(env):
             usuario_id=order.usuario_id, data_entrada=START, valor_servico=9999))
         db.session.commit()
         result = executive_financial_summary(1, START, END, NOW)
-        assert result == {"billed": 200, "projected_profit": 81, "projected_margin": 40.5,
+        assert result == {"billed": 200, "projected_profit": 86, "projected_margin": 43,
             "overdue": 0, "order_count": 1}
         assert executive_financial_summary(999, START, END, NOW) == {
             "billed": 0, "projected_profit": 0, "projected_margin": 0,
