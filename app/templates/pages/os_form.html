@@ -264,6 +264,25 @@
             R$ {{ '%.2f'|format(os.valor_total) if os else '0,00' }}
           </div>
         </div>
+        {% if os %}
+        <div class="mt16">
+          <div class="muted-xs fw7 mb8">Resumo da OS</div>
+          <div class="d-row d-row-compact"><div class="d-label">Mão de obra</div><div class="d-value txt-r">{{ os.valor_servico | moeda }}</div></div>
+          {% if servicos_executados %}
+          {% for srv in servicos_executados %}
+          <div class="d-row d-row-compact"><div class="d-label muted-xs">{{ srv.descricao }} ({{ srv.quantidade }}x)</div><div class="d-value txt-r muted-xs">{{ srv.valor_total | moeda }}</div></div>
+          {% endfor %}
+          {% endif %}
+          {% if nivel_usuario in ('admin', 'operacional') %}
+          <div class="d-row d-row-compact"><div class="d-label">Custo das peças</div><div class="d-value txt-r">{{ custo_pecas_os | moeda }}</div></div>
+          <div class="d-row d-row-compact"><div class="d-label">Lucro nas peças</div><div class="d-value txt-r txt-green">{{ lucro_pecas_os | moeda }}</div></div>
+          {% endif %}
+          <div class="d-row d-row-compact"><div class="d-label">Venda das peças</div><div class="d-value txt-r">{{ os.valor_pecas | moeda }}</div></div>
+          {% if os.desconto and os.desconto > 0 %}
+          <div class="d-row d-row-compact"><div class="d-label txt-red">Desconto</div><div class="d-value txt-r txt-red">− {{ os.desconto | moeda }}</div></div>
+          {% endif %}
+        </div>
+        {% endif %}
       </div>
     </div>
 
@@ -280,12 +299,16 @@
         {% if os and pecas_usadas %}
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Peça</th><th>Qtd</th><th>Unit.</th>{% if nivel_usuario in ('admin', 'operacional') %}<th>Compra</th>{% endif %}<th class="txt-r">Sub</th>{% if nivel_usuario in ('admin', 'operacional') %}<th></th>{% endif %}</tr></thead>
+            <thead><tr><th>Peça</th><th>Qtd</th>{% if nivel_usuario in ('admin', 'operacional') %}<th>Custo</th><th>Lucro</th>{% endif %}<th>Venda</th>{% if nivel_usuario in ('admin', 'operacional') %}<th>Compra</th>{% endif %}<th class="txt-r">Sub</th>{% if nivel_usuario in ('admin', 'operacional') %}<th></th>{% endif %}</tr></thead>
             <tbody>
               {% for p in pecas_usadas %}
               <tr class="tr-static">
                 <td class="td-strong td-muted">{{ p.nome }}</td>
                 <td class="td-mono">{{ p.quantidade }}</td>
+                {% if nivel_usuario in ('admin', 'operacional') %}
+                <td class="td-mono">{{ (p.custo_unitario or 0) | moeda }}</td>
+                <td class="td-mono txt-green">{{ (p.lucro_unitario or 0) | moeda }}</td>
+                {% endif %}
                 <td class="td-mono">{{ p.valor_unitario | moeda }}</td>
                 {% if nivel_usuario in ('admin', 'operacional') %}
                 <td>{% if p.link_compra %}<a class="btn btn-ghost btn-xs" href="{{ p.link_compra }}" target="_blank" rel="noopener noreferrer">Abrir link</a>{% else %}<span class="txt-faint">-</span>{% endif %}</td>
@@ -298,6 +321,19 @@
               </tr>
               {% endfor %}
             </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="2" class="table-total-label">TOTAL PEÇAS</td>
+                {% if nivel_usuario in ('admin', 'operacional') %}
+                <td class="td-mono">{{ custo_pecas_os | moeda }}</td>
+                <td class="td-mono txt-green">{{ lucro_pecas_os | moeda }}</td>
+                {% endif %}
+                <td></td>
+                {% if nivel_usuario in ('admin', 'operacional') %}<td></td>{% endif %}
+                <td class="td-mono txt-r fw7 table-total-value">{{ os.valor_pecas | moeda }}</td>
+                {% if nivel_usuario in ('admin', 'operacional') %}<td></td>{% endif %}
+              </tr>
+            </tfoot>
           </table>
         </div>
         {% else %}
@@ -327,12 +363,12 @@
               <input type="number" id="os-peca-qtd" min="1" value="1" data-os-part-field="estoque avulsa nova">
             </div>
             <div class="form-group form-group-compact">
-              <label>Preço de custo da peça</label>
+              <label>Preço de custo (R$)</label>
               <input type="number" id="os-peca-custo" step="0.01" min="0" value="0.00" data-os-part-field="estoque avulsa nova">
             </div>
             <div class="form-group form-group-compact">
-              <label>Lucro (%)</label>
-              <input type="number" id="os-peca-margem" step="0.01" min="0" value="0" data-os-part-field="estoque avulsa nova">
+              <label>Lucro (R$)</label>
+              <input type="number" id="os-peca-lucro" step="0.01" min="0" value="0.00" data-os-part-field="estoque avulsa nova">
             </div>
             <div class="form-group form-group-compact">
               <label>Preço de venda unitário</label>
@@ -379,6 +415,7 @@
   <input type="hidden" name="quantidade" value="0">
   <input type="hidden" name="estoque_minimo" value="0">
   <input type="hidden" name="custo" value="0">
+  <input type="hidden" name="lucro" value="0">
   <input type="hidden" name="margem" value="0">
   <input type="hidden" name="quantidade_os">
   <input type="hidden" name="valor_unitario_os">
@@ -406,5 +443,5 @@ const PECAS_DATA = [
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261211-2') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261211-3') }}"></script>
 {% endblock %}

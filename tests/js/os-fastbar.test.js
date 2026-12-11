@@ -140,6 +140,7 @@ test('fluxos de peças da OS mantêm UTF-8 íntegro, formulário externo com _cs
       nome: { value: '' },
       quantidade: { value: '0' },
       custo: { value: '0' },
+      lucro: { value: '0' },
       margem: { value: '0' },
       quantidade_os: { value: '' },
       valor_unitario_os: { value: '' },
@@ -154,9 +155,11 @@ test('fluxos de peças da OS mantêm UTF-8 íntegro, formulário externo com _cs
   const addBtn = { disabled: false, textContent: 'Adicionar peça' };
   const fields = {
     'os-peca-id': { value: '' },
+    'os-peca-busca': { value: '', addEventListener() {} },
+    'peca-dropdown': { classList: { remove() {}, add() {} } },
     'os-peca-qtd': { value: '3', required: true },
     'os-peca-custo': { value: '40', addEventListener() {} },
-    'os-peca-margem': { value: '25', addEventListener() {} },
+    'os-peca-lucro': { value: '25', addEventListener() {} },
     'os-peca-preco-calculado': { textContent: '' },
     'os-peca-nome': { value: 'Cabo flat LVDS', required: true },
     'os-peca-link': { value: 'https://fornecedor.example/cabo' },
@@ -198,14 +201,23 @@ test('fluxos de peças da OS mantêm UTF-8 íntegro, formulário externo com _cs
   assert.equal(addBtn.textContent, 'Cadastrar e adicionar');
 
   context.atualizarPrecoPecaCalculado();
-  assert.equal(fields['os-peca-preco-calculado'].textContent, 'R$ 50,00');
+  assert.equal(fields['os-peca-preco-calculado'].textContent, 'R$ 65,00');
 
+  context.selecionarPeca({ id: 12, nome: 'SSD NVMe', codigo: 'SSD-1', custo: '100.00', preco: '145.50' });
+  assert.equal(fields['os-peca-custo'].value, '100.00');
+  assert.equal(fields['os-peca-lucro'].value, '45.50');
+  assert.equal(fields['os-peca-preco-calculado'].textContent, 'R$ 145,50');
+
+  fields['os-peca-custo'].value = '40';
+  fields['os-peca-lucro'].value = '25';
   await context.adicionarPecaOS(42, addBtn);
   assert.equal(submitted, 1);
   assert.equal(novaForm.elements.nome.value, 'Cabo flat LVDS');
   assert.equal(novaForm.elements.quantidade.value, '3');
+  assert.equal(novaForm.elements.custo.value, '40');
+  assert.equal(novaForm.elements.lucro.value, '25');
   assert.equal(novaForm.elements.quantidade_os.value, '3');
-  assert.equal(novaForm.elements.valor_unitario_os.value, '50');
+  assert.equal(novaForm.elements.valor_unitario_os.value, '65');
   assert.equal(novaForm.elements.link_compra_os.value, 'https://fornecedor.example/cabo');
 
   addBtn.disabled = false;
@@ -220,7 +232,7 @@ test('fluxos de peças da OS mantêm UTF-8 íntegro, formulário externo com _cs
       nome: 'Cabo flat LVDS',
       quantidade: 3,
       custo_unitario: 40,
-      margem: 25,
+      lucro_unitario: 25,
       link_compra: 'https://fornecedor.example/cabo',
     },
   });

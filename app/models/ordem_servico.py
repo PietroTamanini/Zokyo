@@ -223,29 +223,60 @@ class OrdemServico(db.Model):
                 "WHERE op.os_id=:id AND p.organization_id=:org"
             ), {"id": self.id, "org": self.organization_id},
         ).fetchall()
+        from .service_execution import ServiceExecution
+
         active_signature = next((item for item in sorted(self.signatures, key=lambda value: value.created_at, reverse=True) if item.revoked_at is None), None)
-        pecas_dict = [
-            {
-                "id": row.id, "nome": row.nome, "codigo": row.codigo or "",
+        pecas_dict = []
+        for row in assoc:
+            custo_unit = float(row.custo_unitario if row.custo_unitario is not None else row.custo or 0)
+            valor_unit = float(
+                row.valor_unitario
+                if row.custo_unitario is not None and row.valor_unitario is not None
+                else (row.valor_unitario or row.custo or 0)
+            )
+            lucro_unit = round(valor_unit - custo_unit, 2)
+            pecas_dict.append({
+                "id": row.id,
+                "nome": row.nome,
+                "codigo": row.codigo or "",
                 "quantidade": row.quantidade,
-                "custo_unitario": float(row.custo_unitario if row.custo_unitario is not None else row.custo or 0),
-                "valor_unitario": float(row.valor_unitario or row.custo or 0),
+                "custo_unitario": custo_unit,
+                "lucro_unitario": lucro_unit,
+                "custo_total": round(row.quantidade * custo_unit, 2),
+                "lucro_total": round(row.quantidade * lucro_unit, 2),
+                "valor_unitario": valor_unit,
                 "link_compra": row.link_compra or "",
-                "subtotal": round(row.quantidade * float(row.valor_unitario or row.custo or 0), 2),
+                "subtotal": round(row.quantidade * valor_unit, 2),
                 "avulsa": False,
-            }
-            for row in assoc
-        ]
+            })
         avulsas = OSPartAvulsa.query.join(OrdemServico).filter(
             OSPartAvulsa.os_id == self.id, OrdemServico.organization_id == self.organization_id,
         ).all()
-        pecas_dict.extend({
-            "id": item.id, "nome": item.nome, "codigo": "", "quantidade": item.quantidade,
-            "custo_unitario": float(item.custo_unitario or 0),
-            "margem": float(item.margem_percentual or 0),
-            "valor_unitario": float(item.valor_unitario or 0), "link_compra": item.link_compra or "",
-            "subtotal": round(item.quantidade * float(item.valor_unitario or 0), 2), "avulsa": True,
-        } for item in avulsas)
+        for item in avulsas:
+            custo_unit = float(item.custo_unitario or 0)
+            valor_unit = float(item.valor_unitario or 0)
+            lucro_unit = round(valor_unit - custo_unit, 2)
+            pecas_dict.append({
+                "id": item.id,
+                "nome": item.nome,
+                "codigo": "",
+                "quantidade": item.quantidade,
+                "custo_unitario": custo_unit,
+                "lucro_unitario": lucro_unit,
+                "custo_total": round(item.quantidade * custo_unit, 2),
+                "lucro_total": round(item.quantidade * lucro_unit, 2),
+                "margem": float(item.margem_percentual or 0),
+                "valor_unitario": valor_unit,
+                "link_compra": item.link_compra or "",
+                "subtotal": round(item.quantidade * valor_unit, 2),
+                "avulsa": True,
+            })
+        servicos_exec = [
+            srv.to_dict()
+            for srv in ServiceExecution.query.filter_by(
+                organization_id=self.organization_id, order_id=self.id,
+            ).order_by(ServiceExecution.id).all()
+        ]
         return {
             "id":                  self.id,
             "numero":              self.numero_display,
@@ -269,6 +300,8 @@ class OrdemServico(db.Model):
             "observacoes":         self.observacoes,
             "valor_servico":       float(self.valor_servico or 0),
             "valor_pecas":         float(self.valor_pecas   or 0),
+            "custo_pecas":         round(sum(item["custo_total"] for item in pecas_dict), 2),
+            "lucro_pecas":         round(sum(item["lucro_total"] for item in pecas_dict), 2),
             "desconto":            float(self.desconto      or 0),
             "valor_total":         self.valor_total,
             "horas_trabalho":      float(self.horas_trabalho or 0),
@@ -293,6 +326,7 @@ class OrdemServico(db.Model):
             "data_entrada":        self.data_entrada.isoformat() if self.data_entrada else None,
             "data_saida":          self.data_saida.isoformat()   if self.data_saida   else None,
             "data_prev":           self.data_prev.isoformat()    if self.data_prev    else None,
+            "servicos_executados": servicos_exec,
             # Fix #02: quantidade e valor_unitario corretos por peça
             "pecas": sorted(pecas_dict, key=lambda item: (item["nome"] or "").lower()),
         }

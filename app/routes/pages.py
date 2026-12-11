@@ -619,6 +619,7 @@ def _os_form_context(os_obj=None, form_data=None, form_errors=None, active="os",
     priority_options = _configured_priority_options()
     attendance_options = _configured_attendance_options()
     checklist_templates = _active_checklist_templates() if os_obj is None else []
+    os_payload = os_obj.to_dict() if os_obj else {}
     return dict(
         active=active,
         os=os_obj,
@@ -642,7 +643,10 @@ def _os_form_context(os_obj=None, form_data=None, form_errors=None, active="os",
             for item in checklist_templates
         ]),
         hoje_iso=_today(),
-        pecas_usadas=os_obj.to_dict().get("pecas", []) if os_obj else [],
+        pecas_usadas=os_payload.get("pecas", []),
+        servicos_executados=os_payload.get("servicos_executados", []),
+        custo_pecas_os=os_payload.get("custo_pecas", 0.0),
+        lucro_pecas_os=os_payload.get("lucro_pecas", 0.0),
         nivel_usuario=session.get("nivel", "operacional"),
         form_data=form_data,
         form_errors=form_errors or {},
@@ -2494,11 +2498,14 @@ def os_detalhe(id):
         OrdemServico.deletado_em.is_(None)).first_or_404()
     historico = (OSHistorico.query.filter_by(os_id=id)
                  .order_by(OSHistorico.criado_em.asc()).all())
-    pecas_dict = os_obj.to_dict().get("pecas", [])
+    os_payload = os_obj.to_dict()
+    pecas_dict = os_payload.get("pecas", [])
+    servicos_executados = os_payload.get("servicos_executados", [])
     pecas_estoque = _pecas_ativas_query().order_by(Peca.nome).all()
     pecas_estoque_json = _safe_json([
         {"id": p.id, "nome": p.nome, "codigo": p.codigo or "",
          "quantidade": p.quantidade,
+         "custo": float(p.custo or 0),
          "preco_venda": float(p.preco_venda or p.custo or 0)}
         for p in pecas_estoque])
     laudos = (LaudoTecnico.query
@@ -2520,7 +2527,10 @@ def os_detalhe(id):
 
     return render_template("pages/os_detalhe.html", active="os",
         os=os_obj, status_map=_configured_status_map(), historico=historico,
-        pecas_dict=pecas_dict, pecas_estoque_json=pecas_estoque_json,
+        pecas_dict=pecas_dict, servicos_executados=servicos_executados,
+        custo_pecas_os=os_payload.get("custo_pecas", 0.0),
+        lucro_pecas_os=os_payload.get("lucro_pecas", 0.0),
+        pecas_estoque_json=pecas_estoque_json,
         pagamentos=pagamentos_info["pagamentos"],
         valor_pago=pagamentos_info["pago"],
         valor_restante=pagamentos_info["restante"],
@@ -3703,18 +3713,29 @@ def peca_criar():
     if not nome_peca or len(nome_peca) < 2:
         flash("Nome da peça é obrigatório.", "error")
         return redirect(retorno_estoque)
+    lucro_raw = data.get("lucro")
     try:
         qtd = int(data.get("quantidade") or 0)
         est_min = int(data.get("estoque_minimo") or 5)
         custo_v = float(data.get("custo") or 0)
-        margem_v = float(data.get("margem") or 0)
+        if lucro_raw not in (None, ""):
+            lucro_v = float(lucro_raw)
+            margem_v = (
+                min(99_999.99, round((lucro_v / custo_v) * 100, 2))
+                if custo_v > 0 and math.isfinite(custo_v) and math.isfinite(lucro_v)
+                else 0.0
+            )
+        else:
+            lucro_v = 0.0
+            margem_v = float(data.get("margem") or 0)
     except (ValueError, TypeError):
         flash("Valores numéricos inválidos.", "error")
         return redirect(retorno_estoque)
-    if not all(math.isfinite(value) for value in (custo_v, margem_v)) or margem_v > 100_000:
+    if (not all(math.isfinite(value) for value in (custo_v, lucro_v, margem_v))
+            or margem_v > 100_000 or custo_v + lucro_v > 99_999_999.99):
         flash("Valores numéricos devem ser finitos.", "error")
         return redirect(retorno_estoque)
-    if qtd < 0 or custo_v < 0 or margem_v < 0:
+    if qtd < 0 or custo_v < 0 or lucro_v < 0 or margem_v < 0:
         flash("Valores numéricos não podem ser negativos.", "error")
         return redirect(retorno_estoque)
     p = Peca(
@@ -3737,7 +3758,11 @@ def peca_criar():
             try:
                 quantidade_os = int(data.get("quantidade_os") or 1)
                 submitted_price = float(data.get("valor_unitario_os") or 0)
-                valor_os = round(float(p.custo or 0) * (1 + float(p.margem or 0) / 100), 2)
+                valor_os = (
+                    round(custo_v + lucro_v, 2)
+                    if lucro_raw not in (None, "")
+                    else round(float(p.custo or 0) * (1 + float(p.margem or 0) / 100), 2)
+                )
                 if not math.isfinite(submitted_price) or submitted_price < 0 or not math.isfinite(valor_os):
                     raise ValueError("preço de venda inválido")
                 link_os = _form_purchase_link("link_compra_os")

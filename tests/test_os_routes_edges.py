@@ -348,6 +348,8 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
         {"peca_id": ids["part"], "quantidade": 1, "custo_unitario": "x", "margem": 10},
         {"peca_id": ids["part"], "quantidade": 1, "custo_unitario": 10, "margem": "nan"},
         {"peca_id": ids["part"], "quantidade": 1, "custo_unitario": 10, "margem": 10_000_000},
+        {"peca_id": ids["part"], "quantidade": 1, "custo_unitario": 10, "lucro_unitario": -1},
+        {"peca_id": ids["part"], "quantidade": 1, "custo_unitario": 10, "lucro_unitario": "nan"},
         {"peca_id": 9999, "quantidade": 1},
         {"peca_id": ids["part"], "quantidade": 99},
     ):
@@ -371,6 +373,13 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     })
     assert reprecificada.status_code == 200
     assert reprecificada.get_json()["pecas"][0]["valor_unitario"] == 30
+    somada = _json(browser, "POST", f"/api/os/{ids['order']}/pecas", {
+        "peca_id": ids["part"], "quantidade": 2, "custo_unitario": 40, "lucro_unitario": 15.5,
+    })
+    assert somada.status_code == 200
+    assert somada.get_json()["pecas"][0]["valor_unitario"] == 55.5
+    assert somada.get_json()["pecas"][0]["lucro_unitario"] == 15.5
+    assert somada.get_json()["lucro_pecas"] == 31.0
     with app.app_context():
         assert db.session.get(Peca, ids["part"]).custo == custo_catalogo
     assert _json(browser, "POST", f"/api/os/{ids['order']}/pecas", {
@@ -502,6 +511,12 @@ def test_pecas_avulsas_ficam_so_na_os_e_podem_ser_removidas(tmp_path):
         "modo": "avulsa", "nome": "Peça teste", "custo_unitario": "nan", "margem": 10,
     }).status_code == 400
     assert _json(browser, "POST", url, {
+        "modo": "avulsa", "nome": "Peça teste", "custo_unitario": 10, "lucro_unitario": -5,
+    }).status_code == 400
+    assert _json(browser, "POST", url, {
+        "modo": "avulsa", "nome": "Peça teste", "custo_unitario": 10, "lucro_unitario": "nan",
+    }).status_code == 400
+    assert _json(browser, "POST", url, {
         "modo": "avulsa", "nome": "Peça teste", "link_compra": "file:///tmp/peca",
     }).status_code == 400
 
@@ -510,26 +525,38 @@ def test_pecas_avulsas_ficam_so_na_os_e_podem_ser_removidas(tmp_path):
         original_catalog_size = Peca.query.count()
     response = _json(browser, "POST", url, {
         "modo": "avulsa", "nome": "Peça de uso único", "quantidade": 2,
-        "custo_unitario": 10, "margem": 55, "link_compra": "https://fornecedor.example/peca",
+        "custo_unitario": 10, "lucro_unitario": 5.5, "link_compra": "https://fornecedor.example/peca",
     })
     assert response.status_code == 200
-    item = response.get_json()["pecas"][0]
+    payload = response.get_json()
+    item = payload["pecas"][0]
     assert item["avulsa"] is True
     assert item["quantidade"] == 2
     assert item["subtotal"] == 31
     assert item["custo_unitario"] == 10
+    assert item["lucro_unitario"] == 5.5
+    assert item["lucro_total"] == 11
     assert item["margem"] == 55
     assert item["valor_unitario"] == 15.5
+    assert payload["custo_pecas"] == 20
+    assert payload["lucro_pecas"] == 11
     assert item["link_compra"] == "https://fornecedor.example/peca"
+
+    legacy_avulsa = _json(browser, "POST", url, {
+        "modo": "avulsa", "nome": "Peça margem legada", "quantidade": 1,
+        "custo_unitario": 20, "margem": 50,
+    })
+    assert legacy_avulsa.status_code == 200
     with app.app_context():
         assert Peca.query.count() == original_catalog_size
         assert db.session.get(Peca, ids["part"]).quantidade == original_stock
-        avulsa_id = OSPartAvulsa.query.filter_by(os_id=ids["order"]).one().id
-    removed = browser.open(
-        f"/api/os/{ids['order']}/pecas/{avulsa_id}?tipo=avulsa", method="DELETE",
-        headers={"X-CSRFToken": "os-csrf"},
-    )
-    assert removed.status_code == 200
+        avulsa_ids = [row.id for row in OSPartAvulsa.query.filter_by(os_id=ids["order"]).all()]
+    for avulsa_id in avulsa_ids:
+        removed = browser.open(
+            f"/api/os/{ids['order']}/pecas/{avulsa_id}?tipo=avulsa", method="DELETE",
+            headers={"X-CSRFToken": "os-csrf"},
+        )
+        assert removed.status_code == 200
     assert removed.get_json()["pecas"] == []
 
 
@@ -545,6 +572,8 @@ def test_nova_peca_pode_ser_criada_e_consumida_direto_na_os(tmp_path):
     assert post_form(os_id=ids["order"], nome="", quantidade=2).status_code == 302
     assert post_form(os_id=ids["order"], nome="Peça válida", quantidade="x").status_code == 302
     assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=2, custo="nan").status_code == 302
+    assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=2, lucro="nan").status_code == 302
+    assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=2, lucro=-1).status_code == 302
     assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=2, margem=10_000_000).status_code == 302
     assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=-1).status_code == 302
     assert post_form(
@@ -584,6 +613,23 @@ def test_nova_peca_pode_ser_criada_e_consumida_direto_na_os(tmp_path):
         assert tuple(line) == (2, 27.5, 25, "https://fornecedor.example/nova")
         reservation = StockReservation.query.filter_by(part_id=part.id, order_id=order.id).one()
         assert reservation.status == "consumed"
+
+    somada_direta = post_form(
+        os_id=ids["order"], nome="Peça somada na OS", quantidade=2,
+        quantidade_os=2, valor_unitario_os="65", custo=40, lucro=25,
+    )
+    assert somada_direta.status_code == 302
+    sem_custo = post_form(
+        os_id=ids["order"], nome="Peça custo zero na OS", quantidade=1,
+        quantidade_os=1, valor_unitario_os="35", custo=0, lucro=35,
+    )
+    assert sem_custo.status_code == 302
+    with app.app_context():
+        part_sum = Peca.query.filter_by(nome="Peça somada na OS").one()
+        assert part_sum.quantidade == 0
+        assert part_sum.preco_venda == 65
+        order = db.session.get(OrdemServico, ids["order"])
+        assert order.valor_pecas == 55 + 130 + 35
 
     assert post_form(nome="Produto de estoque", quantidade=0).status_code == 302
     with app.app_context():

@@ -101,6 +101,26 @@
             {{ os.solucao or '—' }}
           </div>
         </div>
+        {% if servicos_executados %}
+        <div>
+          <div class="fs-title">4. Serviços executados</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Serviço</th><th>Qtd</th><th>Vlr Unit.</th><th class="txt-r">Subtotal</th></tr></thead>
+              <tbody>
+                {% for srv in servicos_executados %}
+                <tr class="tr-static">
+                  <td class="td-strong">{{ srv.descricao }}</td>
+                  <td class="td-mono">{{ srv.quantidade }}</td>
+                  <td class="td-mono">{{ srv.valor_unitario | moeda }}</td>
+                  <td class="td-mono txt-r">{{ srv.valor_total | moeda }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
       </div>
     </div>
 
@@ -161,13 +181,17 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Peça</th><th>Qtd</th><th>Vlr Unit.</th>{% if nivel_usuario in ('admin', 'operacional') %}<th>Compra</th>{% endif %}<th class="txt-r">Subtotal</th>{% if nivel_usuario in ('admin', 'operacional') %}<th></th>{% endif %}</tr></thead>
+          <thead><tr><th>Peça</th><th>Qtd</th>{% if nivel_usuario in ('admin', 'operacional') %}<th>Custo Unit.</th><th>Lucro Unit.</th>{% endif %}<th>Venda Unit.</th>{% if nivel_usuario in ('admin', 'operacional') %}<th>Compra</th>{% endif %}<th class="txt-r">Subtotal</th>{% if nivel_usuario in ('admin', 'operacional') %}<th></th>{% endif %}</tr></thead>
           <tbody>
             {% if pecas_dict %}
               {% for p in pecas_dict %}
               <tr class="tr-static">
                 <td class="td-strong">{{ p.nome }}</td>
                 <td class="td-mono">{{ p.quantidade }}</td>
+                {% if nivel_usuario in ('admin', 'operacional') %}
+                <td class="td-mono">{{ (p.custo_unitario or 0) | moeda }}</td>
+                <td class="td-mono txt-green">{{ (p.lucro_unitario or 0) | moeda }}</td>
+                {% endif %}
                 <td class="td-mono">{{ p.valor_unitario | moeda }}</td>
                 {% if nivel_usuario in ('admin', 'operacional') %}
                 <td>{% if p.link_compra %}<a class="btn btn-ghost btn-xs" href="{{ p.link_compra }}" target="_blank" rel="noopener noreferrer">Abrir link</a>{% else %}<span class="txt-faint">-</span>{% endif %}</td>
@@ -182,12 +206,18 @@
               </tr>
               {% endfor %}
             {% else %}
-              <tr><td colspan="{{ 6 if nivel_usuario in ('admin', 'operacional') else 4 }}" class="td-empty">Nenhuma peça registrada</td></tr>
+              <tr><td colspan="{{ 8 if nivel_usuario in ('admin', 'operacional') else 4 }}" class="td-empty">Nenhuma peça registrada</td></tr>
             {% endif %}
           </tbody>
           <tfoot>
             <tr>
-              <td colspan="{{ 4 if nivel_usuario in ('admin', 'operacional') else 3 }}" class="table-total-label">TOTAL PEÇAS</td>
+              <td colspan="2" class="table-total-label">TOTAL PEÇAS</td>
+              {% if nivel_usuario in ('admin', 'operacional') %}
+              <td class="td-mono">{{ custo_pecas_os | moeda }}</td>
+              <td class="td-mono txt-green">{{ lucro_pecas_os | moeda }}</td>
+              {% endif %}
+              <td></td>
+              {% if nivel_usuario in ('admin', 'operacional') %}<td></td>{% endif %}
               <td class="td-mono txt-r fw7 table-total-value">{{ os.valor_pecas | moeda }}</td>
               {% if nivel_usuario in ('admin', 'operacional') %}<td></td>{% endif %}
             </tr>
@@ -348,7 +378,11 @@
       </div>
       <div class="card-body">
         <div class="d-row"><div class="d-label">Mão de obra</div><div class="d-value txt-r">{{ os.valor_servico | moeda }}</div></div>
-        <div class="d-row"><div class="d-label">Peças</div><div class="d-value txt-r">{{ os.valor_pecas | moeda }}</div></div>
+        {% if nivel_usuario in ('admin', 'operacional') and pecas_dict %}
+        <div class="d-row"><div class="d-label">Custo das peças</div><div class="d-value txt-r">{{ custo_pecas_os | moeda }}</div></div>
+        <div class="d-row"><div class="d-label">Lucro nas peças</div><div class="d-value txt-r txt-green">{{ lucro_pecas_os | moeda }}</div></div>
+        {% endif %}
+        <div class="d-row"><div class="d-label">Peças (venda)</div><div class="d-value txt-r">{{ os.valor_pecas | moeda }}</div></div>
         {% if os.desconto and os.desconto > 0 %}
         <div class="d-row"><div class="d-label txt-red">Desconto</div><div class="d-value txt-r txt-red">− {{ os.desconto | moeda }}</div></div>
         {% endif %}
@@ -487,17 +521,39 @@ const OS_DATA = {
 // Peças disponíveis no estoque para adicionar
 const PECAS_ESTOQUE = {{ pecas_estoque_json | safe if pecas_estoque_json is defined else '[]' }};
 
+function _escHtml(value) {
+  return String(value || '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
 function abrirModalAdicionarPeca() {
+  const lista = Array.isArray(PECAS_ESTOQUE) ? PECAS_ESTOQUE : (window.PECAS_ESTOQUE_LISTA || []);
   openModal('Adicionar peça à OS', `
+    <div class="form-row fr2">
+      <label class="check-inline"><input type="radio" name="ap-modo" value="estoque" checked> Usar peça do estoque</label>
+      <label class="check-inline"><input type="radio" name="ap-modo" value="avulsa"> Usar somente nesta OS</label>
+    </div>
+    <div class="form-group" id="ap-estoque-wrap"><label>Peça *</label>
+      <select id="ap-id">
+        <option value="">Selecione</option>
+        ${lista.map(p => `<option value="${p.id}" data-custo="${p.custo ?? 0}" data-preco="${p.preco_venda ?? 0}">${_escHtml(p.nome)}${p.codigo ? ' (' + _escHtml(p.codigo) + ')' : ''} — est.${p.quantidade}</option>`).join('')}
+      </select>
+    </div>
+    <div class="form-group is-hidden" id="ap-nome-wrap" hidden><label>Nome da peça *</label>
+      <input type="text" id="ap-nome" maxlength="200" placeholder="Ex.: cabo flat">
+    </div>
     <div class="form-row fr3">
-      <div class="form-group"><label>Peça *</label>
-        <select id="ap-id">
-          <option value="">Selecione</option>
-          ${(window.PECAS_ESTOQUE_LISTA||[]).map(p=>`<option value="${p.id}" data-preco="${p.preco_venda}">${p.nome}${p.codigo?' ('+p.codigo+')':''} — est.${p.quantidade}</option>`).join('')}
-        </select>
-      </div>
       <div class="form-group"><label>Quantidade</label><input type="number" id="ap-qtd" min="1" value="1"></div>
-      <div class="form-group"><label>Valor Unit. (R$)</label><input type="number" id="ap-vlr" step="0.01" min="0" value="0.00"></div>
+      <div class="form-group"><label>Preço de custo (R$)</label><input type="number" id="ap-custo" step="0.01" min="0" value="0.00"></div>
+      <div class="form-group"><label>Lucro (R$)</label><input type="number" id="ap-lucro" step="0.01" min="0" value="0.00"></div>
+    </div>
+    <div class="form-group">
+      <label>Preço de venda unitário</label>
+      <output id="ap-vlr-calc" class="form-control" aria-live="polite">R$ 0,00</output>
     </div>
     <div class="form-group">
       <label>Link de compra da peça</label>
@@ -508,19 +564,47 @@ function abrirModalAdicionarPeca() {
       <button type="button" class="btn btn-primary" data-action="os-peca-confirmar">Adicionar</button>
     </div>`);
 }
+function atualizarPrecoModalPeca() {
+  const custo = parseFloat(document.getElementById('ap-custo')?.value || 0);
+  const lucro = parseFloat(document.getElementById('ap-lucro')?.value || 0);
+  const preco = Math.max(0, Math.round((custo + lucro) * 100) / 100);
+  const out = document.getElementById('ap-vlr-calc');
+  if (out) out.textContent = `R$ ${preco.toFixed(2).replace('.', ',')}`;
+}
 function autoPreco() {
   const sel = document.getElementById('ap-id');
+  if (!sel) return;
   const opt = sel.options[sel.selectedIndex];
-  const preco = opt?.getAttribute('data-preco') || 0;
-  document.getElementById('ap-vlr').value = parseFloat(preco).toFixed(2);
+  const custo = parseFloat(opt?.getAttribute('data-custo') || 0);
+  const preco = parseFloat(opt?.getAttribute('data-preco') || custo);
+  const lucro = Math.max(0, Math.round((preco - custo) * 100) / 100);
+  const custoEl = document.getElementById('ap-custo');
+  const lucroEl = document.getElementById('ap-lucro');
+  if (custoEl) custoEl.value = custo.toFixed(2);
+  if (lucroEl) lucroEl.value = lucro.toFixed(2);
+  atualizarPrecoModalPeca();
+}
+function atualizarModoModalPeca() {
+  const avulsa = document.querySelector('[name="ap-modo"]:checked')?.value === 'avulsa';
+  const estWrap = document.getElementById('ap-estoque-wrap');
+  const nomeWrap = document.getElementById('ap-nome-wrap');
+  if (estWrap) { estWrap.classList.toggle('is-hidden', avulsa); estWrap.hidden = avulsa; }
+  if (nomeWrap) { nomeWrap.classList.toggle('is-hidden', !avulsa); nomeWrap.hidden = !avulsa; }
 }
 async function confirmarAdicionarPeca() {
-  const pid = parseInt(document.getElementById('ap-id')?.value);
-  const qtd = parseInt(document.getElementById('ap-qtd')?.value || 1);
-  const vlr = parseFloat(document.getElementById('ap-vlr')?.value || 0);
+  const modo = document.querySelector('[name="ap-modo"]:checked')?.value || 'estoque';
+  const pid = parseInt(document.getElementById('ap-id')?.value, 10);
+  const nome = document.getElementById('ap-nome')?.value?.trim() || '';
+  const qtd = parseInt(document.getElementById('ap-qtd')?.value || 1, 10);
+  const custo = parseFloat(document.getElementById('ap-custo')?.value || 0);
+  const lucro = parseFloat(document.getElementById('ap-lucro')?.value || 0);
   const link = document.getElementById('ap-link')?.value?.trim() || '';
-  if (!pid) { showToast('Selecione uma peça','amber'); return; }
-  const r = await apiFetch('POST', `/api/os/{{ os.id }}/pecas`, {peca_id:pid, quantidade:qtd, valor_unitario:vlr, link_compra:link});
+  if (modo === 'avulsa' && nome.length < 2) { showToast('Informe o nome da peça.', 'amber'); return; }
+  if (modo === 'estoque' && !pid) { showToast('Selecione uma peça.', 'amber'); return; }
+  const payload = modo === 'avulsa'
+    ? { modo: 'avulsa', nome, quantidade: qtd, custo_unitario: custo, lucro_unitario: lucro, link_compra: link }
+    : { peca_id: pid, quantidade: qtd, custo_unitario: custo, lucro_unitario: lucro, link_compra: link };
+  const r = await apiFetch('POST', `/api/os/{{ os.id }}/pecas`, payload);
   if (r) { closeModal(); location.reload(); }
 }
 async function removerPeca(osId, pecaId, tipo = 'estoque') {
@@ -600,6 +684,10 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('change', (e) => {
   if (e.target && e.target.id === 'ap-id') autoPreco();
+  if (e.target && e.target.name === 'ap-modo') atualizarModoModalPeca();
+});
+document.addEventListener('input', (e) => {
+  if (e.target && (e.target.id === 'ap-custo' || e.target.id === 'ap-lucro')) atualizarPrecoModalPeca();
 });
 </script>
 {% endblock %}

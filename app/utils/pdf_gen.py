@@ -48,6 +48,11 @@ def _pdf_via_reportlab(os_obj) -> bytes:
     def date_fmt(value):
         return value.strftime("%d/%m/%Y") if value else "-"
 
+    def brl(value):
+        amount = float(value or 0)
+        formatted = f"{amount:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+        return f"R$ {formatted}"
+
     def phone_fmt(value):
         raw = digits(value)
         if len(raw) == 11:
@@ -344,25 +349,66 @@ def _pdf_via_reportlab(os_obj) -> bytes:
     c.line(left_x + copy_w + gap / 2, bottom + 3, left_x + copy_w + gap / 2, bottom + copy_h - 3)
     c.setDash()
 
+    payload = os_obj.to_dict() if callable(getattr(os_obj, "to_dict", None)) else {}
+    pecas_os = payload.get("pecas") or getattr(os_obj, "pecas_lista", None) or []
+    servicos_os = payload.get("servicos_executados") or getattr(os_obj, "servicos_executados", None) or []
+    valor_servico = float(getattr(os_obj, "valor_servico", 0) or 0)
+    valor_pecas = float(getattr(os_obj, "valor_pecas", 0) or 0)
+    desconto_os = float(getattr(os_obj, "desconto", 0) or 0)
+    valor_total = float(
+        getattr(os_obj, "valor_total", max(0.0, valor_servico + valor_pecas - desconto_os)) or 0
+    )
+
+    work_lines = []
+    for label_prefix, raw_val in (
+        ("Defeito relatado", getattr(os_obj, "defeito_alegado", "")),
+        ("Diagnóstico", getattr(os_obj, "defeito_encontrado", "")),
+        ("Serviço / solução", getattr(os_obj, "solucao", "")),
+    ):
+        cleaned = clean(raw_val, "")
+        if cleaned:
+            work_lines.append(f"{label_prefix}: {cleaned}")
+    for srv in servicos_os:
+        work_lines.append(
+            f"Serviço: {clean(srv.get('descricao'))} ({srv.get('quantidade', 1)}x {brl(srv.get('valor_unitario'))} = {brl(srv.get('valor_total'))})"
+        )
+    for peca in pecas_os:
+        work_lines.append(
+            f"Peça: {clean(peca.get('nome'))} ({peca.get('quantidade', 1)}x {brl(peca.get('valor_unitario'))} = {brl(peca.get('subtotal'))})"
+        )
+
     left_top = draw_common_copy(left_x, bottom, copy_w, copy_h, "Cliente")
     c.setFillColor(panel)
     c.setStrokeColor(hairline)
     c.roundRect(left_x + 6, bottom + 47, copy_w - 12, left_top - bottom - 355, 4, stroke=1, fill=1)
-    section_title(left_x + 10, left_top - 317, copy_w - 20, "Serviço solicitado / informações adicionais")
-    service_text = " ".join(part for part in [
-        getattr(os_obj, "defeito_alegado", ""),
-        getattr(os_obj, "defeito_encontrado", ""),
-        getattr(os_obj, "solucao", ""),
-    ] if part)
-    y = left_top - 337
-    for line_text in wrap_text(service_text, copy_w - 22, size=7, max_lines=5):
+    section_title(left_x + 10, left_top - 317, copy_w - 20, "Serviços realizados, peças e resumo da OS")
+    rendered_lines = [
+        wrapped
+        for entry in work_lines
+        for wrapped in wrap_text(entry, copy_w - 24, size=6.2, max_lines=2)
+    ][:8]
+    y = left_top - 333
+    for line_text in rendered_lines:
         c.setFillColor(ink)
-        c.setFont("Helvetica", 7)
+        c.setFont("Helvetica", 6.2)
         c.drawString(left_x + 11, y, line_text)
-        y -= 13
+        y -= 10.5
     c.setStrokeColor(hairline)
-    for yy in (left_top - 335, left_top - 362, left_top - 389, left_top - 416):
+    for yy in (left_top - 388, left_top - 406):
         c.line(left_x + 10, yy - 5, left_x + copy_w - 10, yy - 5)
+
+    totals_y = bottom + 74
+    col_gap = 3
+    inner_w = copy_w - 20
+    chip_w = (inner_w - 3 * col_gap) / 4
+    for idx, (chip_label, chip_val) in enumerate((
+        ("Mão de obra", brl(valor_servico)),
+        ("Peças", brl(valor_pecas)),
+        ("Desconto", brl(desconto_os)),
+        ("Total da OS", brl(valor_total)),
+    )):
+        summary_chip(left_x + 10 + idx * (chip_w + col_gap), totals_y, chip_w, chip_label, chip_val)
+
     draw_signature_lines(left_x + 6, bottom + 57, copy_w - 12)
     c.line(left_x + 4, bottom + 42, left_x + copy_w - 4, bottom + 42)
     draw_footer(left_x, bottom, copy_w)
@@ -387,11 +433,30 @@ def _pdf_via_reportlab(os_obj) -> bytes:
 
     obs_x = split + 8
     obs_w = right_x + copy_w - obs_x - 8
-    section_title(obs_x, right_top - 317, obs_w, "Observações do técnico")
+    section_title(obs_x, right_top - 317, obs_w, "Resumo e observações do técnico")
+    tech_lines = [
+        wrapped
+        for entry in work_lines
+        for wrapped in wrap_text(entry, obs_w - 4, size=5.8, max_lines=2)
+    ][:4]
+    ty = right_top - 333
     c.setFillColor(ink)
+    for line_text in tech_lines:
+        c.setFont("Helvetica", 5.8)
+        c.drawString(obs_x + 2, ty, line_text)
+        ty -= 9.5
+    draw_fit_text(
+        obs_x + 2,
+        bottom + 54,
+        f"Total: {brl(valor_total)} (M.O.: {brl(valor_servico)} | Peças: {brl(valor_pecas)} | Desc.: {brl(desconto_os)})",
+        obs_w - 4,
+        font="Helvetica-Bold",
+        size=5.8,
+        min_size=4.4,
+    )
     c.setStrokeColor(hairline)
-    for idx in range(7):
-        yy = right_top - 341 - idx * 22
+    for idx in range(5):
+        yy = right_top - 382 - idx * 21
         c.line(obs_x, yy, obs_x + obs_w, yy)
     c.line(right_x + 4, bottom + 42, right_x + copy_w - 4, bottom + 42)
     draw_footer(right_x, bottom, copy_w)

@@ -647,16 +647,29 @@ def adicionar_peca(id):
     data, _ = get_request_data()
     if data.get("modo") == "avulsa":
         nome = sanitize_text(data.get("nome") or data.get("nome_peca") or "", max_length=200)
+        lucro_raw = data.get("lucro_unitario", data.get("lucro"))
         try:
             quantidade = int(data.get("quantidade", 1))
-            custo_unitario = float(data.get("custo_unitario", data.get("valor_unitario", 0)))
-            margem = float(data.get("margem", 0))
+            if lucro_raw not in (None, ""):
+                custo_unitario = float(data.get("custo_unitario", 0))
+                lucro_unitario = float(lucro_raw)
+                margem = (
+                    min(99_999.99, round((lucro_unitario / custo_unitario) * 100, 2))
+                    if custo_unitario > 0 and math.isfinite(custo_unitario) and math.isfinite(lucro_unitario)
+                    else 0.0
+                )
+                valor_unitario = round(custo_unitario + lucro_unitario, 2)
+            else:
+                custo_unitario = float(data.get("custo_unitario", data.get("valor_unitario", 0)))
+                lucro_unitario = 0.0
+                margem = float(data.get("margem", 0))
+                valor_unitario = round(custo_unitario * (1 + margem / 100), 2)
         except (ValueError, TypeError):
             return jsonify({"erro": "quantidade, custo e lucro devem ser numéricos"}), 400
-        if (len(nome) < 2 or quantidade <= 0 or custo_unitario < 0 or margem < 0
-                or not math.isfinite(custo_unitario) or not math.isfinite(margem) or margem > 100_000):
+        if (len(nome) < 2 or quantidade <= 0 or custo_unitario < 0 or lucro_unitario < 0 or margem < 0
+                or not all(math.isfinite(v) for v in (custo_unitario, lucro_unitario, margem, valor_unitario))
+                or margem > 100_000 or valor_unitario > 99_999_999.99):
             return jsonify({"erro": "Informe nome, quantidade, custo e lucro válidos para a peça"}), 400
-        valor_unitario = round(custo_unitario * (1 + margem / 100), 2)
         try:
             link_compra = _sanitize_purchase_url(data.get("link_compra"))
         except ValueError as exc:
@@ -677,23 +690,31 @@ def adicionar_peca(id):
     if not peca_id:
         return jsonify({"erro": "peca_id é obrigatório"}), 400
 
+    lucro_raw = data.get("lucro_unitario", data.get("lucro"))
+    custo_informado = data.get("custo_unitario")
     try:
-        quantidade     = int(data.get("quantidade", 1))
-        custo_informado = data.get("custo_unitario")
-        if custo_informado in (None, ""):
+        quantidade = int(data.get("quantidade", 1))
+        if lucro_raw not in (None, ""):
+            custo_unitario = float(custo_informado if custo_informado not in (None, "") else 0)
+            lucro_unitario = float(lucro_raw)
+            margem = 0.0
+            valor_unitario = round(custo_unitario + lucro_unitario, 2)
+        elif custo_informado in (None, ""):
             custo_unitario = 0.0
+            lucro_unitario = 0.0
             margem = 0.0
             valor_unitario = float(data.get("valor_unitario", data.get("preco", 0)))
         else:
             custo_unitario = float(custo_informado)
+            lucro_unitario = 0.0
             margem = float(data.get("margem", 0))
             valor_unitario = round(custo_unitario * (1 + margem / 100), 2)
     except (ValueError, TypeError):
         return jsonify({"erro": "quantidade, custo e lucro devem ser numéricos"}), 400
-    if (quantidade <= 0 or custo_unitario < 0 or margem < 0 or margem > 100_000
-            or valor_unitario < 0):
+    if (quantidade <= 0 or custo_unitario < 0 or lucro_unitario < 0 or margem < 0 or margem > 100_000
+            or valor_unitario < 0 or valor_unitario > 99_999_999.99):
         return jsonify({"erro": "quantidade, custo e lucro devem ser válidos e não negativos"}), 400
-    if not all(math.isfinite(value) for value in (custo_unitario, margem, valor_unitario)):
+    if not all(math.isfinite(value) for value in (custo_unitario, lucro_unitario, margem, valor_unitario)):
         return jsonify({"erro": "custo, lucro e preço calculado devem ser finitos"}), 400
 
     try:
@@ -722,7 +743,7 @@ def adicionar_peca(id):
     own_reservation = StockReservation.query.filter_by(
         part_id=peca.id, order_id=os_obj.id, status="active",
     ).first()
-    if custo_informado in (None, ""):
+    if custo_informado in (None, "") and lucro_raw in (None, ""):
         custo_unitario = float(peca.custo or 0)
     available_for_order = peca.quantidade_disponivel + (own_reservation.quantity if own_reservation else 0)
 
