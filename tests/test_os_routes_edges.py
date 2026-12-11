@@ -544,6 +544,8 @@ def test_nova_peca_pode_ser_criada_e_consumida_direto_na_os(tmp_path):
     assert post_form(os_id=ids["order"], nome="Peça", quantidade=2, corredor="X" * 51).status_code == 302
     assert post_form(os_id=ids["order"], nome="", quantidade=2).status_code == 302
     assert post_form(os_id=ids["order"], nome="Peça válida", quantidade="x").status_code == 302
+    assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=2, custo="nan").status_code == 302
+    assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=2, margem=10_000_000).status_code == 302
     assert post_form(os_id=ids["order"], nome="Peça válida", quantidade=-1).status_code == 302
     assert post_form(
         os_id=ids["order"], nome="Peça válida", quantidade=3, quantidade_os="x",
@@ -554,6 +556,10 @@ def test_nova_peca_pode_ser_criada_e_consumida_direto_na_os(tmp_path):
     assert post_form(
         os_id=ids["order"], nome="Peça válida", quantidade=3, quantidade_os=1,
         valor_unitario_os="nan",
+    ).status_code == 302
+    assert post_form(
+        os_id=ids["order"], nome="Peça válida", quantidade=3, quantidade_os=1,
+        valor_unitario_os="-1",
     ).status_code == 302
     assert post_form(
         os_id=ids["order"], nome="Peça válida", quantidade=1, quantidade_os=2,

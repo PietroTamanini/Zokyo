@@ -478,6 +478,7 @@ async function adicionarPecaOS(osId, triggerBtn = null) {
     const form = document.getElementById('os-peca-nova-form');
     if (nome.length < 2 || qtd <= 0 || !form) { showToast('Informe o nome e a quantidade da peça.', 'amber'); return; }
     form.elements.nome.value = nome;
+    form.elements.quantidade.value = String(qtd);
     form.elements.custo.value = String(custo);
     form.elements.margem.value = String(margem);
     form.elements.quantidade_os.value = String(qtd);
@@ -488,8 +489,8 @@ async function adicionarPecaOS(osId, triggerBtn = null) {
     return;
   }
   const nomeAvulsa = document.getElementById('os-peca-nome')?.value.trim() || '';
-  if (mode === 'avulsa' && nomeAvulsa.length < 2) { showToast('Informe o nome da peÃ§a.', 'amber'); return; }
-  if (mode === 'estoque' && !pid) { showToast('Selecione uma peÃ§a.', 'amber'); return; }
+  if (mode === 'avulsa' && nomeAvulsa.length < 2) { showToast('Informe o nome da peça.', 'amber'); return; }
+  if (mode === 'estoque' && !pid) { showToast('Selecione uma peça.', 'amber'); return; }
   if (triggerBtn) triggerBtn.disabled = true;
   try {
     const r = await apiCall('POST', `/api/os/${osId}/pecas`, {
@@ -571,8 +572,8 @@ function atualizarModoPecaOS() {
   });
   const quantity = document.getElementById('os-peca-qtd');
   const name = document.getElementById('os-peca-nome');
-  if (quantity) quantity.required = true;
-  if (name) name.required = mode !== 'estoque';
+  if (quantity) quantity.required = false;
+  if (name) name.required = false;
   const button = document.querySelector('[data-action="os-peca-adicionar"]');
   if (button) button.textContent = mode === 'nova' ? 'Cadastrar e adicionar' : 'Adicionar peça';
 }

@@ -174,9 +174,9 @@
                 {% endif %}
                 <td class="td-mono txt-blue txt-r">{{ p.subtotal | moeda }}</td>
                 {% if nivel_usuario in ('admin', 'operacional') %}
-                <td>
+                <td data-stop>
                   <button type="button" class="btn btn-ghost btn-xs danger-text"
-                          data-action="os-peca-remover" data-os-id="{{ os.id }}" data-peca-id="{{ p.id }}" data-tipo="{{ 'avulsa' if p.avulsa else 'estoque' }}" onclick="removerPecaOS({{ os.id }}, {{ p.id }}, this)">Remover</button>
+                          data-action="os-peca-remover" data-os-id="{{ os.id }}" data-peca-id="{{ p.id }}" data-tipo="{{ 'avulsa' if p.avulsa else 'estoque' }}">Remover</button>
                 </td>
                 {% endif %}
               </tr>
@@ -523,9 +523,9 @@ async function confirmarAdicionarPeca() {
   const r = await apiFetch('POST', `/api/os/{{ os.id }}/pecas`, {peca_id:pid, quantidade:qtd, valor_unitario:vlr, link_compra:link});
   if (r) { closeModal(); location.reload(); }
 }
-async function removerPeca(osId, pecaId) {
+async function removerPeca(osId, pecaId, tipo = 'estoque') {
   if (!confirm('Remover esta peça da OS?')) return;
-  const r = await apiFetch('DELETE', `/api/os/${osId}/pecas/${pecaId}`);
+  const r = await apiFetch('DELETE', `/api/os/${osId}/pecas/${pecaId}${tipo === 'avulsa' ? '?tipo=avulsa' : ''}`);
   if (r) location.reload();
 }
 
@@ -588,9 +588,13 @@ document.addEventListener('click', (e) => {
   if (action === 'os-assinatura-limpar') return limparAssinatura();
   if (action === 'os-assinatura-salvar') return salvarAssinatura();
   if (action === 'os-peca-remover') {
-    const osId = parseInt(el.getAttribute('data-os-id'));
-    const pecaId = parseInt(el.getAttribute('data-peca-id'));
-    if (osId && pecaId) return removerPeca(osId, pecaId);
+    const osId = parseInt(el.getAttribute('data-os-id'), 10);
+    const pecaId = parseInt(el.getAttribute('data-peca-id'), 10);
+    if (osId && pecaId) {
+      return typeof window.removerPecaOS === 'function'
+        ? window.removerPecaOS(osId, pecaId, el)
+        : removerPeca(osId, pecaId, el.getAttribute('data-tipo') || 'estoque');
+    }
   }
 });
 
@@ -601,5 +605,5 @@ document.addEventListener('change', (e) => {
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_detalhe.js', v='20261210-1') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_detalhe.js', v='20261211-1') }}"></script>
 {% endblock %}

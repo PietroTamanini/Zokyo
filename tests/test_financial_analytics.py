@@ -3,7 +3,12 @@ from datetime import datetime, timezone
 from app import create_app
 from app.extensions import db
 from app.models import Cliente, OrdemServico, Organization, OSPartAvulsa, Peca, Transacao, Usuario, os_pecas
-from app.services.financial_analytics import order_financial_rows, order_financial_snapshot, period_summary
+from app.services.financial_analytics import (
+    order_financial_rows,
+    order_financial_snapshot,
+    period_financial_summary,
+    period_summary,
+)
 
 
 def _financial_app():
@@ -105,9 +110,14 @@ def test_custo_de_peca_avulsa_entra_nos_indicadores_financeiros():
     app = _financial_app()
     with app.app_context():
         order = OrdemServico.query.one()
+        for tx in Transacao.query.all():
+            tx.criado_em = datetime(2026, 9, 2)
         db.session.add(OSPartAvulsa(
             os_id=order.id, nome="Cabo avulso", quantidade=2, custo_unitario=3, valor_unitario=5,
         ))
         db.session.commit()
         rows = order_financial_rows(now=datetime(2026, 9, 3, tzinfo=timezone.utc))
         assert rows[0]["part_cost"] == 46
+        resumo = period_financial_summary(1, datetime(2026, 9, 1), datetime(2026, 9, 30))
+        assert resumo["receitas"] == 80
+        assert resumo["lucro_bruto"] == 34

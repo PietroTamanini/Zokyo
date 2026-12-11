@@ -342,7 +342,7 @@
               <label>Nome da peça</label>
               <input type="text" id="os-peca-nome" maxlength="200" placeholder="Ex.: cabo flat">
             </div>
-            <div class="form-group form-group-compact parts-link-field" data-os-part-field="estoque avulsa">
+            <div class="form-group form-group-compact parts-link-field" data-os-part-field="estoque avulsa nova">
               <label>Link de compra <span class="parts-link-optional">opcional</span></label>
               <div class="parts-link-control">
                 <span class="parts-link-icon" aria-hidden="true">
@@ -356,14 +356,6 @@
               Adicionar peça
             </button>
           </div>
-          <form id="os-peca-nova-form" method="post" action="{{ url_for('pages.peca_criar') }}" class="is-hidden">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="os_id" value="{{ os.id }}">
-            <input type="hidden" name="nome"><input type="hidden" name="quantidade" value="0">
-            <input type="hidden" name="estoque_minimo" value="0"><input type="hidden" name="custo" value="0">
-            <input type="hidden" name="margem" value="0"><input type="hidden" name="quantidade_os">
-            <input type="hidden" name="valor_unitario_os"><input type="hidden" name="link_compra_os">
-          </form>
         </div>
         {% endif %}
 
@@ -378,6 +370,21 @@
   </div>
 </div>
 </form>
+
+{% if os and nivel_usuario in ('admin', 'operacional') %}
+<form id="os-peca-nova-form" method="post" action="{{ url_for('pages.peca_criar') }}" class="is-hidden">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="os_id" value="{{ os.id }}">
+  <input type="hidden" name="nome">
+  <input type="hidden" name="quantidade" value="0">
+  <input type="hidden" name="estoque_minimo" value="0">
+  <input type="hidden" name="custo" value="0">
+  <input type="hidden" name="margem" value="0">
+  <input type="hidden" name="quantidade_os">
+  <input type="hidden" name="valor_unitario_os">
+  <input type="hidden" name="link_compra_os">
+</form>
+{% endif %}
 
 <script nonce="{{ csp_nonce }}">
 const CLIENTES_DATA = {{ clientes_json | safe }};
@@ -399,5 +406,5 @@ const PECAS_DATA = [
 {% endblock %}
 
 {% block extra_scripts %}
-<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261211-1') }}"></script>
+<script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='js/pages/os_form.js', v='20261211-2') }}"></script>
 {% endblock %}
