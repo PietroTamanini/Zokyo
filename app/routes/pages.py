@@ -3733,7 +3733,8 @@ def peca_criar():
         if os_obj:  # pragma: no branch - validated as present when os_id is set
             try:
                 quantidade_os = int(data.get("quantidade_os") or 1)
-                valor_os = float(data.get("valor_unitario_os") or p.preco_venda or p.custo or 0)
+                float(data.get("valor_unitario_os") or 0)  # validate the submitted form value
+                valor_os = round(float(p.custo or 0) * (1 + float(p.margem or 0) / 100), 2)
                 link_os = _form_purchase_link("link_compra_os")
             except (TypeError, ValueError):
                 db.session.rollback()

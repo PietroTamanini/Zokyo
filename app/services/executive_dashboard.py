@@ -50,7 +50,7 @@ def executive_financial_summary(organization_id: int, start: datetime, end: date
     ).group_by(os_pecas.c.os_id).subquery()
     custom_costs = select(
         OSPartAvulsa.os_id,
-        func.sum(OSPartAvulsa.quantidade * OSPartAvulsa.valor_unitario).label("total"),
+        func.sum(OSPartAvulsa.quantidade * OSPartAvulsa.custo_unitario).label("total"),
     ).join(OrdemServico, OrdemServico.id == OSPartAvulsa.os_id).where(
         OrdemServico.organization_id == organization_id, OSPartAvulsa.os_id.in_(order_ids),
     ).group_by(OSPartAvulsa.os_id).subquery()

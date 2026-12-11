@@ -649,18 +649,22 @@ def adicionar_peca(id):
         nome = sanitize_text(data.get("nome") or data.get("nome_peca") or "", max_length=200)
         try:
             quantidade = int(data.get("quantidade", 1))
-            valor_unitario = float(data.get("valor_unitario", 0))
+            custo_unitario = float(data.get("custo_unitario", data.get("valor_unitario", 0)))
+            margem = float(data.get("margem", 0))
         except (ValueError, TypeError):
-            return jsonify({"erro": "quantidade e valor_unitario devem ser numéricos"}), 400
-        if len(nome) < 2 or quantidade <= 0 or valor_unitario < 0 or not math.isfinite(valor_unitario):
-            return jsonify({"erro": "Informe nome, quantidade e valor válidos para a peça"}), 400
+            return jsonify({"erro": "quantidade, custo e lucro devem ser numéricos"}), 400
+        if (len(nome) < 2 or quantidade <= 0 or custo_unitario < 0 or margem < 0
+                or not math.isfinite(custo_unitario) or not math.isfinite(margem) or margem > 100_000):
+            return jsonify({"erro": "Informe nome, quantidade, custo e lucro válidos para a peça"}), 400
+        valor_unitario = round(custo_unitario * (1 + margem / 100), 2)
         try:
             link_compra = _sanitize_purchase_url(data.get("link_compra"))
         except ValueError as exc:
             return jsonify({"erro": str(exc)}), 400
         db.session.add(OSPartAvulsa(
             os_id=os_obj.id, nome=nome, quantidade=quantidade,
-            valor_unitario=valor_unitario, link_compra=link_compra or None,
+            valor_unitario=valor_unitario, custo_unitario=custo_unitario,
+            margem_percentual=margem, link_compra=link_compra or None,
         ))
         db.session.flush()
         db.session.expire(os_obj, ["pecas"])
@@ -675,13 +679,22 @@ def adicionar_peca(id):
 
     try:
         quantidade     = int(data.get("quantidade", 1))
-        valor_unitario = float(data.get("valor_unitario", data.get("preco", 0)))
+        custo_informado = data.get("custo_unitario")
+        if custo_informado in (None, ""):
+            custo_unitario = 0.0
+            margem = 0.0
+            valor_unitario = float(data.get("valor_unitario", data.get("preco", 0)))
+        else:
+            custo_unitario = float(custo_informado)
+            margem = float(data.get("margem", 0))
+            valor_unitario = round(custo_unitario * (1 + margem / 100), 2)
     except (ValueError, TypeError):
-        return jsonify({"erro": "quantidade e valor_unitario devem ser numéricos"}), 400
-    if quantidade <= 0:
-        return jsonify({"erro": "quantidade deve ser maior que zero"}), 400
-    if valor_unitario < 0:
-        return jsonify({"erro": "valor_unitario não pode ser negativo"}), 400
+        return jsonify({"erro": "quantidade, custo e lucro devem ser numéricos"}), 400
+    if (quantidade <= 0 or custo_unitario < 0 or margem < 0 or margem > 100_000
+            or valor_unitario < 0):
+        return jsonify({"erro": "quantidade, custo e lucro devem ser válidos e não negativos"}), 400
+    if not all(math.isfinite(value) for value in (custo_unitario, margem, valor_unitario)):
+        return jsonify({"erro": "custo, lucro e preço calculado devem ser finitos"}), 400
 
     try:
         link_compra = _sanitize_purchase_url(data.get("link_compra") or data.get("link_compra_peca"))
@@ -709,6 +722,8 @@ def adicionar_peca(id):
     own_reservation = StockReservation.query.filter_by(
         part_id=peca.id, order_id=os_obj.id, status="active",
     ).first()
+    if custo_informado in (None, ""):
+        custo_unitario = float(peca.custo or 0)
     available_for_order = peca.quantidade_disponivel + (own_reservation.quantity if own_reservation else 0)
 
     if existing:
@@ -727,13 +742,13 @@ def adicionar_peca(id):
             consume_reservation(peca.id, os_obj.id, diff)
         db.session.execute(
             text(
-                "UPDATE os_pecas SET quantidade=:q, valor_unitario=:v, link_compra=:l "
+                "UPDATE os_pecas SET quantidade=:q, valor_unitario=:v, custo_unitario=:c, link_compra=:l "
                 "WHERE os_id=:o AND peca_id=:p AND EXISTS ("
                 "SELECT 1 FROM ordens_servico o JOIN pecas p ON p.id=os_pecas.peca_id "
                 "WHERE o.id=os_pecas.os_id AND o.organization_id=:org "
                 "AND p.organization_id=:org)"
             ),
-            {"q": quantidade, "v": valor_unitario,
+            {"q": quantidade, "v": valor_unitario, "c": custo_unitario,
              "l": link_compra or None, "o": os_obj.id, "p": peca_id,
              "org": g.organization_id},
         )
@@ -751,7 +766,7 @@ def adicionar_peca(id):
         db.session.execute(
             os_pecas.insert().values(
                 os_id=os_obj.id, peca_id=peca.id, quantidade=quantidade,
-                valor_unitario=valor_unitario, custo_unitario=float(peca.custo or 0),
+                valor_unitario=valor_unitario, custo_unitario=custo_unitario,
                 link_compra=link_compra or None,
             )
         )

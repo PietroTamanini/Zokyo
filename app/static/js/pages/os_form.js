@@ -67,8 +67,11 @@ function selecionarPeca(p) {
   partHiddenId.value = p.id;
   partInput.value = `${p.nome || ''}${p.codigo ?' - ' + p.codigo : ''}`;
   if (partDropdown) partDropdown.classList.remove('show');
-  const price = document.getElementById('os-peca-vlr');
-  if (price) price.value = parseFloat(p.preco ?? p.preco_venda ?? 0).toFixed(2);
+  const cost = document.getElementById('os-peca-custo');
+  const margin = document.getElementById('os-peca-margem');
+  if (cost) cost.value = parseFloat(p.custo ?? 0).toFixed(2);
+  if (margin) margin.value = parseFloat(p.margem ?? 0).toFixed(2);
+  atualizarPrecoPecaCalculado();
 }
 
 async function fetchJson(url) {
@@ -466,15 +469,19 @@ async function adicionarPecaOS(osId, triggerBtn = null) {
   const mode = document.querySelector('[name="os-peca-modo"]:checked')?.value || 'estoque';
   const pid = document.getElementById('os-peca-id')?.value;
   const qtd = parseInt(document.getElementById('os-peca-qtd')?.value || 1, 10);
-  const vlr = parseFloat(document.getElementById('os-peca-vlr')?.value || 0);
+  const custo = parseFloat(document.getElementById('os-peca-custo')?.value || 0);
+  const margem = parseFloat(document.getElementById('os-peca-margem')?.value || 0);
+  const vlr = Math.round(custo * (1 + margem / 100) * 100) / 100;
   const link = document.getElementById('os-peca-link')?.value?.trim() || '';
   if (mode === 'nova') {
     const nome = document.getElementById('os-peca-nome')?.value.trim() || '';
     const form = document.getElementById('os-peca-nova-form');
     if (nome.length < 2 || qtd <= 0 || !form) { showToast('Informe o nome e a quantidade da peça.', 'amber'); return; }
     form.elements.nome.value = nome;
+    form.elements.custo.value = String(custo);
+    form.elements.margem.value = String(margem);
     form.elements.quantidade_os.value = String(qtd);
-    form.elements.valor_unitario_os.value = String(vlr || 0);
+    form.elements.valor_unitario_os.value = String(vlr);
     form.elements.link_compra_os.value = link;
     if (triggerBtn) triggerBtn.disabled = true;
     form.requestSubmit();
@@ -488,7 +495,8 @@ async function adicionarPecaOS(osId, triggerBtn = null) {
     const r = await apiCall('POST', `/api/os/${osId}/pecas`, {
       ...(mode === 'avulsa' ? { modo: 'avulsa', nome: nomeAvulsa } : { peca_id: parseInt(pid, 10) }),
       quantidade: qtd,
-      valor_unitario: vlr,
+      custo_unitario: custo,
+      margem,
       link_compra: link
     });
     if (r.ok) location.reload();
@@ -497,6 +505,17 @@ async function adicionarPecaOS(osId, triggerBtn = null) {
     if (triggerBtn) triggerBtn.disabled = false;
   }
 }
+
+function atualizarPrecoPecaCalculado() {
+  const custo = parseFloat(document.getElementById('os-peca-custo')?.value || 0);
+  const margem = parseFloat(document.getElementById('os-peca-margem')?.value || 0);
+  const preco = Math.round(custo * (1 + margem / 100) * 100) / 100;
+  const output = document.getElementById('os-peca-preco-calculado');
+  if (output) output.textContent = `R$ ${preco.toFixed(2).replace('.', ',')}`;
+}
+
+document.getElementById('os-peca-custo')?.addEventListener('input', atualizarPrecoPecaCalculado);
+document.getElementById('os-peca-margem')?.addEventListener('input', atualizarPrecoPecaCalculado);
 
 async function removerPecaOS(osId, pecaId, triggerBtn = null) {
   if (!confirm('Remover esta peça da OS?')) return;
@@ -551,10 +570,8 @@ function atualizarModoPecaOS() {
     field.hidden = !visible;
   });
   const quantity = document.getElementById('os-peca-qtd');
-  const price = document.getElementById('os-peca-vlr');
   const name = document.getElementById('os-peca-nome');
   if (quantity) quantity.required = true;
-  if (price) price.required = mode !== 'nova';
   if (name) name.required = mode !== 'estoque';
   const button = document.querySelector('[data-action="os-peca-adicionar"]');
   if (button) button.textContent = mode === 'nova' ? 'Cadastrar e adicionar' : 'Adicionar peça';

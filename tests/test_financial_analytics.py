@@ -106,8 +106,8 @@ def test_custo_de_peca_avulsa_entra_nos_indicadores_financeiros():
     with app.app_context():
         order = OrdemServico.query.one()
         db.session.add(OSPartAvulsa(
-            os_id=order.id, nome="Cabo avulso", quantidade=2, valor_unitario=5,
+            os_id=order.id, nome="Cabo avulso", quantidade=2, custo_unitario=3, valor_unitario=5,
         ))
         db.session.commit()
         rows = order_financial_rows(now=datetime(2026, 9, 3, tzinfo=timezone.utc))
-        assert rows[0]["part_cost"] == 50
+        assert rows[0]["part_cost"] == 46

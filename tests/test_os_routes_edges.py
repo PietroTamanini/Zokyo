@@ -487,6 +487,12 @@ def test_pecas_avulsas_ficam_so_na_os_e_podem_ser_removidas(tmp_path):
     assert _json(browser, "POST", url, {"modo": "avulsa", "nome": "Peça teste", "valor_unitario": -1}).status_code == 400
     assert _json(browser, "POST", url, {"modo": "avulsa", "nome": "Peça teste", "valor_unitario": "nan"}).status_code == 400
     assert _json(browser, "POST", url, {
+        "modo": "avulsa", "nome": "Peça teste", "custo_unitario": 25, "margem": "nan",
+    }).status_code == 400
+    assert _json(browser, "POST", url, {
+        "modo": "avulsa", "nome": "Peça teste", "custo_unitario": "nan", "margem": 10,
+    }).status_code == 400
+    assert _json(browser, "POST", url, {
         "modo": "avulsa", "nome": "Peça teste", "link_compra": "file:///tmp/peca",
     }).status_code == 400
 
@@ -495,13 +501,16 @@ def test_pecas_avulsas_ficam_so_na_os_e_podem_ser_removidas(tmp_path):
         original_catalog_size = Peca.query.count()
     response = _json(browser, "POST", url, {
         "modo": "avulsa", "nome": "Peça de uso único", "quantidade": 2,
-        "valor_unitario": 15.5, "link_compra": "https://fornecedor.example/peca",
+        "custo_unitario": 10, "margem": 55, "link_compra": "https://fornecedor.example/peca",
     })
     assert response.status_code == 200
     item = response.get_json()["pecas"][0]
     assert item["avulsa"] is True
     assert item["quantidade"] == 2
     assert item["subtotal"] == 31
+    assert item["custo_unitario"] == 10
+    assert item["margem"] == 55
+    assert item["valor_unitario"] == 15.5
     assert item["link_compra"] == "https://fornecedor.example/peca"
     with app.app_context():
         assert Peca.query.count() == original_catalog_size
@@ -551,12 +560,13 @@ def test_nova_peca_pode_ser_criada_e_consumida_direto_na_os(tmp_path):
         part = Peca.query.filter_by(nome="Peça nova para OS").one()
         order = db.session.get(OrdemServico, ids["order"])
         assert part.quantidade == 2
-        assert order.valor_pecas == 160
+        assert part.preco_venda == 27.5
+        assert order.valor_pecas == 55
         line = db.session.execute(
-            text("SELECT quantidade, valor_unitario, link_compra FROM os_pecas WHERE os_id=:o AND peca_id=:p"),
+            text("SELECT quantidade, valor_unitario, custo_unitario, link_compra FROM os_pecas WHERE os_id=:o AND peca_id=:p"),
             {"o": ids["order"], "p": part.id},
         ).one()
-        assert tuple(line) == (2, 80, "https://fornecedor.example/nova")
+        assert tuple(line) == (2, 27.5, 25, "https://fornecedor.example/nova")
         reservation = StockReservation.query.filter_by(part_id=part.id, order_id=order.id).one()
         assert reservation.status == "consumed"
 
