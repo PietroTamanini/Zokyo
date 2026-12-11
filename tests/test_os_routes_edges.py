@@ -345,6 +345,9 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
         {"peca_id": ids["part"], "quantidade": "x"},
         {"peca_id": ids["part"], "quantidade": 0},
         {"peca_id": ids["part"], "quantidade": 1, "valor_unitario": -1},
+        {"peca_id": ids["part"], "quantidade": 1, "custo_unitario": "x", "margem": 10},
+        {"peca_id": ids["part"], "quantidade": 1, "custo_unitario": 10, "margem": "nan"},
+        {"peca_id": ids["part"], "quantidade": 1, "custo_unitario": 10, "margem": 10_000_000},
         {"peca_id": 9999, "quantidade": 1},
         {"peca_id": ids["part"], "quantidade": 99},
     ):
@@ -361,9 +364,15 @@ def test_os_api_cobre_criacao_atualizacao_checklist_pdf_whatsapp_e_assinatura(mo
     })
     assert adicionada.status_code == 200
     assert adicionada.get_json()["pecas"][0]["link_compra"] == "https://fornecedor.example/tela"
-    assert _json(browser, "POST", f"/api/os/{ids['order']}/pecas", {
-        "peca_id": ids["part"], "quantidade": 2, "valor_unitario": 80,
-    }).status_code == 200
+    with app.app_context():
+        custo_catalogo = db.session.get(Peca, ids["part"]).custo
+    reprecificada = _json(browser, "POST", f"/api/os/{ids['order']}/pecas", {
+        "peca_id": ids["part"], "quantidade": 2, "custo_unitario": 25, "margem": 20,
+    })
+    assert reprecificada.status_code == 200
+    assert reprecificada.get_json()["pecas"][0]["valor_unitario"] == 30
+    with app.app_context():
+        assert db.session.get(Peca, ids["part"]).custo == custo_catalogo
     assert _json(browser, "POST", f"/api/os/{ids['order']}/pecas", {
         "peca_id": ids["part"],
         "quantidade": 2,

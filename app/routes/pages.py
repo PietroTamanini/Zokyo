@@ -3733,7 +3733,9 @@ def peca_criar():
         if os_obj:  # pragma: no branch - validated as present when os_id is set
             try:
                 quantidade_os = int(data.get("quantidade_os") or 1)
-                float(data.get("valor_unitario_os") or 0)  # validate the submitted form value
+                submitted_price = float(data.get("valor_unitario_os") or 0)
+                if not math.isfinite(submitted_price):
+                    raise ValueError("preço de venda inválido")
                 valor_os = round(float(p.custo or 0) * (1 + float(p.margem or 0) / 100), 2)
                 link_os = _form_purchase_link("link_compra_os")
             except (TypeError, ValueError):
