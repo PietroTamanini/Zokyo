@@ -81,19 +81,21 @@ def test_consolida_pagamento_custos_lucro_e_inadimplencia_com_data_utc():
 
 def test_resumo_reflete_apenas_as_linhas_do_periodo():
     rows = [
-        {"total": 200, "pending": 50, "uncovered": 70, "overdue": 50, "profit": 92},
-        {"total": 100, "pending": 0, "uncovered": 0, "overdue": 0, "profit": 35},
+        {"total": 200, "paid": 80, "pending": 50, "uncovered": 70, "overdue": 50, "profit": 92, "status": "aguardando_aprovacao"},
+        {"total": 100, "paid": 100, "pending": 0, "uncovered": 0, "overdue": 0, "profit": 35, "status": "entregue"},
     ]
 
     summary = period_summary(rows, paid_revenue=180.126, paid_expenses=40.125)
 
     assert summary == {
         "orders": 2,
-        "billed": 300,
+        "billed": 100,
         "received": 180.13,
         "expenses": 40.12,
         "outstanding": 120,
         "overdue": 50,
+        "awaiting_approval": 200,
+        "awaiting_approval_count": 1,
         "order_profit": 127,
     }
 

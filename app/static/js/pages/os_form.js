@@ -32,6 +32,8 @@ const DEFECT_SUGGESTIONS = {
   Monitor: ['Sem imagem', 'Tela piscando', 'Manchas na tela', 'Fonte com falha', 'Cabo/conector danificado'],
   Impressora: ['Não imprime', 'Atola papel', 'Falha na conexão', 'Impressão manchada', 'Não puxa papel'],
   Videogame: ['Não liga', 'Sem imagem', 'Superaquece', 'Controle não conecta', 'Leitor falhando'],
+  'Lava e seca': ['Não liga', 'Não centrifuga', 'Não aquece', 'Vazando água', 'Não drena', 'Erro no painel'],
+  'Ar condicionado': ['Não gela', 'Não liga', 'Pingando água', 'Barulho anormal', 'Controle não responde', 'Desarmando disjuntor'],
   Outros: ['Não liga', 'Não funciona corretamente', 'Falha intermitente', 'Barulho anormal', 'Conector danificado']
 };
 

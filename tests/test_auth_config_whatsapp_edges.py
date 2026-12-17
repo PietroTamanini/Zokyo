@@ -101,11 +101,11 @@ def test_2fa_lembra_navegador_por_um_dia_e_sessao_expira_em_15_minutos(monkeypat
     cookie = next(header for header in verified.headers.getlist("Set-Cookie") if header.startswith(TRUSTED_BROWSER_COOKIE))
     assert "Max-Age=86400" in cookie and "HttpOnly" in cookie and "SameSite=Lax" in cookie
 
-    now = started + 899
+    now = started + 3599
     browser.get("/api/whatsapp/status")
     with browser.session_transaction() as state:
         assert state["_last_active"] == started
-    now = started + 900
+    now = started + 3600
     assert browser.get("/login").location.endswith("/login")
     with browser.session_transaction() as state:
         assert "usuario_id" not in state

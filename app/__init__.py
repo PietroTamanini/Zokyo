@@ -309,13 +309,13 @@ def create_app(config_name="default"):
 
     @app.before_request
     def verificar_inatividade():
-        """Invalida a sessão após 15 minutos sem atividade autenticada."""
+        """Invalida a sessão após 1 hora sem atividade autenticada."""
         endpoint = request.endpoint or ""
         if "usuario_id" not in session or endpoint.startswith(("client_portal.", "static")) or endpoint == "auth.logout":
             return
         last_active = session.get("_last_active", 0)
         now = time.time()
-        if now - last_active >= 15 * 60:
+        if now - last_active >= 60 * 60:
             platform = session.get("auth_area") == "platform"
             session.clear()
             return redirect(url_for("auth.platform_login_page" if platform else "auth.login_page"))

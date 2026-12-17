@@ -6,7 +6,7 @@
 {% block content %}
 {% set fd = form_data or {} %}
 {% set fe = form_errors or {} %}
-{% set tipos_equipamento = ['Notebook','Smartphone','Desktop','Tablet','TV','Monitor','Impressora','Videogame','Outros'] %}
+{% set tipos_equipamento = ['Notebook','Smartphone','Desktop','Tablet','TV','Monitor','Impressora','Videogame','Lava e seca','Ar condicionado','Outros'] %}
 {% set tipo_atual = fd.get('tipo_aparelho', 'Notebook') %}
 {% set tipo_outro = fd.get('tipo_aparelho_outro', tipo_atual if tipo_atual and tipo_atual not in tipos_equipamento else '') %}
 

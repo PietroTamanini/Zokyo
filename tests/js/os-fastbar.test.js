@@ -58,7 +58,12 @@ test('sugestões de defeito usam ortografia portuguesa e rótulo acessível acen
   assert.doesNotMatch(suggestions, /\bNao\b|\brapido\b|\baudio\b|\bvideo\b|\bconexao\b|\bImpressao\b|\bTouch\b/);
   assert.match(suggestions, /'Não liga'/);
   assert.match(suggestions, /'Bateria descarrega rápido'/);
+  assert.match(suggestions, /'Lava e seca'/);
+  assert.match(suggestions, /'Ar condicionado'/);
   assert.match(template, /aria-label="Sugestões rápidas de defeito"/);
+  assert.match(template, /'Lava e seca'/);
+  assert.match(template, /'Ar condicionado'/);
+  assert.match(template, /'Editar OS #' ~ os\.codigo_os/);
 });
 
 test('os_form.js trata falha de rede em fetchJson, recalcula total e reabilita botão de cliente rápido', async () => {

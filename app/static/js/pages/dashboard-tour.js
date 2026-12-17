@@ -392,6 +392,7 @@
     activeStep = step;
     if (!activeTarget) {
       hideSpotlight();
+      dialog.style?.removeProperty?.('--tour-card-space');
       dialog.classList.remove('has-target', 'tour-pos-bottom', 'tour-pos-top-right', 'tour-pos-side');
       dialog.classList.add('tour-pos-center');
       return;
@@ -639,6 +640,7 @@
     index = 0;
     if (!dialog.open) dialog.showModal();
     render();
+    scheduleSpotlight();
     dialog.focus?.({ preventScroll: true });
   }
 
