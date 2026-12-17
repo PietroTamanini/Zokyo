@@ -271,6 +271,7 @@ def _financial_rows_for_orders(orders: list[OrdemServico], now: datetime) -> lis
         result.append({
             "order": order,
             "customer": order.cliente,
+            "status": order.status,
             "total": order.valor_total,
             "paid": round(paid, 2),
             "pending": round(pending, 2),
@@ -310,11 +311,16 @@ def period_summary(rows: list[dict], paid_revenue: float, paid_expenses: float) 
     """Resume os indicadores das OS e transacoes do intervalo selecionado."""
     return {
         "orders": len(rows),
-        "billed": round(sum(row["total"] for row in rows), 2),
+        "billed": round(sum(
+            row["total"] for row in rows
+            if row["total"] > 0 and row["pending"] + row["uncovered"] <= 0 and row.get("paid", row["total"]) >= row["total"]
+        ), 2),
         "received": round(paid_revenue, 2),
         "expenses": round(paid_expenses, 2),
         "outstanding": round(sum(row["pending"] + row["uncovered"] for row in rows), 2),
         "overdue": round(sum(row["overdue"] for row in rows), 2),
+        "awaiting_approval": round(sum(row["total"] for row in rows if row.get("status") == "aguardando_aprovacao"), 2),
+        "awaiting_approval_count": sum(1 for row in rows if row.get("status") == "aguardando_aprovacao"),
         "order_profit": round(sum(row["profit"] for row in rows), 2),
     }
 

@@ -896,7 +896,8 @@ def dashboard():
 def salvar_preferencia_tour():
     user = g.usuario
     user.dashboard_tour_seen = True
-    user.dashboard_tour_auto = request.form.get("dashboard_tour_auto") == "1"
+    skipped = request.form.get("tour_skip") == "1"
+    user.dashboard_tour_auto = False if skipped else request.form.get("dashboard_tour_auto") == "1"
     db.session.commit()
 
     if request.form.get("return_to") in {"settings", "platform_tour"}:

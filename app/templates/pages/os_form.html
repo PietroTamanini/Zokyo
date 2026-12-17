@@ -1,18 +1,18 @@
 {% extends 'base.html' %}
-{% block title %}{{ 'Coleta rápida' if coleta else ('Editar OS #%04d' % os.id if os else 'Nova ordem de serviço') }} - Zokyo{% endblock %}
-{% block breadcrumb %}{{ 'Coleta rápida' if coleta else ('Editar OS #%04d' % os.id if os else 'Nova ordem de serviço') }}{% endblock %}
+{% block title %}{{ 'Coleta rápida' if coleta else ('Editar OS #' ~ os.codigo_os if os else 'Nova ordem de serviço') }} - Zokyo{% endblock %}
+{% block breadcrumb %}{{ 'Coleta rápida' if coleta else ('Editar OS #' ~ os.codigo_os if os else 'Nova ordem de serviço') }}{% endblock %}
 {% block topbar_action %}<a href="{{ url_for('pages.os_lista') }}" class="btn btn-ghost btn-sm">Voltar para OS</a>{% endblock %}
 
 {% block content %}
 {% set fd = form_data or {} %}
 {% set fe = form_errors or {} %}
-{% set tipos_equipamento = ['Notebook','Smartphone','Desktop','Tablet','TV','Monitor','Impressora','Videogame','Outros'] %}
+{% set tipos_equipamento = ['Notebook','Smartphone','Desktop','Tablet','TV','Monitor','Impressora','Videogame','Lava e seca','Ar condicionado','Outros'] %}
 {% set tipo_atual = fd.get('tipo_aparelho', os.tipo_aparelho if os else 'Notebook') %}
 {% set tipo_outro = fd.get('tipo_aparelho_outro', tipo_atual if tipo_atual and tipo_atual not in tipos_equipamento else '') %}
 
 <div class="page-header">
   <div>
-    <div class="page-title">{{ 'Coleta rápida de OS' if coleta else ('Editar OS #%04d' % os.id if os else 'Nova ordem de serviço') }}</div>
+    <div class="page-title">{{ 'Coleta rápida de OS' if coleta else ('Editar OS #' ~ os.codigo_os if os else 'Nova ordem de serviço') }}</div>
     <div class="page-sub">{{ 'Fluxo rápido para recepção e balcão no celular' if coleta else 'Preencha cliente, equipamento, defeito e valores.' }}</div>
   </div>
 </div>
@@ -346,49 +346,59 @@
         {% if os and nivel_usuario in ('admin', 'operacional') %}
         <div class="parts-add-panel">
           <div class="parts-add-title">Adicionar peça</div>
-          <div class="parts-add-grid" style="margin-bottom:12px">
-            <label class="check-inline"><input type="radio" name="os-peca-modo" value="estoque" checked> Usar peça do estoque</label>
-            <label class="check-inline"><input type="radio" name="os-peca-modo" value="avulsa"> Usar somente nesta OS</label>
-            <label class="check-inline"><input type="radio" name="os-peca-modo" value="nova"> Cadastrar no estoque e adicionar à OS</label>
+          <div class="parts-mode-selector" role="radiogroup" aria-label="Origem da peça">
+            <label class="parts-mode-option">
+              <input type="radio" name="os-peca-modo" value="estoque" checked>
+              <span>Do estoque</span>
+            </label>
+            <label class="parts-mode-option">
+              <input type="radio" name="os-peca-modo" value="avulsa">
+              <span>Só nesta OS</span>
+            </label>
+            <label class="parts-mode-option">
+              <input type="radio" name="os-peca-modo" value="nova">
+              <span>Nova no estoque</span>
+            </label>
           </div>
-          <div class="parts-add-grid os-part-add-row">
+          <div class="parts-add-stack os-part-add-row">
             <div class="form-group form-group-compact parts-search-field" data-os-part-field="estoque">
-              <label>Peça</label>
-              <input type="search" id="os-peca-busca" autocomplete="off" placeholder="Buscar por nome ou código">
+              <label for="os-peca-busca">Buscar peça no estoque</label>
+              <input type="search" id="os-peca-busca" autocomplete="off" placeholder="Digite o nome ou código da peça">
               <input type="hidden" id="os-peca-id">
               <div id="peca-dropdown" class="part-dropdown"></div>
             </div>
-            <div class="form-group form-group-compact">
-              <label>Qtd.</label>
-              <input type="number" id="os-peca-qtd" min="1" value="1" data-os-part-field="estoque avulsa nova">
-            </div>
-            <div class="form-group form-group-compact">
-              <label>Preço de custo (R$)</label>
-              <input type="number" id="os-peca-custo" step="0.01" min="0" value="0.00" data-os-part-field="estoque avulsa nova">
-            </div>
-            <div class="form-group form-group-compact">
-              <label>Lucro (R$)</label>
-              <input type="number" id="os-peca-lucro" step="0.01" min="0" value="0.00" data-os-part-field="estoque avulsa nova">
-            </div>
-            <div class="form-group form-group-compact">
-              <label>Preço de venda unitário</label>
-              <output id="os-peca-preco-calculado" class="form-control" aria-live="polite">R$ 0,00</output>
-            </div>
             <div class="form-group form-group-compact" data-os-part-field="avulsa nova">
-              <label>Nome da peça</label>
-              <input type="text" id="os-peca-nome" maxlength="200" placeholder="Ex.: cabo flat">
+              <label for="os-peca-nome">Nome da peça</label>
+              <input type="text" id="os-peca-nome" maxlength="200" placeholder="Ex.: cabo flat, placa de controle">
+            </div>
+            <div class="parts-pricing-grid">
+              <div class="form-group form-group-compact">
+                <label for="os-peca-qtd">Qtd.</label>
+                <input type="number" id="os-peca-qtd" min="1" value="1" data-os-part-field="estoque avulsa nova">
+              </div>
+              <div class="form-group form-group-compact">
+                <label for="os-peca-custo">Custo (R$)</label>
+                <input type="number" id="os-peca-custo" step="0.01" min="0" value="0.00" data-os-part-field="estoque avulsa nova">
+              </div>
+              <div class="form-group form-group-compact">
+                <label for="os-peca-lucro">Lucro (R$)</label>
+                <input type="number" id="os-peca-lucro" step="0.01" min="0" value="0.00" data-os-part-field="estoque avulsa nova">
+              </div>
+            </div>
+            <div class="parts-price-preview">
+              <span class="parts-price-preview-label">Preço de venda unitário <small>(custo + lucro)</small></span>
+              <output id="os-peca-preco-calculado" class="parts-price-preview-value" aria-live="polite">R$ 0,00</output>
             </div>
             <div class="form-group form-group-compact parts-link-field" data-os-part-field="estoque avulsa nova">
-              <label>Link de compra <span class="parts-link-optional">opcional</span></label>
+              <label for="os-peca-link">Link de compra <span class="parts-link-optional">opcional</span></label>
               <div class="parts-link-control">
                 <span class="parts-link-icon" aria-hidden="true">
                   <svg class="ui-icon"><use href="#i-cart"></use></svg>
                 </span>
                 <input type="url" id="os-peca-link" maxlength="1000" placeholder="Cole o link da peça ou fornecedor">
               </div>
-              <div class="input-hint">Esse link fica salvo na OS para compra ou conferência depois.</div>
             </div>
-            <button type="button" class="btn btn-primary btn-sm parts-add-button" data-action="os-peca-adicionar" data-os-id="{{ os.id }}">
+            <button type="button" class="btn btn-primary btn-sm parts-add-button parts-add-submit" data-action="os-peca-adicionar" data-os-id="{{ os.id }}">
               Adicionar peça
             </button>
           </div>

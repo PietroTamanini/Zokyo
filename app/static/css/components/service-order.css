@@ -139,9 +139,9 @@
 }
 
 .parts-add-panel {
-  padding: 14px;
+  padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--surface2) 88%, var(--blue-glow)), var(--surface));
 }
 
@@ -150,6 +150,90 @@
   color: var(--text);
   font-size: 13px;
   font-weight: 800;
+}
+
+.parts-mode-selector {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.parts-mode-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.parts-mode-option input {
+  margin: 0;
+  accent-color: var(--blue);
+}
+
+.parts-mode-option:has(input:checked) {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue-glow) 65%, var(--surface));
+  color: var(--text);
+  box-shadow: 0 0 0 2px var(--blue-ring);
+}
+
+.parts-add-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.parts-pricing-grid {
+  display: grid;
+  grid-template-columns: minmax(68px, 0.7fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.parts-price-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 35%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--blue-glow) 50%, var(--surface));
+}
+
+.parts-price-preview-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.parts-price-preview-label small {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.parts-price-preview-value {
+  color: var(--blue-text);
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.parts-add-submit {
+  width: 100%;
+  justify-content: center;
+  min-height: 38px;
 }
 
 .parts-add-grid {
@@ -164,7 +248,7 @@
 }
 
 .parts-link-field {
-  grid-column: 1 / span 2;
+  min-width: 0;
 }
 
 .parts-link-field label {

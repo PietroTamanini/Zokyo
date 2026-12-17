@@ -359,43 +359,54 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         getattr(os_obj, "valor_total", max(0.0, valor_servico + valor_pecas - desconto_os)) or 0
     )
 
-    work_lines = []
+    service_lines = []
     for label_prefix, raw_val in (
-        ("Defeito relatado", getattr(os_obj, "defeito_alegado", "")),
-        ("Diagnóstico", getattr(os_obj, "defeito_encontrado", "")),
         ("Serviço / solução", getattr(os_obj, "solucao", "")),
+        ("Diagnóstico", getattr(os_obj, "defeito_encontrado", "")),
+        ("Defeito relatado", getattr(os_obj, "defeito_alegado", "")),
     ):
         cleaned = clean(raw_val, "")
         if cleaned:
-            work_lines.append(f"{label_prefix}: {cleaned}")
+            service_lines.append(f"{label_prefix}: {cleaned}")
     for srv in servicos_os:
-        work_lines.append(
-            f"Serviço: {clean(srv.get('descricao'))} ({srv.get('quantidade', 1)}x {brl(srv.get('valor_unitario'))} = {brl(srv.get('valor_total'))})"
+        service_lines.append(
+            f"• {clean(srv.get('descricao'))} ({srv.get('quantidade', 1)}x {brl(srv.get('valor_unitario'))} = {brl(srv.get('valor_total'))})"
         )
-    for peca in pecas_os:
-        work_lines.append(
-            f"Peça: {clean(peca.get('nome'))} ({peca.get('quantidade', 1)}x {brl(peca.get('valor_unitario'))} = {brl(peca.get('subtotal'))})"
-        )
+    part_lines = [
+        f"• {clean(peca.get('nome'))} ({peca.get('quantidade', 1)}x {brl(peca.get('valor_unitario'))} = {brl(peca.get('subtotal'))})"
+        for peca in pecas_os
+    ] or ["Nenhuma peça utilizada."]
+    work_lines = service_lines + part_lines
 
     left_top = draw_common_copy(left_x, bottom, copy_w, copy_h, "Cliente")
     c.setFillColor(panel)
     c.setStrokeColor(hairline)
     c.roundRect(left_x + 6, bottom + 47, copy_w - 12, left_top - bottom - 355, 4, stroke=1, fill=1)
-    section_title(left_x + 10, left_top - 317, copy_w - 20, "Serviços realizados, peças e resumo da OS")
-    rendered_lines = [
+    section_title(left_x + 10, left_top - 317, copy_w - 20, "Serviços feitos")
+    rendered_services = [
         wrapped
-        for entry in work_lines
+        for entry in (service_lines or ["Nenhum serviço registrado."])
         for wrapped in wrap_text(entry, copy_w - 24, size=6.2, max_lines=2)
-    ][:8]
+    ][:4]
     y = left_top - 333
-    for line_text in rendered_lines:
+    for line_text in rendered_services:
         c.setFillColor(ink)
         c.setFont("Helvetica", 6.2)
         c.drawString(left_x + 11, y, line_text)
-        y -= 10.5
-    c.setStrokeColor(hairline)
-    for yy in (left_top - 388, left_top - 406):
-        c.line(left_x + 10, yy - 5, left_x + copy_w - 10, yy - 5)
+        y -= 10
+
+    section_title(left_x + 10, left_top - 379, copy_w - 20, "Peças utilizadas")
+    rendered_parts = [
+        wrapped
+        for entry in part_lines
+        for wrapped in wrap_text(entry, copy_w - 24, size=6.2, max_lines=1)
+    ][:4]
+    py = left_top - 395
+    for line_text in rendered_parts:
+        c.setFillColor(ink)
+        c.setFont("Helvetica", 6.2)
+        c.drawString(left_x + 11, py, line_text)
+        py -= 10
 
     totals_y = bottom + 74
     col_gap = 3
