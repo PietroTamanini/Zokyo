@@ -1,7 +1,7 @@
 <div class="form-group">
   <label for="company-logo">Logo</label>
   <input id="company-logo" type="file" name="logo" accept="image/png,image/jpeg,image/webp" aria-describedby="company-logo-hint">
-  <p class="input-hint" id="company-logo-hint">PNG, JPEG ou WebP, até 2 MB.</p>
+  <p class="input-hint" id="company-logo-hint">PNG, JPEG ou WebP, até 10 MB.</p>
   {% if cfg.logo_url %}
   <img class="company-logo-preview" src="{{ cfg.logo_url }}" alt="Logo atual da empresa" width="96" height="64">
   {% endif %}
