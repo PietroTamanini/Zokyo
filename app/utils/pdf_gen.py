@@ -73,16 +73,43 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         contact = []
         if getattr(cfg, "telefone", None):
             contact.append(phone_fmt(cfg.telefone))
-        if getattr(cfg, "whatsapp_publico", None):
-            contact.append(f"WhatsApp {phone_fmt(cfg.whatsapp_publico)}")
-        if getattr(cfg, "instagram_url", None):
-            contact.append(cfg.instagram_url)
-        if getattr(cfg, "site_url", None):
-            contact.append(cfg.site_url)
         if getattr(cfg, "email", None):
             contact.append(cfg.email)
         location = " - ".join(part for part in [cfg.endereco, cfg.cidade, cfg.uf] if part)
         return clean(cfg.nome_empresa, "Nome da loja"), clean(cfg.subtitulo_empresa, "Assistência técnica e manutenção"), location, " | ".join(contact)
+
+    def header_channels():
+        channels = []
+        if getattr(cfg, "whatsapp_publico", None):
+            channels.append(("whatsapp", phone_fmt(cfg.whatsapp_publico)))
+        if getattr(cfg, "instagram_url", None):
+            insta = clean(cfg.instagram_url, "").removeprefix("https://").removeprefix("http://").removeprefix("www.")
+            insta = insta.removeprefix("instagram.com/").strip("/")
+            channels.append(("instagram", f"@{insta}" if insta and not insta.startswith("@") else insta))
+        if getattr(cfg, "site_url", None):
+            site = clean(cfg.site_url, "").removeprefix("https://").removeprefix("http://").rstrip("/")
+            channels.append(("site", site))
+        return channels
+
+    def draw_channel_icon(kind, ix, iy):
+        c.saveState()
+        c.setStrokeColor(muted)
+        c.setFillColor(muted)
+        c.setLineWidth(0.55)
+        if kind == "whatsapp":
+            c.circle(ix + 2.5, iy + 2.5, 2.3, stroke=1, fill=0)
+            c.line(ix + 1.0, iy + 0.8, ix + 0.3, iy - 0.2)
+            c.line(ix + 0.3, iy - 0.2, ix + 1.6, iy + 0.3)
+            c.line(ix + 1.7, iy + 3.3, ix + 3.3, iy + 1.7)
+        elif kind == "instagram":
+            c.roundRect(ix + 0.3, iy + 0.3, 4.4, 4.4, 1.1, stroke=1, fill=0)
+            c.circle(ix + 2.5, iy + 2.5, 1.1, stroke=1, fill=0)
+            c.circle(ix + 3.7, iy + 3.7, 0.3, stroke=0, fill=1)
+        else:
+            c.circle(ix + 2.5, iy + 2.5, 2.3, stroke=1, fill=0)
+            c.line(ix + 0.2, iy + 2.5, ix + 4.8, iy + 2.5)
+            c.ellipse(ix + 1.3, iy + 0.2, ix + 3.7, iy + 4.8, stroke=1, fill=0)
+        c.restoreState()
 
     def fit_text(text, max_width, font="Helvetica", size=7, min_size=4.6):
         text = clean(text, "")
@@ -278,26 +305,40 @@ def _pdf_via_reportlab(os_obj) -> bytes:
 
         c.setFillColor(panel)
         c.setStrokeColor(hairline)
-        c.roundRect(x + 4, top - 50, width - 8, 42, 4, stroke=1, fill=1)
-        draw_logo(x + 10, top - 43, 45, 29)
+        c.roundRect(x + 4, top - 52, width - 8, 44, 4, stroke=1, fill=1)
+        draw_logo(x + 10, top - 45, 45, 30)
         nome, subtitulo, location, contact = company_lines()
         c.setFillColor(ink)
         c.setFont("Helvetica-Bold", 8.5)
-        draw_wrapped(x + 64, top - 22, nome.upper(), 112, font="Helvetica-Bold", size=8.5, leading=9, max_lines=2)
+        draw_wrapped(x + 62, top - 18, nome.upper(), 112, font="Helvetica-Bold", size=8.5, leading=8.5, max_lines=2)
         c.setFillColor(muted)
-        draw_fit_text(x + 64, top - 39, subtitulo, 112, size=5.8, min_size=4.8)
+        draw_fit_text(x + 62, top - 29, subtitulo, 150, size=5.8, min_size=4.6)
 
+        channels = header_channels()
+        if channels:
+            cursor_x = x + 62
+            max_channel_x = x + width - 86
+            slot_w = max(24, (max_channel_x - cursor_x - (len(channels) - 1) * 5) / len(channels))
+            for kind, label_val in channels:
+                draw_channel_icon(kind, cursor_x, top - 44.5)
+                c.setFillColor(muted)
+                text_val, text_size = fit_text(label_val, slot_w - 7.5, size=5.1, min_size=4.0)
+                c.setFont("Helvetica", text_size)
+                c.drawString(cursor_x + 7.2, top - 43.8, text_val)
+                cursor_x += min(slot_w, stringWidth(text_val, "Helvetica", text_size) + 12)
+
+        badge_cx = x + width - 44
         c.setFillColor(muted)
-        c.setFont("Helvetica-Bold", 4.8)
-        c.drawRightString(x + width - 12, top - 20, "NÚMERO DA ORDEM DE SERVIÇO")
+        c.setFont("Helvetica-Bold", 4.6)
+        c.drawCentredString(badge_cx, top - 17, "NÚMERO DA ORDEM DE SERVIÇO")
         c.setFillColor(accent_dark)
-        c.setFont("Helvetica-Bold", 13.5)
-        c.drawRightString(x + width - 12, top - 37, f"OS Nº {codigo_os}")
+        c.setFont("Helvetica-Bold", 12.5)
+        c.drawCentredString(badge_cx, top - 32, f"OS Nº {codigo_os}")
         c.setFillColor(accent)
-        c.roundRect(x + width - 77, top - 50, 65, 9, 4, stroke=0, fill=1)
+        c.roundRect(badge_cx - 32, top - 47, 64, 9.5, 4.5, stroke=0, fill=1)
         c.setFillColor(paper)
         c.setFont("Helvetica-Bold", 5.6)
-        c.drawCentredString(x + width - 44.5, top - 47.2, via_label.upper())
+        c.drawCentredString(badge_cx, top - 44.3, via_label.upper())
         chip_y = top - 74
         summary_chip(x + 8, chip_y, 58, "Entrada", date_fmt(getattr(os_obj, "data_entrada", None)))
         law_box(x + 70, chip_y, width - 78)
