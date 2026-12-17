@@ -166,3 +166,35 @@ def test_pdf_uses_order_organization_even_without_ambient_tenant_context(setup):
     assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
     assert "COMPANY TWO" in texts
     assert "COMPANY ONE" not in texts
+
+
+def test_pdf_inclui_servicos_pecas_e_totais_sem_expor_custo_ou_lucro_interno(setup):
+    _, cfg, order, texts, _, _ = setup
+    texts.clear()
+    cfg.nome_empresa = "A" * 25
+    db.session.commit()
+    order.valor_servico = 120
+    order.valor_pecas = 150
+    order.desconto = 20
+    order.valor_total = 250
+    order.servicos_executados = [
+        {"descricao": "Limpeza quimica da placa", "quantidade": 1, "valor_unitario": 120, "valor_total": 120},
+    ]
+    order.pecas_lista = [
+        {
+            "nome": "Conector HDMI",
+            "quantidade": 2,
+            "custo_unitario": 31.17,
+            "lucro_unitario": 43.83,
+            "valor_unitario": 75.00,
+            "subtotal": 150.00,
+        },
+    ]
+    assert pdf_gen.gerar_pdf_os(order).startswith(b"%PDF")
+    joined = " ".join(texts)
+    assert "Limpeza quimica da placa" in joined
+    assert "Conector HDMI" in joined
+    assert "R$ 150,00" in joined
+    assert "R$ 250,00" in joined
+    assert "31,17" not in joined
+    assert "43,83" not in joined
