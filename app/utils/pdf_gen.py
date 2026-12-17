@@ -359,7 +359,10 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         getattr(os_obj, "valor_total", max(0.0, valor_servico + valor_pecas - desconto_os)) or 0
     )
 
-    service_lines = []
+    service_lines = [
+        f"• {clean(srv.get('descricao'))} ({srv.get('quantidade', 1)}x {brl(srv.get('valor_unitario'))} = {brl(srv.get('valor_total'))})"
+        for srv in servicos_os
+    ]
     for label_prefix, raw_val in (
         ("Serviço / solução", getattr(os_obj, "solucao", "")),
         ("Diagnóstico", getattr(os_obj, "defeito_encontrado", "")),
@@ -368,10 +371,6 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         cleaned = clean(raw_val, "")
         if cleaned:
             service_lines.append(f"{label_prefix}: {cleaned}")
-    for srv in servicos_os:
-        service_lines.append(
-            f"• {clean(srv.get('descricao'))} ({srv.get('quantidade', 1)}x {brl(srv.get('valor_unitario'))} = {brl(srv.get('valor_total'))})"
-        )
     part_lines = [
         f"• {clean(peca.get('nome'))} ({peca.get('quantidade', 1)}x {brl(peca.get('valor_unitario'))} = {brl(peca.get('subtotal'))})"
         for peca in pecas_os
