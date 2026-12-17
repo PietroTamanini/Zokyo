@@ -70,26 +70,27 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         return raw or "-"
 
     def company_lines():
-        contact = []
-        if getattr(cfg, "telefone", None):
-            contact.append(phone_fmt(cfg.telefone))
-        if getattr(cfg, "email", None):
-            contact.append(cfg.email)
         location = " - ".join(part for part in [cfg.endereco, cfg.cidade, cfg.uf] if part)
-        return clean(cfg.nome_empresa, "Nome da loja"), clean(cfg.subtitulo_empresa, "Assistência técnica e manutenção"), location, " | ".join(contact)
+        return clean(cfg.nome_empresa, "Nome da loja"), clean(cfg.subtitulo_empresa, "Assistência técnica e manutenção"), location
 
     def header_channels():
-        channels = []
+        row1 = []
         if getattr(cfg, "whatsapp_publico", None):
-            channels.append(("whatsapp", phone_fmt(cfg.whatsapp_publico)))
+            row1.append(("whatsapp", phone_fmt(cfg.whatsapp_publico)))
         if getattr(cfg, "instagram_url", None):
             insta = clean(cfg.instagram_url, "").removeprefix("https://").removeprefix("http://").removeprefix("www.")
             insta = insta.removeprefix("instagram.com/").strip("/")
-            channels.append(("instagram", f"@{insta}" if insta and not insta.startswith("@") else insta))
+            row1.append(("instagram", f"@{insta}" if insta and not insta.startswith("@") else insta))
         if getattr(cfg, "site_url", None):
             site = clean(cfg.site_url, "").removeprefix("https://").removeprefix("http://").rstrip("/")
-            channels.append(("site", site))
-        return channels
+            row1.append(("site", site))
+        row2 = []
+        if getattr(cfg, "email", None):
+            row2.append(("email", clean(cfg.email, "")))
+        location = " - ".join(part for part in [cfg.endereco, cfg.cidade, cfg.uf] if part)
+        if location:
+            row2.append(("address", location))
+        return row1, row2
 
     def draw_channel_icon(kind, ix, iy):
         c.saveState()
@@ -105,10 +106,19 @@ def _pdf_via_reportlab(os_obj) -> bytes:
             c.roundRect(ix + 0.3, iy + 0.3, 4.4, 4.4, 1.1, stroke=1, fill=0)
             c.circle(ix + 2.5, iy + 2.5, 1.1, stroke=1, fill=0)
             c.circle(ix + 3.7, iy + 3.7, 0.3, stroke=0, fill=1)
-        else:
+        elif kind == "site":
             c.circle(ix + 2.5, iy + 2.5, 2.3, stroke=1, fill=0)
             c.line(ix + 0.2, iy + 2.5, ix + 4.8, iy + 2.5)
             c.ellipse(ix + 1.3, iy + 0.2, ix + 3.7, iy + 4.8, stroke=1, fill=0)
+        elif kind == "email":
+            c.roundRect(ix + 0.2, iy + 0.6, 4.6, 3.6, 0.5, stroke=1, fill=0)
+            c.line(ix + 0.4, iy + 4.0, ix + 2.5, iy + 2.3)
+            c.line(ix + 4.6, iy + 4.0, ix + 2.5, iy + 2.3)
+        else:
+            c.circle(ix + 2.5, iy + 3.1, 1.6, stroke=1, fill=0)
+            c.circle(ix + 2.5, iy + 3.1, 0.45, stroke=0, fill=1)
+            c.line(ix + 1.2, iy + 2.2, ix + 2.5, iy + 0.2)
+            c.line(ix + 3.8, iy + 2.2, ix + 2.5, iy + 0.2)
         c.restoreState()
 
     def fit_text(text, max_width, font="Helvetica", size=7, min_size=4.6):
@@ -126,11 +136,6 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         line_text, font_size = fit_text(text, max_width, font, size, min_size)
         c.setFont(font, font_size)
         c.drawString(x, y, line_text)
-
-    def draw_centered_fit_text(x, y, text, max_width, font="Helvetica", size=7, min_size=4.6):
-        line_text, font_size = fit_text(text, max_width, font, size, min_size)
-        c.setFont(font, font_size)
-        c.drawCentredString(x, y, line_text)
 
     def wrap_text(text, max_width, font="Helvetica", size=7, max_lines=3):
         words = clean(text, "").split()
@@ -305,41 +310,45 @@ def _pdf_via_reportlab(os_obj) -> bytes:
 
         c.setFillColor(panel)
         c.setStrokeColor(hairline)
-        c.roundRect(x + 4, top - 52, width - 8, 44, 4, stroke=1, fill=1)
-        draw_logo(x + 10, top - 45, 45, 30)
-        nome, subtitulo, location, contact = company_lines()
+        c.roundRect(x + 4, top - 56, width - 8, 48, 4, stroke=1, fill=1)
+        draw_logo(x + 10, top - 47, 45, 30)
+        nome, subtitulo, _location = company_lines()
         c.setFillColor(ink)
         c.setFont("Helvetica-Bold", 8.5)
-        draw_wrapped(x + 62, top - 18, nome.upper(), 112, font="Helvetica-Bold", size=8.5, leading=8.5, max_lines=2)
+        draw_wrapped(x + 62, top - 17, nome.upper(), 112, font="Helvetica-Bold", size=8.5, leading=8.5, max_lines=2)
         c.setFillColor(muted)
-        draw_fit_text(x + 62, top - 29, subtitulo, 150, size=5.8, min_size=4.6)
+        draw_fit_text(x + 62, top - 28, subtitulo, 150, size=5.8, min_size=4.6)
 
-        channels = header_channels()
-        if channels:
+        row1, row2 = header_channels()
+        for row_idx, row_items in enumerate((row1, row2)):
+            if not row_items:
+                continue
             cursor_x = x + 62
             max_channel_x = x + width - 86
-            slot_w = max(24, (max_channel_x - cursor_x - (len(channels) - 1) * 5) / len(channels))
-            for kind, label_val in channels:
-                draw_channel_icon(kind, cursor_x, top - 44.5)
+            slot_w = max(24, (max_channel_x - cursor_x - (len(row_items) - 1) * 5) / len(row_items))
+            icon_y = top - 40.5 - row_idx * 10
+            text_y = top - 39.8 - row_idx * 10
+            for kind, label_val in row_items:
+                draw_channel_icon(kind, cursor_x, icon_y)
                 c.setFillColor(muted)
-                text_val, text_size = fit_text(label_val, slot_w - 7.5, size=5.1, min_size=4.0)
+                text_val, text_size = fit_text(label_val, slot_w - 7.5, size=5.0, min_size=3.9)
                 c.setFont("Helvetica", text_size)
-                c.drawString(cursor_x + 7.2, top - 43.8, text_val)
+                c.drawString(cursor_x + 7.2, text_y, text_val)
                 cursor_x += min(slot_w, stringWidth(text_val, "Helvetica", text_size) + 12)
 
         badge_cx = x + width - 44
         c.setFillColor(muted)
         c.setFont("Helvetica-Bold", 4.6)
-        c.drawCentredString(badge_cx, top - 17, "NÚMERO DA ORDEM DE SERVIÇO")
+        c.drawCentredString(badge_cx, top - 18, "NÚMERO DA ORDEM DE SERVIÇO")
         c.setFillColor(accent_dark)
         c.setFont("Helvetica-Bold", 12.5)
-        c.drawCentredString(badge_cx, top - 32, f"OS Nº {codigo_os}")
+        c.drawCentredString(badge_cx, top - 33, f"OS Nº {codigo_os}")
         c.setFillColor(accent)
-        c.roundRect(badge_cx - 32, top - 47, 64, 9.5, 4.5, stroke=0, fill=1)
+        c.roundRect(badge_cx - 32, top - 49, 64, 9.5, 4.5, stroke=0, fill=1)
         c.setFillColor(paper)
         c.setFont("Helvetica-Bold", 5.6)
-        c.drawCentredString(badge_cx, top - 44.3, via_label.upper())
-        chip_y = top - 74
+        c.drawCentredString(badge_cx, top - 46.3, via_label.upper())
+        chip_y = top - 76
         summary_chip(x + 8, chip_y, 58, "Entrada", date_fmt(getattr(os_obj, "data_entrada", None)))
         law_box(x + 70, chip_y, width - 78)
         c.setStrokeColor(border)
@@ -365,17 +374,6 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         c.setStrokeColor(hairline)
         c.line(x + 4, top - 303, x + width - 4, top - 303)
         return top
-
-    def draw_footer(x, y, width):
-        nome, _subtitulo, location, contact = company_lines()
-        c.setFillColor(panel)
-        c.setStrokeColor(hairline)
-        c.roundRect(x + 5, y + 6, width - 10, 31, 4, stroke=1, fill=1)
-        c.setFillColor(ink)
-        draw_centered_fit_text(x + width / 2, y + 26, nome.upper(), width - 28, font="Helvetica-Bold", size=5.8, min_size=4.8)
-        c.setFillColor(muted)
-        draw_centered_fit_text(x + width / 2, y + 17, location, width - 28, size=5.3, min_size=4.4)
-        draw_centered_fit_text(x + width / 2, y + 9, contact, width - 28, size=5.3, min_size=4.4)
 
     margin = 9 * mm
     gap = 3 * mm
@@ -421,13 +419,13 @@ def _pdf_via_reportlab(os_obj) -> bytes:
     left_top = draw_common_copy(left_x, bottom, copy_w, copy_h, "Cliente")
     c.setFillColor(panel)
     c.setStrokeColor(hairline)
-    c.roundRect(left_x + 6, bottom + 47, copy_w - 12, left_top - bottom - 355, 4, stroke=1, fill=1)
+    c.roundRect(left_x + 6, bottom + 8, copy_w - 12, left_top - bottom - 316, 4, stroke=1, fill=1)
     section_title(left_x + 10, left_top - 317, copy_w - 20, "Serviços feitos")
     rendered_services = [
         wrapped
         for entry in (service_lines or ["Nenhum serviço registrado."])
         for wrapped in wrap_text(entry, copy_w - 24, size=6.2, max_lines=2)
-    ][:4]
+    ][:5]
     y = left_top - 333
     for line_text in rendered_services:
         c.setFillColor(ink)
@@ -435,20 +433,20 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         c.drawString(left_x + 11, y, line_text)
         y -= 10
 
-    section_title(left_x + 10, left_top - 379, copy_w - 20, "Peças utilizadas")
+    section_title(left_x + 10, left_top - 390, copy_w - 20, "Peças utilizadas")
     rendered_parts = [
         wrapped
         for entry in part_lines
         for wrapped in wrap_text(entry, copy_w - 24, size=6.2, max_lines=1)
-    ][:4]
-    py = left_top - 395
+    ][:5]
+    py = left_top - 406
     for line_text in rendered_parts:
         c.setFillColor(ink)
         c.setFont("Helvetica", 6.2)
         c.drawString(left_x + 11, py, line_text)
         py -= 10
 
-    totals_y = bottom + 74
+    totals_y = bottom + 40
     col_gap = 3
     inner_w = copy_w - 20
     chip_w = (inner_w - 3 * col_gap) / 4
@@ -460,25 +458,23 @@ def _pdf_via_reportlab(os_obj) -> bytes:
     )):
         summary_chip(left_x + 10 + idx * (chip_w + col_gap), totals_y, chip_w, chip_label, chip_val)
 
-    draw_signature_lines(left_x + 6, bottom + 57, copy_w - 12)
-    c.line(left_x + 4, bottom + 42, left_x + copy_w - 4, bottom + 42)
-    draw_footer(left_x, bottom, copy_w)
+    draw_signature_lines(left_x + 6, bottom + 22, copy_w - 12)
 
     right_top = draw_common_copy(right_x, bottom, copy_w, copy_h, "Técnico")
     split = right_x + copy_w * 0.48 if checklist_labels else right_x
     c.setStrokeColor(hairline)
     if checklist_labels:
-        c.line(split, bottom + 42, split, right_top - 303)
+        c.line(split, bottom + 8, split, right_top - 303)
     c.setFillColor(panel)
     c.setStrokeColor(hairline)
     if checklist_labels:
-        c.roundRect(right_x + 6, bottom + 47, split - right_x - 12, right_top - bottom - 355, 4, stroke=1, fill=1)
-    c.roundRect(split + 6, bottom + 47, right_x + copy_w - split - 12, right_top - bottom - 355, 4, stroke=1, fill=1)
+        c.roundRect(right_x + 6, bottom + 8, split - right_x - 12, right_top - bottom - 316, 4, stroke=1, fill=1)
+    c.roundRect(split + 6, bottom + 8, right_x + copy_w - split - 12, right_top - bottom - 316, 4, stroke=1, fill=1)
     if checklist_labels:
         section_title(right_x + 10, right_top - 317, split - right_x - 20, "Checklist de entrada")
     col1_x = right_x + 12
     start_y = right_top - 336
-    checklist_spacing = min(13, max(9, 135 / max(len(checklist_labels) - 1, 1)))
+    checklist_spacing = min(13, max(9, 165 / max(len(checklist_labels) - 1, 1)))
     for idx, label in enumerate(checklist_labels[:16]):
         draw_yes_no_item(col1_x, start_y - idx * checklist_spacing, label)
 
@@ -489,7 +485,7 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         wrapped
         for entry in work_lines
         for wrapped in wrap_text(entry, obs_w - 4, size=5.8, max_lines=2)
-    ][:4]
+    ][:5]
     ty = right_top - 333
     c.setFillColor(ink)
     for line_text in tech_lines:
@@ -498,7 +494,7 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         ty -= 9.5
     draw_fit_text(
         obs_x + 2,
-        bottom + 54,
+        bottom + 16,
         f"Total: {brl(valor_total)} (M.O.: {brl(valor_servico)} | Peças: {brl(valor_pecas)} | Desc.: {brl(desconto_os)})",
         obs_w - 4,
         font="Helvetica-Bold",
@@ -506,11 +502,9 @@ def _pdf_via_reportlab(os_obj) -> bytes:
         min_size=4.4,
     )
     c.setStrokeColor(hairline)
-    for idx in range(5):
-        yy = right_top - 382 - idx * 21
+    for idx in range(6):
+        yy = right_top - 392 - idx * 21
         c.line(obs_x, yy, obs_x + obs_w, yy)
-    c.line(right_x + 4, bottom + 42, right_x + copy_w - 4, bottom + 42)
-    draw_footer(right_x, bottom, copy_w)
 
     c.showPage()
     c.save()
