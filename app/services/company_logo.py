@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 from flask import current_app
 from PIL import Image, ImageOps
 
-MAX_LOGO_BYTES = 2 * 1024 * 1024
+MAX_LOGO_BYTES = 10 * 1024 * 1024
 LOGO_URL = re.compile(r"/logos-empresa/([1-9][0-9]{0,18})/([a-f0-9]{64}\.png)")
 
 
@@ -25,7 +25,7 @@ def company_logo_path(url):
 def save_company_logo(upload, company_id):
     raw = upload.stream.read(MAX_LOGO_BYTES + 1)
     if len(raw) > MAX_LOGO_BYTES:
-        raise ValueError("A logo deve ter até 2 MB.")
+        raise ValueError("A logo deve ter até 10 MB.")
     try:
         with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG", "WEBP"]) as image:
             if max(image.size) > 4096:

@@ -25,7 +25,7 @@ from app.utils.public_links import public_token_url
 
 
 def test_logo_rejects_excessive_bytes_and_image_dimensions():
-    with pytest.raises(ValueError, match="2 MB"):
+    with pytest.raises(ValueError, match="10 MB"):
         save_company_logo(FileStorage(io.BytesIO(b"x" * (MAX_LOGO_BYTES + 1))), 1)
     with io.BytesIO() as stream:
         Image.new("RGB", (4097, 1)).save(stream, format="PNG")
