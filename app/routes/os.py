@@ -37,7 +37,7 @@ from app.models import (
     proximo_numero_os,
     registrar,
 )
-from app.models.ordem_servico import parse_warranty_days
+from app.models.ordem_servico import STATUS_OS, parse_warranty_days
 from app.models.service_checklist import selected_checklist
 from app.services.billing import assert_limit, assert_write_allowed
 from app.services.equipment import equipment_for_order
@@ -64,7 +64,7 @@ def _normalizar_status(raw: str) -> str | None:
     if not raw:
         return None
     s = raw.strip().lower()
-    configured = set(Configuracao.get().get_os_status_map())
+    configured = set(Configuracao.get().get_os_status_map()) | set(STATUS_OS)
     if s in configured:
         return s
     alias = _STATUS_ALIAS.get(s)

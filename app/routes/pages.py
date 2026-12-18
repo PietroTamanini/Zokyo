@@ -130,7 +130,7 @@ def _configured_status_map():
 
 
 def _configured_status_keys():
-    return set(_configured_status_map())
+    return set(_configured_status_map()) | set(STATUS_OS)
 
 
 def _configured_priority_options():
