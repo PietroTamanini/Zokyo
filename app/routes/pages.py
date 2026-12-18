@@ -2971,7 +2971,7 @@ def os_status(id):
         return redirect(destination)
 
     # Bug #6: rejeitar status inválido
-    status_map = _configured_status_map()
+    status_map = {**STATUS_OS_LABELS, **_configured_status_map()}
     if novo_st and novo_st not in status_map:
         flash(f"Status inválido: '{novo_st}'.", "error")
         return redirect(destination)
