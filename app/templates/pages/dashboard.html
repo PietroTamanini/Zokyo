@@ -174,12 +174,12 @@
       <strong>Atrasadas</strong>
       <small>Resolver primeiro</small>
     </a>
-    <a href="{{ url_for('pages.os_lista', status='pronto') }}" class="zokyo-priority-item {{ 'is-good' if os_prontas else '' }}">
+    <a href="{{ url_for('pages.os_status_pronto') }}" class="zokyo-priority-item {{ 'is-good' if os_prontas else '' }}">
       <span>{{ os_prontas }}</span>
       <strong>Prontas para entrega</strong>
       <small>Avisar cliente</small>
     </a>
-    <a href="{{ url_for('pages.os_lista', status='aguardando_aprovacao') }}" class="zokyo-priority-item {{ 'is-urgent' if os_aprovacao else '' }}">
+    <a href="{{ url_for('pages.os_status_aguardando_aprovacao') }}" class="zokyo-priority-item {{ 'is-urgent' if os_aprovacao else '' }}">
       <span>{{ os_aprovacao }}</span>
       <strong>Aguardando aprovação</strong>
       <small>Enviar orçamento</small>
@@ -385,27 +385,27 @@
     <div class="zokyo-widget-header">Etapas das ordens</div>
     <div class="zokyo-widget-body">
       <div class="pipeline zokyo-pipeline">
-        <div class="pipe-step {% if pipeline_counts.recepcao > 0 %}pi{% endif %}" data-href="/os?status=recepcao">
+        <div class="pipe-step {% if pipeline_counts.recepcao > 0 %}pi{% endif %}" data-href="{{ url_for('pages.os_status_recepcao') }}">
           <div class="pipe-num">{{ pipeline_counts.recepcao }}</div>
           <div class="pipe-label">Recepção</div>
         </div>
-        <div class="pipe-step {% if pipeline_counts.em_analise > 0 %}pi{% endif %}" data-href="/os?status=em_analise">
+        <div class="pipe-step {% if pipeline_counts.em_analise > 0 %}pi{% endif %}" data-href="{{ url_for('pages.os_status_em_analise') }}">
           <div class="pipe-num">{{ pipeline_counts.em_analise }}</div>
           <div class="pipe-label">Análise</div>
         </div>
-        <div class="pipe-step {% if pipeline_counts.aguardando_aprovacao > 0 %}pa{% endif %}" data-href="/os?status=aguardando_aprovacao">
+        <div class="pipe-step {% if pipeline_counts.aguardando_aprovacao > 0 %}pa{% endif %}" data-href="{{ url_for('pages.os_status_aguardando_aprovacao') }}">
           <div class="pipe-num">{{ pipeline_counts.aguardando_aprovacao }}</div>
           <div class="pipe-label">Aprovação</div>
         </div>
-        <div class="pipe-step {% if pipeline_counts.em_reparo > 0 %}pi{% endif %}" data-href="/os?status=em_reparo">
+        <div class="pipe-step {% if pipeline_counts.em_reparo > 0 %}pi{% endif %}" data-href="{{ url_for('pages.os_status_em_reparo') }}">
           <div class="pipe-num">{{ pipeline_counts.em_reparo }}</div>
           <div class="pipe-label">Reparo</div>
         </div>
-        <div class="pipe-step {% if pipeline_counts.pronto > 0 %}pr{% endif %}" data-href="/os?status=pronto">
+        <div class="pipe-step {% if pipeline_counts.pronto > 0 %}pr{% endif %}" data-href="{{ url_for('pages.os_status_pronto') }}">
           <div class="pipe-num">{{ pipeline_counts.pronto }}</div>
           <div class="pipe-label">Pronto</div>
         </div>
-        <div class="pipe-step" data-href="/os?status=entregue">
+        <div class="pipe-step" data-href="{{ url_for('pages.os_status_entregue') }}">
           <div class="pipe-num">{{ pipeline_counts.entregue }}</div>
           <div class="pipe-label">Entregue</div>
         </div>
