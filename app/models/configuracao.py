@@ -5,13 +5,20 @@ from app.extensions import db
 from app.utils.field_crypto import EncryptedJSON, EncryptedText
 
 DEFAULT_OS_STATUS_OPTIONS = [
-    {"key": "recepcao", "label": "Recepção"},
-    {"key": "em_analise", "label": "Em Análise"},
-    {"key": "aguardando_aprovacao", "label": "Aprovação"},
-    {"key": "em_reparo", "label": "Em Reparo"},
-    {"key": "pronto", "label": "Pronto"},
-    {"key": "entregue", "label": "Entregue"},
-    {"key": "cancelado", "label": "Cancelado"},
+    {"key": "aguardando_coleta", "label": "Aguardando Coleta"},
+    {"key": "aguardando_montagem", "label": "Aguardando Montagem"},
+    {"key": "aguardando_chegada_peca", "label": "Aguardando Chegada de Peça"},
+    {"key": "aguardando_aprovacao", "label": "Aguardando Aprovação do Orçamento"},
+    {"key": "aguardando_avaliacao", "label": "Aguardando Avaliação"},
+    {"key": "pronto", "label": "Aparelho Pronto"},
+    {"key": "entregue", "label": "Aparelho Retirado"},
+    {"key": "entregar", "label": "Entregar"},
+    {"key": "em_analise", "label": "Em Avaliação"},
+    {"key": "em_testes", "label": "Em Testes"},
+    {"key": "orcamento_aprovado", "label": "Orçamento Aprovado"},
+    {"key": "orcamento_reprovado", "label": "Orçamento Reprovado"},
+    {"key": "sem_conserto", "label": "Sem Conserto"},
+    {"key": "aparelho_descartado", "label": "Aparelho Descartado"},
 ]
 
 DEFAULT_OS_PRIORITY_OPTIONS = [

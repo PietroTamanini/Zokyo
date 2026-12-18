@@ -24,19 +24,32 @@ os_pecas = db.Table(
 
 # Fix #04: "cancelado" adicionado à tupla
 STATUS_OS = (
-    "recepcao", "em_analise", "aguardando_aprovacao",
-    "em_reparo", "pronto", "entregue", "cancelado",
+    "aguardando_coleta", "aguardando_montagem", "aguardando_chegada_peca",
+    "aguardando_aprovacao", "aguardando_avaliacao", "pronto", "entregue",
+    "entregar", "em_analise", "em_testes", "orcamento_aprovado",
+    "orcamento_reprovado", "sem_conserto", "aparelho_descartado",
+    "recepcao", "em_reparo", "cancelado",
 )
 
 # Fix #24: dicionário de rótulos centralizado aqui — importe nos outros módulos
 STATUS_OS_LABELS = {
-    "recepcao":             "Recepção",
-    "em_analise":           "Em Análise",
-    "aguardando_aprovacao": "Aprovação",
-    "em_reparo":            "Em Reparo",
-    "pronto":               "Pronto",
-    "entregue":             "Entregue",
-    "cancelado":            "Cancelado",
+    "aguardando_coleta":       "Aguardando Coleta",
+    "aguardando_montagem":     "Aguardando Montagem",
+    "aguardando_chegada_peca": "Aguardando Chegada de Peça",
+    "aguardando_aprovacao":    "Aguardando Aprovação do Orçamento",
+    "aguardando_avaliacao":    "Aguardando Avaliação",
+    "pronto":                  "Aparelho Pronto",
+    "entregue":                "Aparelho Retirado",
+    "entregar":                "Entregar",
+    "em_analise":              "Em Avaliação",
+    "em_testes":               "Em Testes",
+    "orcamento_aprovado":      "Orçamento Aprovado",
+    "orcamento_reprovado":     "Orçamento Reprovado",
+    "sem_conserto":            "Sem Conserto",
+    "aparelho_descartado":     "Aparelho Descartado",
+    "recepcao":                "Recepção",
+    "em_reparo":               "Em Reparo",
+    "cancelado":               "Cancelado",
 }
 
 # Etapa 08: mapeamento visual de status para a consulta pública de OS.
