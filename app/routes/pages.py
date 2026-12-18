@@ -1550,10 +1550,17 @@ def _os_list_order(status_map, priority_map):
 
 @pages_bp.route("/os")
 @pages_bp.route("/os/")
+@pages_bp.route("/os/recepcao", defaults={"status_slug": "recepcao"}, endpoint="os_status_recepcao")
+@pages_bp.route("/os/em-analise", defaults={"status_slug": "em_analise"}, endpoint="os_status_em_analise")
+@pages_bp.route("/os/aguardando-aprovacao", defaults={"status_slug": "aguardando_aprovacao"}, endpoint="os_status_aguardando_aprovacao")
+@pages_bp.route("/os/em-reparo", defaults={"status_slug": "em_reparo"}, endpoint="os_status_em_reparo")
+@pages_bp.route("/os/pronto", defaults={"status_slug": "pronto"}, endpoint="os_status_pronto")
+@pages_bp.route("/os/entregue", defaults={"status_slug": "entregue"}, endpoint="os_status_entregue")
+@pages_bp.route("/os/cancelado", defaults={"status_slug": "cancelado"}, endpoint="os_status_cancelado")
 @login_required
-def os_lista():
+def os_lista(status_slug=None):
     q             = request.args.get("q", "").strip()
-    status_filtro = request.args.get("status", "")
+    status_filtro = status_slug or request.args.get("status", "")
     prio_filtro   = request.args.get("prio", "")
     atendimento_filtro = request.args.get("atendimento", "")
     page          = request.args.get("page", 1, type=int)

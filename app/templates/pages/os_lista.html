@@ -48,8 +48,10 @@
 
 <!-- Pipeline -->
 <div class="pipeline mb20">
+  {% set named_status_routes = ['recepcao', 'em_analise', 'aguardando_aprovacao', 'em_reparo', 'pronto', 'entregue', 'cancelado'] %}
   {% for key, label in status_map.items() %}
-  <a href="{{ url_for(list_endpoint, status=key, ordem=sort_order or none) }}" class="pipe-step {{ 'pi' if status_filtro == key }}">
+  {% set step_href = url_for('pages.os_status_' ~ key, ordem=sort_order or none) if (not baixadas and key in named_status_routes) else url_for(list_endpoint, status=key, ordem=sort_order or none) %}
+  <a href="{{ step_href }}" class="pipe-step {{ 'pi' if status_filtro == key }}">
     <div class="pipe-num">
       {{ pipeline_os.get(key, 0) if pipeline_os is defined else '—' }}
     </div>
