@@ -172,6 +172,9 @@ def test_pdf_inclui_servicos_pecas_e_totais_sem_expor_custo_ou_lucro_interno(set
     _, cfg, order, texts, _, _ = setup
     texts.clear()
     cfg.nome_empresa = "A" * 25
+    cfg.endereco = ""
+    cfg.cidade = ""
+    cfg.uf = ""
     db.session.commit()
     order.valor_servico = 120
     order.valor_pecas = 150

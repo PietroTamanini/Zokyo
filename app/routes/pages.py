@@ -1587,7 +1587,7 @@ def os_lista(status_slug=None):
              .filter(OrdemServico.deletado_em.is_(None))
              .filter(OrdemServico.baixada_em.is_(None))
              .options(joinedload(OrdemServico.cliente)))
-    if status_filtro in status_map:
+    if status_filtro in _configured_status_keys():
         query = query.filter_by(status=status_filtro)
     if prio_filtro in priority_map:
         query = query.filter_by(prio=prio_filtro)
@@ -1652,7 +1652,7 @@ def os_baixadas():
              .filter(OrdemServico.deletado_em.is_(None))
              .filter(OrdemServico.baixada_em.isnot(None))
              .options(joinedload(OrdemServico.cliente)))
-    if status_filtro in status_map:
+    if status_filtro in _configured_status_keys():
         query = query.filter_by(status=status_filtro)
     if prio_filtro in priority_map:
         query = query.filter_by(prio=prio_filtro)
